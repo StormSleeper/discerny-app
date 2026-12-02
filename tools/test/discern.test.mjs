@@ -851,6 +851,37 @@ test('who and log', () => {
   assert.match(read(d, 'REFRESH-LOG.md'), /## 2026-10-12 16:00\n\noutlook-mail · fetched 3/);
 });
 
+test('--input gives a command its JSON as an argument, the same as stdin, and is read instead of stdin', () => {
+  const d = folder();
+  const cands = [{ key: 'E21', scheme: 'cal', subject: 'Fable Range 2027 – go/no-go', date: '2026-10-23', 'event-id': 'AAMkAGI-fable-gonogo-1021' }];
+  const piped = run(d, ['match'], cands);
+  const arg = run(d, ['match', '--input', JSON.stringify(cands, null, 2)], 'not JSON at all');
+  assert.equal(arg.code, 0, arg.out);
+  assert.deepEqual(arg.json, piped.json);
+  assert.match(arg.json[0].action, /fable range 2027 – go\/no-go/);
+  const m = run(d, ['meetings', '--input', JSON.stringify([event()])]);
+  assert.equal(m.code, 0, m.out);
+  assert.equal(m.json.added[0].title, 'Calibration review');
+});
+
+test('--input gives log its report as an argument', () => {
+  const d = folder();
+  const r = run(d, ['log', '--input', "calendar · fetched 4 · O'Brien's 1:1 – moved"]);
+  assert.equal(r.code, 0, r.out);
+  assert.match(read(d, 'REFRESH-LOG.md'), /calendar · fetched 4 · O'Brien's 1:1 – moved/);
+});
+
+test('an empty or broken --input names --input, not stdin', () => {
+  const d = folder();
+  const empty = run(d, ['match', '--input', '  ']);
+  assert.equal(empty.code, 1);
+  assert.match(empty.json.error, /--input/);
+  const bad = run(d, ['match', '--input', '[{key: E21}]']);
+  assert.equal(bad.code, 1);
+  assert.match(bad.json.error, /--input is not valid JSON/);
+  assert.match(run(d, ['log', '--input', '']).json.error, /--input/);
+});
+
 test('migrate is no longer a command', () => {
   const r = run(folder(), ['migrate']);
   assert.notEqual(r.code, 0, r.out);

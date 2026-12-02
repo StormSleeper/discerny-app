@@ -8,7 +8,7 @@
 //
 // Commands: connect, new, state, match, who, local, add, propose, meetings, ignore, comment, change, interaction, score, ref, commit, log, check, upgrade, serve.
 // SOURCE-SKILLS.md describes the commands source skills use; AGENTS.md describes connect, new, serve, upgrade, interaction and score.
-// Input for match, add, propose, meetings, ignore and log comes on stdin (JSON, or text for log); output is JSON on stdout.
+// Input for match, add, propose, meetings, ignore, local (several values) and log comes in --input or on stdin (JSON, or text for log); output is JSON on stdout.
 // Exit codes: 0 done, 1 invalid input (the message says what to fix), 2 the user must decide.
 // Every command but connect, new, check, upgrade and --version refuses a data folder in another Format, with exit 2.
 //
@@ -33,7 +33,7 @@ const DAY = 864e5, HOUR = 36e5;
 
 // ---------------------------------------------------------------- arguments and output
 const argv = process.argv.slice(2);
-const OPT = { dir: '', now: process.env.DISCERN_NOW || '', write: false, dry: false, zone: '', one: false, done: '', port: '4790', author: '', ack: false, field: null, to: null, suggests: '', sender: null, replyTo: null, kind: '', person: null, report: false, excludeInferred: false };
+const OPT = { dir: '', now: process.env.DISCERN_NOW || '', write: false, dry: false, zone: '', one: false, done: '', port: '4790', author: '', ack: false, field: null, to: null, suggests: '', sender: null, replyTo: null, kind: '', person: null, report: false, excludeInferred: false, input: null };
 const ARGS = [];
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
@@ -56,6 +56,7 @@ for (let i = 0; i < argv.length; i++) {
   else if (a === '--person') OPT.person = argv[++i] ?? '';
   else if (a === '--report') OPT.report = true;
   else if (a === '--exclude-inferred') OPT.excludeInferred = true;
+  else if (a === '--input') OPT.input = argv[++i] ?? '';
   else ARGS.push(a);
 }
 // ---------------------------------------------------------------- the shared parser from the UI
@@ -108,11 +109,13 @@ function notDataFolder(d, want) { return `${d} has no TASKS.md, so it is not a D
 
 function out(obj) { process.stdout.write(JSON.stringify(obj, null, 2) + '\n'); }
 function fail(msg, code = 1) { out({ error: msg }); process.exit(code); }
-function readStdin() { try { return fs.readFileSync(0, 'utf8'); } catch (e) { return ''; } }
+// A command's input is --input when given, and stdin is then never read; otherwise it is stdin.
+const INPUT_NAME = () => OPT.input !== null ? '--input' : 'stdin';
+function readStdin() { if (OPT.input !== null) return OPT.input; try { return fs.readFileSync(0, 'utf8'); } catch (e) { return ''; } }
 function stdinJson() {
   const t = readStdin().trim();
-  if (!t) fail('expected JSON on stdin');
-  try { const v = JSON.parse(t); return Array.isArray(v) ? v : [v]; } catch (e) { fail('stdin is not valid JSON: ' + e.message); }
+  if (!t) fail(OPT.input !== null ? 'expected JSON in --input' : 'expected JSON on stdin');
+  try { const v = JSON.parse(t); return Array.isArray(v) ? v : [v]; } catch (e) { fail(INPUT_NAME() + ' is not valid JSON: ' + e.message); }
 }
 // The JSON keys of older Formats, which are not read, and what each one is now, by command.
 const OLD_KEYS = {
@@ -1251,7 +1254,7 @@ function behind(name, b) {
 
 CMD.log = function () {
   const text = readStdin().trim();
-  if (!text) fail('expected the report on stdin');
+  if (!text) fail(OPT.input !== null ? 'expected the report in --input' : 'expected the report on stdin');
   const tz = timezone();
   appendLines('REFRESH-LOG.md', ['', `## ${local(nowDate(), tz)}`, '', text],
     '# Refresh log\n<!-- Append-only: one entry per source-skill run, newest last. Written by tools/discern.mjs log. -->');
