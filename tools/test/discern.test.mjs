@@ -194,17 +194,17 @@ test('state refuses a folder upgraded by an unreleased build (next) with exit 2,
   assert.deepEqual(snapshot(d), before);
 });
 
-test('every source skill command refuses a folder in another Format with exit 2, and writes nothing', () => {
+test('every feed skill command refuses a folder in another Format with exit 2, and writes nothing', () => {
   const calls = [
     [['match'], [{ scheme: 'mail', subject: 'Review' }]],
     [['who', 'ihartley']],
     [['local', '2026-10-24T09:00:00Z']],
     [['add', 'outlook-mail'], [draft()]],
     [['meetings'], [event()]],
-    [['ignore'], [{ 'source-key': 'mail|Bake-off Friday sign-up', reason: 'social' }]],
+    [['ignore'], [{ 'feed-key': 'mail|Bake-off Friday sign-up', reason: 'social' }]],
     [['comment', 'T-0028', '--author', 'email', 'Print order moved']],
     [['ref', 'T-0020', 'cal|2026-10-23|fable range 2027 – go/no-go']],
-    [['commit', 'outlook-mail', 'watermark=2026-10-10T13:05:41Z']],
+    [['commit', 'outlook-mail', 'read-till-utc=2026-10-10T13:05:41Z']],
     [['log'], 'outlook-mail · fetched 3'],
   ];
   for (const format of ['0.0.1.5', '0.2.0.1', 'next']) {
@@ -455,7 +455,7 @@ test('meetings drops a free event the user hasn\'t declined, writing nothing, an
   const r = run(d, ['meetings'], evs);
   assert.equal(r.code, 0, r.out);
   assert.deepEqual(r.json, { added: [], moved: [], cancelled: [], unchanged: [], dropped: ['Imogen / Oliver 1:1', 'Lunch and learn: laser cutter safety'] });
-  assert.equal(read(d, 'TASKS.md'), before, 'no calid source key, no new item, no counter change');
+  assert.equal(read(d, 'TASKS.md'), before, 'no calid feed key, no new item, no counter change');
   const declined = run(d, ['meetings'], [event({ subject: 'Weekly QA sync', start: { dateTime: '2026-10-15T09:00:00', timeZone: 'Europe/London' }, 'event-id': 'AAMkAGI-weekly-qa-sync-1015', free: true, declined: true })]);
   assert.deepEqual(declined.json.cancelled, [{ id: 'T-0031', title: 'Cancelled: Weekly QA sync' }]);
   assert.deepEqual(declined.json.dropped, []);
@@ -469,13 +469,13 @@ test('meetings puts a new event straight into TASKS.md as an open Meeting, due a
   assert.deepEqual(r.json.added, [{ id: 'T-0032', title: 'Calibration review', due: '2026-10-14 10:00' }]);
   const tasks = read(d, 'TASKS.md');
   assert.match(tasks, /^- \[ \] T-0032 Calibration review \{type: meeting; who: Declan Moss; urgency: this week; priority: medium; due-date: 2026-10-14; due-time: 10:00; received-datetime: 2026-10-12 16:00\}\r?$/m);
-  assert.match(tasks, /  - source-key: cal\|2026-10-14\|calibration review\r?\n  - source-key: calid\|AAMkAGI-calibration-1014/);
+  assert.match(tasks, /  - feed-key: cal\|2026-10-14\|calibration review\r?\n  - feed-key: calid\|AAMkAGI-calibration-1014/);
   assert.match(tasks, /<!-- next-id: 33 -->/);
   assert.doesNotMatch(read(d, 'INBOX.md'), /Calibration review/);
   assert.equal(run(d, ['check']).code, 0);
 });
 
-test('meetings matches a Meeting already tracked by its cal source key, and a second run adds and changes nothing', () => {
+test('meetings matches a Meeting already tracked by its cal feed key, and a second run adds and changes nothing', () => {
   const d = folder();
   const qa = event({ subject: 'Weekly QA sync', start: { dateTime: '2026-10-15T09:00:00', timeZone: 'GMT Standard Time' }, 'event-id': 'AAMkAGI-weekly-qa-sync-1015' });
   const first = run(d, ['meetings'], [event(), qa]);
@@ -498,7 +498,7 @@ test('meetings gives a moved Meeting its new Due date and title, with a Comment 
   assert.deepEqual(r.json.added, []);
   const tasks = read(d, 'TASKS.md');
   assert.match(tasks, /^- \[ \] T-0020 Fable Range 2027 – go\/no-go \{type: meeting; who: Hattie Lindqvist; projects: PRJ-0001; tags: Product Safety; urgency: soon; priority: high; due-date: 2026-10-23; due-time: 14:00; dependencies: T-0019; received-datetime: 2026-10-05 09:10\}\r?$/m);
-  assert.match(tasks, /  - source-key: cal\|2026-10-23\|fable range 2027 – go\/no-go/);
+  assert.match(tasks, /  - feed-key: cal\|2026-10-23\|fable range 2027 – go\/no-go/);
   assert.match(tasks, /\n  - comment: \{added-datetime: 2026-10-12 16:00; author: calendar; acknowledged: no; changed: due-date; from: 2026-10-21; to: 2026-10-23\}\r?\n    Moved in the calendar\.\r?\n/);
   assert.doesNotMatch(tasks, /changed: due-time/, 'its time of day stayed');
   // moved to another time on the same day: one change, to due-time
@@ -535,10 +535,10 @@ test('meetings keeps a cancelled or declined Meeting open, retitled "Cancelled: 
   assert.equal(read(d, 'TASKS.md'), tasks);
 });
 
-test('meetings never takes an older prep item carrying the Meeting\'s plain cal source key for the Meeting itself', () => {
+test('meetings never takes an older prep item carrying the Meeting\'s plain cal feed key for the Meeting itself', () => {
   const d = folder();
   const prep = { title: 'Prepare for Calibration review (14 Oct 10:00)', type: 'meeting', urgency: 'this week', priority: 'medium', 'due-date': '2026-10-14', 'due-time': '10:00', derived: true, interaction: 'none',
-    origin: 'Calendar "Calibration review" organised by Declan Moss', 'source-keys': ['cal|2026-10-14|calibration review'] };
+    origin: 'Calendar "Calibration review" organised by Declan Moss', 'feed-keys': ['cal|2026-10-14|calibration review'] };
   assert.equal(run(d, ['add', 'outlook-mail'], [prep]).code, 0);
   const r = run(d, ['meetings'], [event({ 'event-id': undefined })]);
   assert.equal(r.code, 0, r.out);
@@ -549,16 +549,16 @@ test('meetings never takes an older prep item carrying the Meeting\'s plain cal 
 });
 
 const draft = (o = {}) => ({ title: 'Review the supplier sampling plan', type: 'task', who: 'Meera Ilangovan', urgency: 'this week', priority: 'medium',
-  'received-datetime': '2026-10-24T09:00:00Z', origin: 'Email "Sampling plan" from Meera Ilangovan (24 Oct)', 'source-keys': ['mail|Sampling plan'], description: 'Asks for comments by Fri.', interaction: 'message', ...o });
+  'received-datetime': '2026-10-24T09:00:00Z', origin: 'Email "Sampling plan" from Meera Ilangovan (24 Oct)', 'feed-keys': ['mail|Sampling plan'], description: 'Asks for comments by Fri.', interaction: 'message', ...o });
 
 test('add raises the counter first, writes the inbox and refuses duplicates (E10)', () => {
   const d = folder();
-  const r = run(d, ['add', 'outlook-mail'], [draft(), draft({ title: 'Prepare for supplier review', type: 'meeting', 'due-date': '2026-11-03', 'due-time': '14:00', 'source-keys': ['mail|Supplier review – Feltcraft'] })]);
+  const r = run(d, ['add', 'outlook-mail'], [draft(), draft({ title: 'Prepare for supplier review', type: 'meeting', 'due-date': '2026-11-03', 'due-time': '14:00', 'feed-keys': ['mail|Supplier review – Feltcraft'] })]);
   assert.equal(r.code, 0, r.out);
   assert.deepEqual(r.json.added.map(a => a.id), ['T-0032', 'T-0033']);
   assert.ok(r.json.added[1].refs.includes('cal|2026-11-03|supplier review – feltcraft'));
   assert.match(read(d, 'TASKS.md'), /<!-- next-id: 34 -->/);
-  assert.match(read(d, 'INBOX.md'), /T-0032 Review the supplier sampling plan \{type: task; who: Meera Ilangovan; urgency: this week; priority: medium; received-datetime: 2026-10-24 10:00; interaction: message; source: outlook-mail\}/);
+  assert.match(read(d, 'INBOX.md'), /T-0032 Review the supplier sampling plan \{type: task; who: Meera Ilangovan; urgency: this week; priority: medium; received-datetime: 2026-10-24 10:00; interaction: message; feed: outlook-mail\}/);
   const again = run(d, ['add', 'outlook-mail'], [draft()]);
   assert.equal(again.code, 1);
   assert.match(again.json.error, /duplicate/);
@@ -570,18 +570,18 @@ test('add enforces the who rule and derives received-datetime for derived items'
   const bad = run(d, ['add', 'outlook-mail'], [draft({ who: 'Ilangovan, Meera' })]);
   assert.equal(bad.code, 1);
   assert.match(bad.json.error, /not a name in PEOPLE.md/);
-  const ok = run(d, ['add', 'outlook-mail'], [draft({ 'received-datetime': undefined, derived: true, 'source-keys': ['cal|2026-10-20|mk4 fai – tue 20 oct|invite'] })]);
+  const ok = run(d, ['add', 'outlook-mail'], [draft({ 'received-datetime': undefined, derived: true, 'feed-keys': ['cal|2026-10-20|mk4 fai – tue 20 oct|invite'] })]);
   assert.equal(ok.code, 0, ok.out);
   assert.match(read(d, 'INBOX.md'), /received-datetime: 2026-10-12 16:00/);
 });
 
 test('add refuses the keys and values of older Formats, naming each key\'s new name, and writes nothing', () => {
   const d = folder(), before = snapshot(d);
-  const old = { title: 'Review the plan', ty: 'Task', urg: 'week', p: 2, received: '2026-10-24T09:00:00Z', src: 'Email', refs: ['mail|Old keys'], due: '2026-10-30', st: 'Waiting', prj: 'PRJ-0001', tg: 'x', dep: 'T-0001', meeting_subject: 'x' };
+  const old = { title: 'Review the plan', ty: 'Task', urg: 'week', p: 2, received: '2026-10-24T09:00:00Z', src: 'Email', refs: ['mail|Old keys'], 'source-keys': ['mail|Older keys'], due: '2026-10-30', st: 'Waiting', prj: 'PRJ-0001', tg: 'x', dep: 'T-0001', meeting_subject: 'x' };
   const r = run(d, ['add', 'outlook-mail'], [old]);
   assert.equal(r.code, 1, r.out);
   assert.match(r.json.error, /^nothing was written/);
-  for (const [k, now] of [['ty', 'type'], ['urg', 'urgency'], ['p', 'priority'], ['received', 'received-datetime'], ['src', 'origin'], ['refs', 'source-keys'],
+  for (const [k, now] of [['ty', 'type'], ['urg', 'urgency'], ['p', 'priority'], ['received', 'received-datetime'], ['src', 'origin'], ['refs', 'feed-keys'], ['source-keys', 'feed-keys'],
     ['due', 'due-date and due-time'], ['st', 'status'], ['prj', 'projects'], ['tg', 'tags'], ['dep', 'dependencies'], ['meeting_subject', 'meeting-subject']]) {
     assert.ok(r.json.error.includes(`draft 0: ${k} is an old name, not read: write ${now}`), `${k}: ${r.json.error}`);
   }
@@ -605,7 +605,8 @@ test('every helper command that reads JSON refuses an old key with exit 1, and w
     [['propose', 'outlook-calendar'], [rel(['T-0012', 'T-0025'], { 'received-datetime': undefined, event_date: '2026-10-27' })], 'event_date', 'event-date'],
     [['meetings'], [event({ 'event-id': undefined, event_id: 'AAMkAGI-calibration-1014' })], 'event_id', 'event-id'],
     [['meetings'], [event({ web_link: 'https://example.test/e' })], 'web_link', 'web-link'],
-    [['ignore'], [{ ref: 'mail|Bake-off Friday sign-up', reason: 'social' }], 'ref', 'source-key'],
+    [['ignore'], [{ ref: 'mail|Bake-off Friday sign-up', reason: 'social' }], 'ref', 'feed-key'],
+    [['ignore'], [{ 'source-key': 'mail|Bake-off Friday sign-up', reason: 'social' }], 'source-key', 'feed-key'],
   ]) {
     const r = run(d, args, input);
     assert.equal(r.code, 1, `${args[0]} ${key}: ${r.out}`);
@@ -624,14 +625,14 @@ test('an interrupted run leaves a gap, never a duplicate ID (E14)', () => {
 
 test('ignore refuses containers unless asked and skips repeats', () => {
   const d = folder();
-  assert.equal(run(d, ['ignore'], [{ 'source-key': 'teams|lunchclub|*', reason: 'personal' }]).code, 1);
-  const r = run(d, ['ignore'], [{ 'source-key': 'teams|lunchclub|*', reason: 'personal', container: true }, { 'source-key': 'mail|Bake-off Friday sign-up', reason: 'social' }]);
+  assert.equal(run(d, ['ignore'], [{ 'feed-key': 'teams|lunchclub|*', reason: 'personal' }]).code, 1);
+  const r = run(d, ['ignore'], [{ 'feed-key': 'teams|lunchclub|*', reason: 'personal', container: true }, { 'feed-key': 'mail|Bake-off Friday sign-up', reason: 'social' }]);
   assert.equal(r.json.ignored, 1);
   assert.match(read(d, 'IGNORED.md'), /^- teams\|lunchclub\|\* \{ignored-date: 2026-10-12; reason: personal\}$/m);
   // a reason never breaks the braces
-  assert.equal(run(d, ['ignore'], [{ 'source-key': 'mail|Weekly digest', reason: 'noise; {automated}' }]).json.ignored, 1);
+  assert.equal(run(d, ['ignore'], [{ 'feed-key': 'mail|Weekly digest', reason: 'noise; {automated}' }]).json.ignored, 1);
   assert.match(read(d, 'IGNORED.md'), /^- mail\|Weekly digest \{ignored-date: 2026-10-12; reason: noise, ,automated,\}$/m);
-  assert.equal(run(d, ['ignore'], [{ 'source-key': 'mail|Weekly digest' }]).json.ignored, 0, 'read back as ignored');
+  assert.equal(run(d, ['ignore'], [{ 'feed-key': 'mail|Weekly digest' }]).json.ignored, 0, 'read back as ignored');
 });
 
 test('add and ignore create a missing INBOX.md or IGNORED.md with the starter file\'s header', () => {
@@ -641,7 +642,7 @@ test('add and ignore create a missing INBOX.md or IGNORED.md with the starter fi
   fs.rmSync(path.join(d, 'INBOX.md'));
   fs.rmSync(path.join(d, 'IGNORED.md'));
   assert.equal(run(d, ['add', 'outlook-mail'], [draft()]).code, 0);
-  assert.equal(run(d, ['ignore'], [{ 'source-key': 'mail|Bake-off Friday sign-up', reason: 'social' }]).code, 0);
+  assert.equal(run(d, ['ignore'], [{ 'feed-key': 'mail|Bake-off Friday sign-up', reason: 'social' }]).code, 0);
   assert.equal(header(read(d, 'INBOX.md')), starter('INBOX.md'));
   assert.equal(header(read(d, 'IGNORED.md')), starter('IGNORED.md'));
 });
@@ -657,18 +658,18 @@ test('state: day windows from the cursor minus overlap, ask window, horizon and 
   assert.equal(s['priority-people'][0].name, 'Oliver Pemberton');
   assert.equal(s['page-cap'], 10);
   assert.deepEqual(s.user.emails, ['imogen.hartley@pennywhistle.example']);
-  run(d, ['commit', 'outlook-mail', 'watermark=2026-10-10T13:05:41Z']);
+  run(d, ['commit', 'outlook-mail', 'read-till-utc=2026-10-10T13:05:41Z']);
   assert.equal(run(d, ['state', 'outlook-mail']).json.windows[0].after, '2026-10-10T11:05:41Z');
   const h = run(d, ['state', 'outlook-calendar']).json;
   assert.equal(h.kind, 'horizon');
   assert.deepEqual(h.window, { after: NOW, before: '2026-10-26T15:00:00Z' });
-  run(d, ['commit', 'teams-chat', 'gap=2026-09-28T00:00:00Z/2026-09-30T10:46:00Z']);
+  run(d, ['commit', 'teams-chat', 'gap-utc=2026-09-28T00:00:00Z/2026-09-30T10:46:00Z']);
   const b = run(d, ['state', 'teams-chat']).json;
   assert.equal(b.mode, 'backfill');
   assert.equal(b.windows.length, 3);
   assert.equal(b.ask_window, undefined);
-  run(d, ['commit', 'teams-chat', 'gap=']);
-  assert.doesNotMatch(read(d, 'SOURCES.md'), /gap:/);
+  run(d, ['commit', 'teams-chat', 'gap-utc=']);
+  assert.doesNotMatch(read(d, 'FEEDS.md'), /gap-utc:/);
   const none = run(d, ['state', 'gmail']);
   assert.equal(none.code, 2);
 });
@@ -684,7 +685,7 @@ test('state hands out the ask window as day-long ask windows, oldest first, so a
 });
 
 // A Run that read two windows and then spent page-cap inside the third commits that window's start as split.
-const tooBig = ['commit', 'outlook-mail', 'watermark=2026-10-10T13:05:41Z', 'split=2026-10-10T13:05:41Z', 'waiting-checked-through=2026-10-11T15:00:00Z', `last-run=${NOW}`];
+const tooBig = ['commit', 'outlook-mail', 'read-till-utc=2026-10-10T13:05:41Z', 'split-utc=2026-10-10T13:05:41Z', 'waiting-checked-till-utc=2026-10-11T15:00:00Z', `last-run-utc=${NOW}`];
 
 test('state hands out the day a Run found too big as hour-long windows, and the days either side a day long', () => {
   const d = folder();
@@ -698,103 +699,103 @@ test('state hands out the day a Run found too big as hour-long windows, and the 
   assert.deepEqual(w[26], { after: '2026-10-12T13:05:41Z', before: '2026-10-12T18:00:00Z' });
 });
 
-test('commit takes the end of an hour in the split day as a watermark, keeps split while inside that day, and drops it once past', () => {
+test('commit takes the end of an hour in the split day as a Read-till, keeps split while inside that day, and drops it once past', () => {
   const d = folder();
   assert.equal(run(d, tooBig).code, 0);
   const later = '2026-10-12T18:00:00Z';
-  const inside = run(d, ['commit', 'outlook-mail', 'watermark=2026-10-10T18:05:41Z', `last-run=${later}`]);
+  const inside = run(d, ['commit', 'outlook-mail', 'read-till-utc=2026-10-10T18:05:41Z', `last-run-utc=${later}`]);
   assert.equal(inside.code, 0, inside.out);
-  assert.match(read(d, 'SOURCES.md'), /- split: 2026-10-10T13:05:41Z/);
-  const past = run(d, ['commit', 'outlook-mail', 'watermark=2026-10-11T13:05:41Z', `last-run=${later}`]);
+  assert.match(read(d, 'FEEDS.md'), /- split-utc: 2026-10-10T13:05:41Z/);
+  const past = run(d, ['commit', 'outlook-mail', 'read-till-utc=2026-10-11T13:05:41Z', `last-run-utc=${later}`]);
   assert.equal(past.code, 0, past.out);
-  assert.doesNotMatch(read(d, 'SOURCES.md'), /split:/);
+  assert.doesNotMatch(read(d, 'FEEDS.md'), /split-utc:/);
 });
 
 test('commit creates a block and replaces list keys with a value', () => {
   const d = folder();
-  run(d, ['commit', 'gmail', 'watermark=2026-10-05T00:00:00Z', 'overlap=PT2H']);
+  run(d, ['commit', 'gmail', 'read-till-utc=2026-10-05T00:00:00Z', 'overlap-duration=PT2H']);
   run(d, ['commit', 'teams-chat', 'exclude-chat=19:lunch-club', 'last-result=fetched 3, inbox +1']);
-  const t = read(d, 'SOURCES.md');
-  assert.match(t, /## gmail\n- watermark: 2026-10-05T00:00:00Z\n- overlap: PT2H/);
+  const t = read(d, 'FEEDS.md');
+  assert.match(t, /## gmail\n- read-till-utc: 2026-10-05T00:00:00Z\n- overlap-duration: PT2H/);
   assert.match(t, /- exclude-chat: 19:lunch-club\n- exclude-text/);
   assert.match(t, /- last-result: fetched 3, inbox \+1/);
 });
 
 test('commit refuses a key that is not written with hyphens, naming the key it should be, and writes nothing', () => {
-  const d = folder(), before = read(d, 'SOURCES.md');
-  const r = run(d, ['commit', 'outlook-mail', 'last_run=2026-10-12T15:00:00Z']);
+  const d = folder(), before = read(d, 'FEEDS.md');
+  const r = run(d, ['commit', 'outlook-mail', 'last_run_utc=2026-10-12T15:00:00Z']);
   assert.equal(r.code, 1, r.out);
-  assert.match(r.json.error, /last_run is not a SOURCES\.md key[^"]*last-run/);
-  assert.equal(read(d, 'SOURCES.md'), before);
+  assert.match(r.json.error, /last_run_utc is not a FEEDS\.md key[^"]*last-run-utc/);
+  assert.equal(read(d, 'FEEDS.md'), before);
 });
 
-// The Example's outlook-mail Run at NOW reads from 8 Oct 13:05:41 (the watermark less 2 hours) in five windows:
+// The Example's outlook-mail Run at NOW reads from 8 Oct 13:05:41 (the Read-till less 2 hours) in five windows:
 // four a day long, then 12 Oct 13:05:41 to 15:00. Its ask window runs from 7 Oct 21:14:03 to 11 Oct 15:00.
-test('commit after a Run reports a source caught up when its watermark and ask cursor reach the ends of their windows', () => {
+test('commit after a Run reports a feed caught up when its Read-till and ask cursor reach the ends of their windows', () => {
   const d = folder();
-  const r = run(d, ['commit', 'outlook-mail', `watermark=${NOW}`, 'waiting-checked-through=2026-10-11T15:00:00Z', `last-run=${NOW}`]);
+  const r = run(d, ['commit', 'outlook-mail', `read-till-utc=${NOW}`, 'waiting-checked-till-utc=2026-10-11T15:00:00Z', `last-run-utc=${NOW}`]);
   assert.equal(r.code, 0, r.out);
   assert.deepEqual(r.json.behind, { days: 0, report: 'outlook-mail: caught up' });
 });
 
 test('commit after a Run that stopped one window short reports one day still to read', () => {
   const d = folder();
-  const r = run(d, ['commit', 'outlook-mail', 'watermark=2026-10-12T13:05:41Z', 'waiting-checked-through=2026-10-11T15:00:00Z', `last-run=${NOW}`]);
+  const r = run(d, ['commit', 'outlook-mail', 'read-till-utc=2026-10-12T13:05:41Z', 'waiting-checked-till-utc=2026-10-11T15:00:00Z', `last-run-utc=${NOW}`]);
   assert.equal(r.code, 0, r.out);
   assert.deepEqual(r.json.behind, { days: 1, report: 'outlook-mail: 1 day still to read, run again' });
 });
 
 test('commit after a Run that read two of its five windows reports three days still to read', () => {
   const d = folder();
-  const r = run(d, ['commit', 'outlook-mail', 'watermark=2026-10-10T13:05:41Z', 'waiting-checked-through=2026-10-11T15:00:00Z', `last-run=${NOW}`]);
+  const r = run(d, ['commit', 'outlook-mail', 'read-till-utc=2026-10-10T13:05:41Z', 'waiting-checked-till-utc=2026-10-11T15:00:00Z', `last-run-utc=${NOW}`]);
   assert.equal(r.code, 0, r.out);
   assert.deepEqual(r.json.behind, { days: 3, report: 'outlook-mail: 3 days still to read, run again' });
 });
 
-test('commit refuses a watermark that is not the end of one of the Run\'s windows with exit 1, names the ends, and writes nothing', () => {
+test('commit refuses a Read-till that is not the end of one of the Run\'s windows with exit 1, names the ends, and writes nothing', () => {
   const d = folder();
-  const before = read(d, 'SOURCES.md');
-  const r = run(d, ['commit', 'outlook-mail', 'watermark=2026-10-11T09:30:00Z', `last-run=${NOW}`, 'last-result=fetched 40']);
+  const before = read(d, 'FEEDS.md');
+  const r = run(d, ['commit', 'outlook-mail', 'read-till-utc=2026-10-11T09:30:00Z', `last-run-utc=${NOW}`, 'last-result=fetched 40']);
   assert.equal(r.code, 1, r.out);
-  assert.match(r.json.error, /watermark 2026-10-11T09:30:00Z/);
+  assert.match(r.json.error, /read-till-utc 2026-10-11T09:30:00Z/);
   assert.match(r.json.error, /2026-10-09T13:05:41Z, 2026-10-10T13:05:41Z, 2026-10-11T13:05:41Z, 2026-10-12T13:05:41Z, 2026-10-12T15:00:00Z/);
-  assert.equal(read(d, 'SOURCES.md'), before);
+  assert.equal(read(d, 'FEEDS.md'), before);
 });
 
-test('commit takes the watermark a source already has, from a Run that spent page-cap inside its first window', () => {
+test('commit takes the Read-till a feed already has, from a Run that spent page-cap inside its first window', () => {
   const d = folder();
-  const r = run(d, ['commit', 'outlook-mail', 'watermark=2026-10-08T15:05:41Z', 'split=2026-10-08T13:05:41Z', `last-run=${NOW}`]);
+  const r = run(d, ['commit', 'outlook-mail', 'read-till-utc=2026-10-08T15:05:41Z', 'split-utc=2026-10-08T13:05:41Z', `last-run-utc=${NOW}`]);
   assert.equal(r.code, 0, r.out);
-  assert.match(read(d, 'SOURCES.md'), /- watermark: 2026-10-08T15:05:41Z[^]*- split: 2026-10-08T13:05:41Z/);
+  assert.match(read(d, 'FEEDS.md'), /- read-till-utc: 2026-10-08T15:05:41Z[^]*- split-utc: 2026-10-08T13:05:41Z/);
 });
 
-test('commit takes any watermark when it is not a Run\'s: a start set with no last-run, or a source\'s first', () => {
+test('commit takes any Read-till when it is not a Run\'s: a start set with no last-run, or a feed\'s first', () => {
   const d = folder();
-  assert.equal(run(d, ['commit', 'outlook-mail', 'watermark=2026-10-11T09:30:00Z']).code, 0);
-  assert.match(read(d, 'SOURCES.md'), /- watermark: 2026-10-11T09:30:00Z/);
-  const first = run(d, ['commit', 'gmail', 'watermark=2026-10-11T09:30:00Z', `last-run=${NOW}`]);
+  assert.equal(run(d, ['commit', 'outlook-mail', 'read-till-utc=2026-10-11T09:30:00Z']).code, 0);
+  assert.match(read(d, 'FEEDS.md'), /- read-till-utc: 2026-10-11T09:30:00Z/);
+  const first = run(d, ['commit', 'gmail', 'read-till-utc=2026-10-11T09:30:00Z', `last-run-utc=${NOW}`]);
   assert.equal(first.code, 0, first.out);
-  assert.match(read(d, 'SOURCES.md'), /## gmail\r?\n- watermark: 2026-10-11T09:30:00Z/);
+  assert.match(read(d, 'FEEDS.md'), /## gmail\r?\n- read-till-utc: 2026-10-11T09:30:00Z/);
 });
 
 test('commit counts asks still to check only from waiting-max-age before the Run, since older ones have aged out', () => {
   const d = folder();
-  const r = run(d, ['commit', 'outlook-mail', `watermark=${NOW}`, 'waiting-checked-through=2026-09-01T00:00:00Z', `last-run=${NOW}`]);
+  const r = run(d, ['commit', 'outlook-mail', `read-till-utc=${NOW}`, 'waiting-checked-till-utc=2026-09-01T00:00:00Z', `last-run-utc=${NOW}`]);
   assert.equal(r.code, 0, r.out);
   assert.deepEqual(r.json.behind, { days: 20, report: 'outlook-mail: 20 days still to read, run again' });
 });
 
-test('commit after a Run that left an ask unclassified on 9 Oct reports the days of asks still to check, though its watermark caught up', () => {
+test('commit after a Run that left an ask unclassified on 9 Oct reports the days of asks still to check, though its Read-till caught up', () => {
   const d = folder();
-  const r = run(d, ['commit', 'outlook-mail', `watermark=${NOW}`, 'waiting-checked-through=2026-10-09T09:59:59Z', `last-run=${NOW}`]);
+  const r = run(d, ['commit', 'outlook-mail', `read-till-utc=${NOW}`, 'waiting-checked-till-utc=2026-10-09T09:59:59Z', `last-run-utc=${NOW}`]);
   assert.equal(r.code, 0, r.out);
   assert.deepEqual(r.json.behind, { days: 3, report: 'outlook-mail: 3 days still to read, run again' });
 });
 
-test('ref adds a source key after the others, once', () => {
+test('ref adds a feed key after the others, once', () => {
   const d = folder();
   assert.equal(run(d, ['ref', 'T-0020', 'cal|2026-10-23|fable range 2027 – go/no-go']).code, 0);
-  assert.match(read(d, 'TASKS.md'), /calid\|AAMkAGI-fable-gonogo-1021\n {2}- source-key: cal\|2026-10-21\|fable range 2027 – go\/no-go\n {2}- source-key: cal\|2026-10-23/);
+  assert.match(read(d, 'TASKS.md'), /calid\|AAMkAGI-fable-gonogo-1021\n {2}- feed-key: cal\|2026-10-21\|fable range 2027 – go\/no-go\n {2}- feed-key: cal\|2026-10-23/);
   const tasks = read(d, 'TASKS.md'), again = run(d, ['ref', 'T-0020', 'cal|2026-10-23|fable range 2027 – go/no-go']);
   assert.equal(again.json.unchanged, true);
   assert.equal(read(d, 'TASKS.md'), tasks);
@@ -891,7 +892,7 @@ test('migrate is no longer a command', () => {
 test('add takes lists as arrays or comma-separated strings, and has a dry run', () => {
   const d = folder();
   const dry = run(d, ['add', 'outlook-mail', '--dry-run'], [draft({ tags: 'Supplier Quality, Document Control', description: 'One line.\nAnother.' })]);
-  assert.match(dry.json.would_add[0], /\n  - description: One line\.\n    Another\.\n  - source-key: mail\|Sampling plan$/);
+  assert.match(dry.json.would_add[0], /\n  - description: One line\.\n    Another\.\n  - feed-key: mail\|Sampling plan$/);
   assert.equal(run(d, ['add', 'outlook-mail', '--dry-run'], [draft({ notes: ['Old style.'] })]).code, 1);
   assert.match(dry.json.would_add[0], /tags: Supplier Quality, Document Control/);
   assert.doesNotMatch(read(d, 'INBOX.md'), /Review the supplier sampling plan/);
@@ -1215,12 +1216,12 @@ test('upgrade on a folder in a newer Format, or next, refuses with exit 2 and sa
   }
 });
 
-// The first Migration, which brought the older Source key forms up to date. It's the oldest folder in migrations/.
+// The first Migration, which brought the older feed key forms up to date. It's the oldest folder in migrations/.
 const FIRST = fs.readdirSync(path.join(REPO, 'migrations')).filter(n => n === 'next' || /^\d+(\.\d+)*$/.test(n))
   .sort((x, y) => x === 'next' ? 1 : y === 'next' ? -1 : x.localeCompare(y, 'en', { numeric: true }))[0];
 const FIRST_SCRIPT = path.join(REPO, 'migrations', FIRST, 'migrate.mjs');
 
-// A copy of the Example in Format 0.1.0.0 with a Source key of every older form, and the files the
+// A copy of the Example in Format 0.1.0.0 with a feed key of every older form, and the files the
 // first Migration should leave. Meeting T-0029 in INBOX.md loses its cal| key, so the Migration
 // should give it back exactly; INBOX.md has Windows line endings, which it should keep.
 function oldForms(d) {
@@ -1287,7 +1288,7 @@ test('the first Migration finds nothing to change in the Example, and fails on a
   assert.match(e.stderr, /TASKS\.md/);
 });
 
-test('upgrade previews the first Migration on a folder with the older Source key forms; --write applies it and records the Format; again, nothing is pending', () => {
+test('upgrade previews the first Migration on a folder with the older feed key forms; --write applies it and records the Format; again, nothing is pending', () => {
   const d = lone(OLD), want = oldForms(d), before = snapshot(d);
   const r = run(d, ['upgrade']);
   assert.equal(r.code, 0, r.out);
@@ -1314,7 +1315,7 @@ test('upgrade previews the first Migration on a folder with the older Source key
   fs.writeFileSync(path.join(ref, 'DISCERNY.md'), `# Discerny data folder\n\n<!-- format: ${FIRST} -->\n`);
   assert.equal(upgrade(ref).code, 0);
   for (const f of Object.keys(want)) assert.equal(read(d, f), read(ref, f), f);
-  assert.match(read(d, 'TASKS.md'), /\n- \[ \] T-0032 Print shop chat \{type: task; urgency: later; priority: low; received-datetime: 2026-10-10 09:00\}\n  - source-key: teams\|c40e9a12\|\*\n/);
+  assert.match(read(d, 'TASKS.md'), /\n- \[ \] T-0032 Print shop chat \{type: task; urgency: later; priority: low; received-datetime: 2026-10-10 09:00\}\n  - feed-key: teams\|c40e9a12\|\*\n/);
   assert.match(read(d, 'IGNORED.md'), /\n- teams\|99aa88bb\|\* \{ignored-date: 2026-10-01; reason: chatter\}\n/);
   assert.equal(run(d, ['check']).code, 0);
   assert.deepEqual(run(d, ['upgrade']).json.pending, []);
@@ -1324,7 +1325,7 @@ test('transcript items share an event but not a calid ref', () => {
   const d = folder();
   const m = run(d, ['match'], [{ scheme: 'cal', subject: 'QA weekly', date: '2026-10-12', 'event-id': 'ev1', suffix: 'transcript-1' }]).json[0];
   assert.deepEqual(m.refs, ['cal|2026-10-12|qa weekly|transcript-1']);
-  const t = (n) => draft({ title: `Action ${n}`, 'received-datetime': undefined, derived: true, 'source-keys': [`cal|2026-10-12|qa weekly|transcript-${n}`, 'calid|ev1'] });
+  const t = (n) => draft({ title: `Action ${n}`, 'received-datetime': undefined, derived: true, 'feed-keys': [`cal|2026-10-12|qa weekly|transcript-${n}`, 'calid|ev1'] });
   assert.equal(run(d, ['add', 'outlook-mail'], [t(1), t(2)]).code, 0);
 });
 
@@ -1352,13 +1353,13 @@ test('refresh-dates moves every kind of date, in prose too, and leaves times of 
   assert.match(tasks, /from Meera Ilangovan \(24 Aug\)/);
   assert.match(tasks, /the ISO 9001 audit on 8 Dec\./);
   assert.match(tasks, /Three-day recertification audit, 8–10 Dec,/);
-  assert.match(tasks, /source-key: cal\|2026-12-08\|pennywhistle recertification audit/);
+  assert.match(tasks, /feed-key: cal\|2026-12-08\|pennywhistle recertification audit/);
   assert.match(inbox, /"Mk4 FAI – Tue 10 Nov"/);
-  assert.match(inbox, /source-key: cal\|2026-11-10\|mk4 fai – tue 10 nov/);
+  assert.match(inbox, /feed-key: cal\|2026-11-10\|mk4 fai – tue 10 nov/);
   assert.match(read(d, 'PEOPLE.md'), /history: \{changed-date: 2026-07-22; changed: title\}/);
   assert.match(read(d, 'PEOPLE.md'), /Left Pennywhistle on 3 Oct 2026\./);
   assert.match(read(d, 'PROJECTS.md'), /Current certificate expires 21 Jan 2027\./);
-  assert.match(read(d, 'SOURCES.md'), /watermark: 2026-10-29T15:05:41Z/);
+  assert.match(read(d, 'FEEDS.md'), /read-till-utc: 2026-10-29T15:05:41Z/);
   assert.match(read(d, 'ASK-AGENT-LOG.md'), /- T-0007 \{requested-datetime: 2026-10-22 16:48; actioned-datetime: 2026-10-23 09:05\}\r?\n  - request: .*promised for 6 Nov/);
   assert.match(read(d, 'IGNORED.md'), /scheduled maintenance Sat 3 Oct \{ignored-date: 2026-09-29;/);
   const draft = read(d, path.join('drafts', 'T-0007-scar-031-chaser.md'));
@@ -1644,7 +1645,7 @@ test('serve gives the mtime of every file the page reads in one answer, 0 for a 
   const m = await (await api('api/mtimes')).json();
   assert.equal(m['PEOPLE.md'], Date.parse('2026-10-01T09:00:00Z'));
   assert.equal(m['IGNORED.md'], 0);
-  for (const f of ['TASKS.md', 'INBOX.md', 'DONE.md', 'PROJECTS.md', 'SYSTEMS.md', 'RELATIONSHIPS.md', 'ASK-AGENT.md', 'ASK-AGENT-LOG.md', 'SOURCES.md', 'DISCERNY.md', 'DISMISSED.md', 'INTERACTIONS.md']) {
+  for (const f of ['TASKS.md', 'INBOX.md', 'DONE.md', 'PROJECTS.md', 'SYSTEMS.md', 'RELATIONSHIPS.md', 'ASK-AGENT.md', 'ASK-AGENT-LOG.md', 'FEEDS.md', 'DISCERNY.md', 'DISMISSED.md', 'INTERACTIONS.md']) {
     assert.equal(m[f], fs.existsSync(path.join(d, f)) ? Math.floor(fs.statSync(path.join(d, f)).mtimeMs) : 0, f);
   }
   assert.equal(Object.keys(m).length, 14);
@@ -1872,61 +1873,61 @@ test('serve gives the UI at /', async (t) => {
 const dismissed = (d, ...lines) => fs.writeFileSync(path.join(d, 'DISMISSED.md'), ['# Dismissed', '<!-- header -->', '', ...lines, ''].join('\n'));
 const dismissedKeys = (text) => text.split('\n').filter(l => l.startsWith('- ')).map(l => l.slice(2, l.lastIndexOf(' {')));
 
-test('match drops a candidate whose source key is in DISMISSED.md, mail by its subject and teams by its message', () => {
+test('match drops a candidate whose feed key is in DISMISSED.md, mail by its subject and teams by its message', () => {
   const d = folder();
   const mail = { key: 'm', scheme: 'mail', pass: 'inbound', subject: 'Toy fair preview – stand plan', sender: 'someone@example.com', when: '2026-10-12T09:00:00Z' };
   const chat = { key: 't', scheme: 'teams', pass: 'inbound', chat: '19:abcdef0123456789abcdef@thread.v2', message: '1760259600000', sender: 'someone@example.com', when: '2026-10-12T09:00:00Z' };
   const first = run(d, ['match'], [mail, chat]).json;
   assert.deepEqual(first.map(r => r.outcome), ['new', 'new']);
-  dismissed(d, ...first.map(r => `- ${r.ref} {source: outlook-mail; received-datetime: 2026-10-12 10:00; dismissed-date: 2026-10-12; reason: not actionable}`));
+  dismissed(d, ...first.map(r => `- ${r.ref} {feed: outlook-mail; received-datetime: 2026-10-12 10:00; dismissed-date: 2026-10-12; reason: not actionable}`));
   const again = run(d, ['match'], [{ ...mail, subject: 'RE: Toy fair preview – stand plan' }, chat, { ...chat, key: 'other', message: '1760259700000' }]).json;
   assert.deepEqual(again.map(r => [r.outcome, r.action]), [['dismissed', 'drop'], ['dismissed', 'drop'], ['new', 'assess: capture it if actionable or FYI, otherwise ignore it']]);
-  const dup = run(d, ['add', 'outlook-mail'], [draft({ 'source-keys': [first[0].ref] })]);
+  const dup = run(d, ['add', 'outlook-mail'], [draft({ 'feed-keys': [first[0].ref] })]);
   assert.equal(dup.code, 1);
   assert.match(dup.json.error, /already in the folder/);
 });
 
-test('add names the source each Proposal came from, and refuses without one or with one SOURCES.md lacks', () => {
+test('add names the feed each Proposal came from, and refuses without one or with one FEEDS.md lacks', () => {
   const d = folder();
   const none = run(d, ['add'], [draft()]);
   assert.equal(none.code, 1);
-  assert.match(none.json.error, /discern add <source>/);
+  assert.match(none.json.error, /discern add <feed>/);
   const bad = run(d, ['add', 'outlook-mial'], [draft()]);
   assert.equal(bad.code, 1);
   assert.match(bad.json.error, /no "## outlook-mial" block/);
   assert.equal(run(d, ['add', 'defaults'], [draft()]).code, 1);
   const ok = run(d, ['add', 'teams-chat'], [draft()]);
   assert.equal(ok.code, 0, ok.out);
-  assert.match(read(d, 'INBOX.md'), /T-0032 Review the supplier sampling plan \{[^}]*; source: teams-chat\}/);
+  assert.match(read(d, 'INBOX.md'), /T-0032 Review the supplier sampling plan \{[^}]*; feed: teams-chat\}/);
 });
 
-test('commit forgets a Dismiss once its source can no longer read the message again, and only then', () => {
+test('commit forgets a Dismiss once its feed can no longer read the message again, and only then', () => {
   const d = folder();
   dismissed(d,
-    '- mail|Old thing {source: outlook-mail; received-datetime: 2026-10-10 09:00; dismissed-date: 2026-10-10; reason: not actionable}',
-    '- mail|Recent thing {source: outlook-mail; received-datetime: 2026-10-12 14:30; dismissed-date: 2026-10-12; reason: not mine}',
-    '- mail|Undated {source: outlook-mail; dismissed-date: 2026-10-12; reason: duplicate}',
-    '- cal|2026-10-11|qa weekly|prep {source: outlook-calendar; event-date: 2026-10-11; dismissed-date: 2026-10-10; reason: not actionable}',
-    '- cal|2026-10-14|qa weekly|prep {source: outlook-calendar; event-date: 2026-10-14; dismissed-date: 2026-10-10; reason: not actionable}',
-    '- mail|No source {received-datetime: 2026-10-10 09:00; dismissed-date: 2026-10-10; reason: not actionable}');
+    '- mail|Old thing {feed: outlook-mail; received-datetime: 2026-10-10 09:00; dismissed-date: 2026-10-10; reason: not actionable}',
+    '- mail|Recent thing {feed: outlook-mail; received-datetime: 2026-10-12 14:30; dismissed-date: 2026-10-12; reason: not mine}',
+    '- mail|Undated {feed: outlook-mail; dismissed-date: 2026-10-12; reason: duplicate}',
+    '- cal|2026-10-11|qa weekly|prep {feed: outlook-calendar; event-date: 2026-10-11; dismissed-date: 2026-10-10; reason: not actionable}',
+    '- cal|2026-10-14|qa weekly|prep {feed: outlook-calendar; event-date: 2026-10-14; dismissed-date: 2026-10-10; reason: not actionable}',
+    '- mail|No feed {received-datetime: 2026-10-10 09:00; dismissed-date: 2026-10-10; reason: not actionable}');
   const left = () => dismissedKeys(read(d, 'DISMISSED.md'));
-  // 2026-10-12 14:30 in London is 13:30Z; the cursor is the watermark less PT2H.
-  let c = run(d, ['commit', 'outlook-mail', 'watermark=2026-10-12T15:00:00Z']);
+  // 2026-10-12 14:30 in London is 13:30Z; the cursor is the Read-till less PT2H.
+  let c = run(d, ['commit', 'outlook-mail', 'read-till-utc=2026-10-12T15:00:00Z']);
   assert.equal(c.code, 0, c.out);
   assert.equal(c.json.forgotten, 2);
-  assert.deepEqual(left(), ['mail|Recent thing', 'mail|Undated', 'cal|2026-10-14|qa weekly|prep', 'mail|No source']);
-  // A line naming no source waits for every stream source, teams-chat too.
-  c = run(d, ['commit', 'teams-chat', 'watermark=2026-10-12T15:00:00Z']);
+  assert.deepEqual(left(), ['mail|Recent thing', 'mail|Undated', 'cal|2026-10-14|qa weekly|prep', 'mail|No feed']);
+  // A line naming no feed waits for every stream feed, teams-chat too.
+  c = run(d, ['commit', 'teams-chat', 'read-till-utc=2026-10-12T15:00:00Z']);
   assert.equal(c.json.forgotten, 1);
   assert.deepEqual(left(), ['mail|Recent thing', 'mail|Undated', 'cal|2026-10-14|qa weekly|prep']);
-  c = run(d, ['commit', 'outlook-mail', 'watermark=2026-10-12T16:00:00Z']);
+  c = run(d, ['commit', 'outlook-mail', 'read-till-utc=2026-10-12T16:00:00Z']);
   assert.equal(c.json.forgotten, 1);
   // With no time, the end of the day it was dismissed bounds the message.
   assert.deepEqual(left(), ['mail|Undated', 'cal|2026-10-14|qa weekly|prep']);
-  c = run(d, ['commit', 'outlook-calendar', 'last-run=2026-10-15T09:00:00Z'], undefined, '2026-10-15T09:00:00Z');
+  c = run(d, ['commit', 'outlook-calendar', 'last-run-utc=2026-10-15T09:00:00Z'], undefined, '2026-10-15T09:00:00Z');
   assert.equal(c.json.forgotten, 1);
   assert.deepEqual(left(), ['mail|Undated']);
-  c = run(d, ['commit', 'outlook-mail', 'watermark=2026-10-14T00:00:00Z']);
+  c = run(d, ['commit', 'outlook-mail', 'read-till-utc=2026-10-14T00:00:00Z']);
   assert.equal(c.json.forgotten, 1);
   assert.deepEqual(left(), []);
   assert.match(read(d, 'DISMISSED.md'), /^# Dismissed\n<!-- header -->\n/);
@@ -1955,7 +1956,8 @@ function dismissesIgnored(d) {
     '- teams|19:c40e9a|1758962400999 | 2026-09-24 | not mine (T-0011)', 'mail|A | b | 2026-09-25 | duplicate (T-0012)',
     'inbox|Call the printer | 2026-09-26 | already handled (T-0013)', 'mail|Old | 2026-09-27 | dismissed (T-0014)', keep[2], ''].join('\n'));
   fs.writeFileSync(path.join(d, 'INBOX.md'), head('INBOX.md', read(d, 'INBOX.md')).replace(/\n/g, '\r\n'));
-  fs.writeFileSync(path.join(d, 'SOURCES.md'), head('SOURCES.md', read(d, 'SOURCES.md')));
+  fs.writeFileSync(path.join(d, 'SOURCES.md'), head('SOURCES.md', read(d, 'FEEDS.md')));
+  fs.rmSync(path.join(d, 'FEEDS.md'));
   return keep;
 }
 const migrateDismiss = (d, ...args) => spawnSync(process.execPath, [DISMISS_SCRIPT, d, ...args], { encoding: 'utf8' });
@@ -2003,20 +2005,20 @@ function noChanges(d) {
 }
 const changeLines = d => { const t = read(d, 'INBOX.md').replace(/\r\n/g, '\n'); return t.slice(t.search(/^## Changes$/m)).trimEnd().split('\n'); };
 
-test('propose writes a Relationship, a new person and a new email under "## Changes", in the field names of SOURCE-SKILLS.md, and check passes', () => {
+test('propose writes a Relationship, a new person and a new email under "## Changes", in the field names of FEED-SKILLS.md, and check passes', () => {
   const d = noChanges(folder()), before = read(d, 'INBOX.md').replace(/\r\n/g, '\n');
   const r = run(d, ['propose', 'outlook-mail'], [rel(['T-0012', 'T-0025']), rel(['SYS-0001', 'T-0028']), newPerson(), newEmail()]);
   assert.equal(r.code, 0, r.out);
   assert.deepEqual(r.json.skipped, []);
   assert.deepEqual(changeLines(d), [
     '## Changes',
-    '- Relate T-0012 and T-0025 {kind: related; source: outlook-mail; received-datetime: 2026-10-12 09:14}',
+    '- Relate T-0012 and T-0025 {kind: related; feed: outlook-mail; received-datetime: 2026-10-12 09:14}',
     '  - why: Both chase the SCAR-031 8D report.',
-    '- Relate SYS-0001 and T-0028 {kind: concerns; source: outlook-mail; received-datetime: 2026-10-12 09:14}',
+    '- Relate SYS-0001 and T-0028 {kind: concerns; feed: outlook-mail; received-datetime: 2026-10-12 09:14}',
     '  - why: Both chase the SCAR-031 8D report.',
-    '- New person Jo Bloggs {email: jo@acme.example; company: Acme; title: Buyer; items: T-0027; source: outlook-mail; received-datetime: 2026-10-12 09:14}',
+    '- New person Jo Bloggs {email: jo@acme.example; company: Acme; title: Buyer; items: T-0027; feed: outlook-mail; received-datetime: 2026-10-12 09:14}',
     '  - why: Asked about the dashboard.',
-    '- Add email meera.i@pennywhistle.example to Meera Ilangovan (P-0003) {source: outlook-mail; received-datetime: 2026-10-12 09:14}',
+    '- Add email meera.i@pennywhistle.example to Meera Ilangovan (P-0003) {feed: outlook-mail; received-datetime: 2026-10-12 09:14}',
     '  - why: Signs as Meera Ilangovan.',
   ]);
   assert.ok(read(d, 'INBOX.md').replace(/\r\n/g, '\n').startsWith(before.trimEnd() + '\n\n## Changes\n'), 'the Items above are untouched, with one blank line before the heading');
@@ -2033,7 +2035,7 @@ test('add puts new Items above "## Changes", and a later propose adds below what
   assert.equal(run(d, ['propose', 'outlook-mail'], [newEmail()]).code, 0);
   const raw = read(d, 'INBOX.md'), t = raw.replace(/\r\n/g, '\n'), id = a.json.added[0].id;
   assert.ok(t.indexOf(id) < t.search(/^## Changes$/m), 'the new Item is above the heading');
-  assert.match(t, /  - source-key: mail\|Sampling plan\n\n## Changes\n- Relate T-0012 and T-0025 [^\n]*\n  - why: [^\n]*\n- Add email meera\.i@/);
+  assert.match(t, /  - feed-key: mail\|Sampling plan\n\n## Changes\n- Relate T-0012 and T-0025 [^\n]*\n  - why: [^\n]*\n- Add email meera\.i@/);
   assert.ok(!/\r\n/.test(raw) || !/[^\r]\n/.test(raw), 'one kind of line ending');
   assert.equal(run(d, ['check']).code, 0);
 });
@@ -2046,7 +2048,7 @@ test('propose skips what is already related, already proposed, said No to, or al
     newPerson({ name: 'Someone Else', email: 'meera.ilangovan@pennywhistle.example' }), rel(['T-0012', 'T-0025']), rel(['T-0025', 'T-0012']),
   ]);
   assert.equal(r.code, 0, r.out);
-  assert.deepEqual(r.json.proposed, ['- Relate T-0012 and T-0025 {kind: related; source: outlook-mail; received-datetime: 2026-10-12 09:14}']);
+  assert.deepEqual(r.json.proposed, ['- Relate T-0012 and T-0025 {kind: related; feed: outlook-mail; received-datetime: 2026-10-12 09:14}']);
   assert.deepEqual(r.json.skipped.map(s => s.proposal), [0, 1, 2, 3, 5]);
   assert.match(r.json.skipped[3].why, /Meera Ilangovan's \(P-0003\)/);
   const again = run(d, ['propose', 'outlook-mail'], [rel(['T-0025', 'T-0012']), newPerson(), newPerson()]);
@@ -2080,17 +2082,17 @@ test('propose refuses a Proposal with no why, an end not in the folder, the wron
   assert.equal(read(d, 'INBOX.md'), before);
 });
 
-test('propose --dry-run shows the lines and writes nothing; a horizon source gives event-date in place of received-datetime', () => {
+test('propose --dry-run shows the lines and writes nothing; a horizon feed gives event-date in place of received-datetime', () => {
   const d = folder(), before = read(d, 'INBOX.md');
   const r = run(d, ['propose', 'outlook-calendar', '--dry-run'], [rel(['T-0029', 'T-0028'], { 'received-datetime': undefined, 'event-date': '2026-10-27' })]);
   assert.equal(r.code, 0, r.out);
-  assert.deepEqual(r.json.would_propose, ['- Relate T-0029 and T-0028 {kind: related; source: outlook-calendar; event-date: 2026-10-27}']);
+  assert.deepEqual(r.json.would_propose, ['- Relate T-0029 and T-0028 {kind: related; feed: outlook-calendar; event-date: 2026-10-27}']);
   assert.equal(read(d, 'INBOX.md'), before);
 });
 
 test('check warns about a line under "## Changes" it cannot read, or a Relationship naming an ID that is gone', () => {
   const d = folder();
-  fs.appendFileSync(path.join(d, 'INBOX.md'), '\n## Changes\n- Rename T-0012 {source: outlook-mail}\n- Relate T-0012 and T-0999 {kind: related; source: outlook-mail}\n  - why: x\n');
+  fs.appendFileSync(path.join(d, 'INBOX.md'), '\n## Changes\n- Rename T-0012 {feed: outlook-mail}\n- Relate T-0012 and T-0999 {kind: related; feed: outlook-mail}\n  - why: x\n');
   const c = run(d, ['check']);
   assert.equal(c.code, 0, c.out);
   assert.ok(c.json.warnings.some(w => /unrecognised line "- Rename T-0012/.test(w)), c.out);
@@ -2405,12 +2407,12 @@ test('check passes on the Example as the Migration leaves it, and reports any ol
     ['TASKS.md', /(T-0012 [^\n]*); urgency: soon;/, '$1; urg: soon;', /TASKS\.md T-0012: urg is the name an older Format gave urgency/],
     ['TASKS.md', /(T-0012 [^\n]*)\}/, '$1; asg: 2026-09-29 10:15}', /TASKS\.md T-0012: asg is the name an older Format gave received-datetime/],
     ['TASKS.md', /\n  - origin: /, '\n  - src: ', /a src: line is the name an older Format gave origin/],
-    ['DONE.md', /\n  - source-key: /, '\n  - ref: ', /DONE\.md T-\d+: a ref: line is the name an older Format gave source-key/],
+    ['DONE.md', /\n  - feed-key: /, '\n  - ref: ', /DONE\.md T-\d+: a ref: line is the name an older Format gave feed-key/],
     ['TASKS.md', /changed: due-date;/, 'changed: due;', /changed: due, the name an older Format gave due-date/],
     ['PEOPLE.md', /(P-0005); company: /, '$1; co: ', /PEOPLE\.md P-0005: co is the name an older Format gave company/],
     ['PEOPLE.md', /\n  - history: \{changed-date: (\d{4}-\d\d-\d\d); changed: title\}\n    /, '\n  - hist: $1 | Job title: ', /PEOPLE\.md P-\d+: a hist: line is the name an older Format gave history/],
     ['SYSTEMS.md', /(SYS-0001[^}]*); status: /, '$1; st: ', /SYSTEMS\.md SYS-0001: st is the name an older Format gave status/],
-    ['SOURCES.md', /- page-cap:/, '- page_cap:', /SOURCES\.md ## defaults: page_cap is the name an older Format gave it/],
+    ['FEEDS.md', /- page-cap:/, '- page_cap:', /FEEDS\.md ## defaults: page_cap is the name an older Format gave it/],
     ['RELATIONSHIPS.md', /^(- T-\d+ ~ T-\d+) \{kind: related\}$/m, '$1 | related', /RELATIONSHIPS\.md: "- T-\d+ ~ T-\d+ \| related" is in the shape of an older Format/],
     ['IGNORED.md', /\n- (mail\|[^\n{]*) \{ignored-date: (\d{4}-\d\d-\d\d); reason: ([^}]*)\}/, '\n$1 | $2 | $3', /IGNORED\.md: "mail\|[^"]*" is in the shape of an older Format/],
     ['ASK-AGENT.md', /\n- (T-\d+) \{requested-datetime: ([^}]*)\}\n    /, '\n- $1 | $2 | ', /ASK-AGENT\.md: "- T-\d+ \| \d{4}-\d\d-\d\d[^"]*" is in the shape of an older Format/],
@@ -2432,7 +2434,7 @@ test('propose writes a Priority person under "## Changes", and check passes', ()
   const d = noChanges(folder());
   const r = run(d, ['propose', 'teams-chat'], [prio()]);
   assert.equal(r.code, 0, r.out);
-  assert.deepEqual(changeLines(d), ['## Changes', '- Make Bethan Rhys (P-0005) a Priority person {source: teams-chat; received-datetime: 2026-10-12 09:14}', '  - why: Sent four actionable messages this week.']);
+  assert.deepEqual(changeLines(d), ['## Changes', '- Make Bethan Rhys (P-0005) a Priority person {feed: teams-chat; received-datetime: 2026-10-12 09:14}', '  - why: Sent four actionable messages this week.']);
   const c = run(d, ['check']);
   assert.equal(c.code, 0, c.out);
   assert.deepEqual(c.json.warnings.filter(w => /INBOX/.test(w)), []);
@@ -2448,7 +2450,7 @@ test('propose skips a Priority person already one, or said No to less than 28 da
   assert.match(r.json.skipped[1].why, /already a Priority person/);
   const later = run(d, ['propose', 'teams-chat'], [prio()], '2026-10-18T10:00:00Z');
   assert.equal(later.code, 0, later.out);
-  assert.deepEqual(later.json.proposed, ['- Make Bethan Rhys (P-0005) a Priority person {source: teams-chat; received-datetime: 2026-10-12 09:14}']);
+  assert.deepEqual(later.json.proposed, ['- Make Bethan Rhys (P-0005) a Priority person {feed: teams-chat; received-datetime: 2026-10-12 09:14}']);
   assert.match(run(d, ['propose', 'teams-chat'], [prio()], '2026-10-18T10:00:00Z').json.skipped[0].why, /already proposed/);
 });
 
@@ -2973,7 +2975,8 @@ function beforeLog({ tasks = [], done = [], inbox = [], changes = [], rels = [],
   put('INBOX.md', ['# Inbox', ...inbox.flat(), ...(changes.length ? ['', '## Changes', ...changes] : []), '']);
   put('RELATIONSHIPS.md', ['# Relationships', ...rels, '']);
   put('IGNORED.md', ['# Ignored', ...ignored, '']);
-  fs.writeFileSync(path.join(d, 'SOURCES.md'), read(d, 'SOURCES.md').replace(/^- priority-people:.*$/m, `- priority-people: ${priority}`));
+  fs.writeFileSync(path.join(d, 'SOURCES.md'), read(d, 'FEEDS.md').replace(/^- priority-people:.*$/m, `- priority-people: ${priority}`));
+  fs.rmSync(path.join(d, 'FEEDS.md'));
   return d;
 }
 const inferred = (d) => logLines(d).filter(l => !l.includes(' decision '));
@@ -3066,6 +3069,8 @@ test('the log Migration logs decisions: start for Priority people, with their sc
   assert.deepEqual(ds, ['- 2026-09-20 P-0003 decision no {inferred: yes}', '- 2026-10-02 P-0003 decision no {inferred: yes}',
     '- 2026-10-12 P-0004 decision start {score: 1; message: 1; comment: 0; linked: 0; reply: 0; done: 0; half-life-days: 30; inferred: yes}',
     '- 2026-10-12 P-0005 decision start {score: 0; message: 0; comment: 0; linked: 0; reply: 0; done: 0; half-life-days: 30; inferred: yes}']);
+  // check reads the app's Format, which the Migrations after this one bring the folder up to
+  migrateFeeds(d, '--write');
   assert.equal(run(d, ['check']).code, 0);
 });
 
@@ -3104,6 +3109,8 @@ test('the log Migration fills in interaction on waiting Proposals and sender on 
   assert.equal((tasks.match(/acknowledged: no; sender: P-0004\}/g) || []).length, 1, 'one already there is left alone');
   assert.match(tasks, /author: calendar; acknowledged: no\}/);
   assert.match(tasks, /changed: who; from: A; to: Tomasz Kowalczyk\}/);
+  // check reads the app's Format, which the Migrations after this one bring the folder up to
+  migrateFeeds(d, '--write');
   assert.equal(run(d, ['check']).code, 0, run(d, ['check']).out);
 });
 
@@ -3306,10 +3313,174 @@ test('score --report shows an invalid setting as check does, using the default, 
 test('the usage text points to the files that really describe each command', () => {
   const r = spawnSync(process.execPath, [CLI], { encoding: 'utf8' });
   assert.equal(r.status, 0);
-  const pointer = /See SOURCE-SKILLS\.md for the commands source skills use, and AGENTS\.md for ([a-z, ]+)\./.exec(r.stdout);
+  const pointer = /See FEED-SKILLS\.md for the commands feed skills use, and AGENTS\.md for ([a-z, ]+)\./.exec(r.stdout);
   assert.ok(pointer, r.stdout);
   const inAgents = pointer[1].split(/, | and /);
   assert.deepEqual(inAgents, ['connect', 'new', 'serve', 'upgrade', 'interaction', 'score']);
   const agents = fs.readFileSync(path.join(REPO, 'AGENTS.md'), 'utf8');
   for (const c of inAgents) assert.ok([`discern ${c}`, `discern.mjs ${c}`, '`' + c].some(s => agents.includes(s)), c);
+});
+
+// ---------------------------------------------------------------- the Feeds Migration
+// The Migration that makes Sources Feeds and gives every time and duration in FEEDS.md a class word. It is found by
+// its first line, whatever the build it landed in. Its tests make a small folder in the Format before it.
+const FEEDS_SCRIPT = (() => {
+  const dir = path.join(REPO, 'migrations');
+  const n = fs.readdirSync(dir).find(x => fs.existsSync(path.join(dir, x, 'migrate.mjs')) && /^\/\/ Sources become Feeds/.test(fs.readFileSync(path.join(dir, x, 'migrate.mjs'), 'utf8')));
+  return path.join(dir, n || 'next', 'migrate.mjs');
+})();
+const migrateFeeds = (d, ...args) => spawnSync(process.execPath, [FEEDS_SCRIPT, d, ...args], { encoding: 'utf8' });
+const OLD_SOURCES = ['# Sources', '<!-- Settings and state for source skills.', '     "## defaults" holds settings every source skill shares; each skill then keeps its own', '     "## <source-name>" block.',
+  '     Times here are UTC (ISO 8601, `2026-10-29T15:05:41Z`), unlike the other files, which use local time', '     in `timezone` (`YYYY-MM-DD HH:MM`).', '     Durations are ISO 8601 (PT2H, P1D).',
+  '     Skills change single lines through tools/discern.mjs.', '     See SOURCE-SKILLS.md. -->', '', '## defaults', '- timezone: Europe/London', '- priority-people: P-0007', '- page-cap: 10', '',
+  '## outlook-mail', '- watermark: 2026-10-11T15:00:00Z', '- overlap: PT2H', '- exclude-subject:', '  - (?i)newsletter', '- last-run: 2026-10-11T21:14:03Z', '- last-result: fetched 11 · inbox +3',
+  '- waiting-min-age: P1D', '- waiting-max-age: P21D', '- waiting-checked-through: 2026-10-10T21:14:03Z', '- split: 2026-10-09T00:00:00Z', '- gap: 2026-09-01T00:00:00Z/2026-09-03T00:00:00Z', '',
+  '## outlook-calendar', '- lookahead: P14D', '- last-run: 2026-10-11T21:18:02Z', ''];
+const NEW_FEEDS = ['# Feeds', '<!-- Settings and state for feed skills.', '     "## defaults" holds settings every feed skill shares; each skill then keeps its own', '     "## <feed-name>" block.',
+  '     A key ending in -utc holds a UTC time (ISO 8601, `2026-10-29T15:05:41Z`), unlike the other files,', '     which use local time in `timezone` (`YYYY-MM-DD HH:MM`).', '     A key ending in -duration holds an ISO 8601 duration (PT2H, P1D).',
+  '     Skills change single lines through tools/discern.mjs.', '     See FEED-SKILLS.md. -->', '', '## defaults', '- timezone: Europe/London', '- priority-people: P-0007', '- page-cap: 10', '',
+  '## outlook-mail', '- read-till-utc: 2026-10-11T15:00:00Z', '- overlap-duration: PT2H', '- exclude-subject:', '  - (?i)newsletter', '- last-run-utc: 2026-10-11T21:14:03Z', '- last-result: fetched 11 · inbox +3',
+  '- waiting-min-age-duration: P1D', '- waiting-max-age-duration: P21D', '- waiting-checked-till-utc: 2026-10-10T21:14:03Z', '- split-utc: 2026-10-09T00:00:00Z', '- gap-utc: 2026-09-01T00:00:00Z/2026-09-03T00:00:00Z', '',
+  '## outlook-calendar', '- lookahead-duration: P14D', '- last-run-utc: 2026-10-11T21:18:02Z', ''];
+const OLD_INBOX = ['# Inbox', '<!-- Proposals from the discern-* source skills, waiting for the user to clarify them. -->', '',
+  '- [ ] T-0900 Send the sampling plan {type: task; who: Meera Ilangovan; urgency: soon; received-datetime: 2026-10-11 09:00; interaction: message; source: outlook-mail}',
+  '  - origin: Email "Sampling plan" from Meera Ilangovan (11 Oct)', '  - description: Mentions source: outlook-mail and SOURCES.md in passing.', '  - source-key: mail|Sampling plan', '',
+  '## Changes', '- Relate T-0900 and T-0007 {kind: related; source: outlook-mail; received-datetime: 2026-10-11 09:00}', '  - why: Both chase the sampling plan.', ''];
+const OLD_DISMISSED = ['# Dismissed', '<!-- One line per source key of a Proposal the user dismissed, kept until its source can no longer read', '     the message again: `- <source key> {source: <source name>; received-datetime: YYYY-MM-DD HH:MM;',
+  '     dismissed-date: YYYY-MM-DD; reason: not actionable}`, local time in `timezone`.', '     A line from a horizon source has `event-date: YYYY-MM-DD` in place of `received-datetime`.', '     Parse the braces from the final " {".',
+  '     tools/discern.mjs removes a line on commit once its source has moved past it. -->', '', '- mail|Toy fair preview {source: outlook-mail; received-datetime: 2026-10-11 09:14; dismissed-date: 2026-10-11; reason: not actionable}', ''];
+// A copy of the Example in the Format before the Feeds Migration: SOURCES.md, source-key: lines and source: fields.
+function beforeFeeds(eol = '\n') {
+  const d = folder(), put = (f, ls) => fs.writeFileSync(path.join(d, f), ls.join(eol));
+  fs.rmSync(path.join(d, 'FEEDS.md'), { force: true });
+  put('SOURCES.md', OLD_SOURCES);
+  put('INBOX.md', OLD_INBOX);
+  put('DISMISSED.md', OLD_DISMISSED);
+  fs.writeFileSync(path.join(d, 'TASKS.md'), read(d, 'TASKS.md').replace(/<!-- next-id: \d+ -->/,'<!-- next-id: 901 -->'));
+  for (const f of ['TASKS.md', 'DONE.md']) fs.writeFileSync(path.join(d, f), read(d, f).replace(/^  - feed-key:/gm, '  - source-key:'));
+  return d;
+}
+
+test('the Feeds Migration\'s script imports only Node\'s built-in modules', () => {
+  const src = fs.readFileSync(FEEDS_SCRIPT, 'utf8');
+  const from = [...src.matchAll(/\bfrom\s+['"]([^'"]+)['"]|\bimport\s*\(\s*['"]([^'"]+)['"]|\brequire\s*\(\s*['"]([^'"]+)['"]/g)].map(m => m[1] || m[2] || m[3]);
+  assert.ok(from.length);
+  assert.deepEqual(from.filter(s => !s.startsWith('node:')), []);
+});
+
+test('the Feeds Migration previews and changes nothing; --write makes SOURCES.md FEEDS.md, renaming every key that holds a time or a duration; again, it changes nothing', () => {
+  const d = beforeFeeds(), before = snapshot(d), p = migrateFeeds(d);
+  assert.equal(p.status, 0, p.stderr);
+  assert.match(p.stdout, /^Would change:\nSOURCES\.md\n  renamed FEEDS\.md\n/);
+  assert.match(p.stdout, /watermark → read-till-utc/);
+  assert.deepEqual(snapshot(d), before);
+  const w = migrateFeeds(d, '--write');
+  assert.equal(w.status, 0, w.stderr);
+  assert.equal(fs.existsSync(path.join(d, 'SOURCES.md')), false);
+  assert.deepEqual(read(d, 'FEEDS.md').split('\n'), NEW_FEEDS);
+  const after = snapshot(d), again = migrateFeeds(d, '--write');
+  assert.equal(again.status, 0, again.stderr);
+  assert.match(again.stdout, /Nothing to change/);
+  assert.deepEqual(snapshot(d), after);
+});
+
+test('the Feeds Migration renames source-key and source on waiting Proposals, change lines and Dismisses, and the files that name SOURCES.md; check passes after', () => {
+  const d = beforeFeeds(), w = migrateFeeds(d, '--write');
+  assert.equal(w.status, 0, w.stderr);
+  const inbox = read(d, 'INBOX.md');
+  assert.match(inbox, /^- \[ \] T-0900 .*; interaction: message; feed: outlook-mail\}$/m);
+  assert.match(inbox, /^  - feed-key: mail\|Sampling plan$/m);
+  assert.match(inbox, /^- Relate T-0900 and T-0007 \{kind: related; feed: outlook-mail; received-datetime: 2026-10-11 09:00\}$/m);
+  assert.match(inbox, /^  - description: Mentions source: outlook-mail and FEEDS\.md in passing\.$/m, 'free text keeps its words but names the file as it now is');
+  assert.match(inbox, /discern-\* feed skills/);
+  assert.match(read(d, 'DISMISSED.md'), /^- mail\|Toy fair preview \{feed: outlook-mail; received-datetime: 2026-10-11 09:14; dismissed-date: 2026-10-11; reason: not actionable\}$/m);
+  for (const f of ['TASKS.md', 'INBOX.md', 'DONE.md', 'DISMISSED.md', 'IGNORED.md', 'FEEDS.md']) {
+    assert.doesNotMatch(read(d, f).split('\n').filter(l => !l.startsWith('  - description:')).join('\n'), /source|watermark|checked-through/i, f);
+  }
+  const c = run(d, ['check']);
+  assert.equal(c.code, 0, c.out);
+});
+
+test('the Feeds Migration keeps each file\'s line endings', () => {
+  const d = beforeFeeds('\r\n'), w = migrateFeeds(d, '--write');
+  assert.equal(w.status, 0, w.stderr);
+  for (const f of ['FEEDS.md', 'INBOX.md', 'DISMISSED.md']) assert.doesNotMatch(read(d, f), /[^\r]\n/, f);
+  assert.deepEqual(read(d, 'FEEDS.md').split('\r\n'), NEW_FEEDS);
+});
+
+test('the Feeds Migration refuses a folder with both SOURCES.md and FEEDS.md, and changes nothing', () => {
+  const d = beforeFeeds();
+  fs.writeFileSync(path.join(d, 'FEEDS.md'), NEW_FEEDS.join('\n'));
+  const before = snapshot(d), r = migrateFeeds(d, '--write');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /both SOURCES\.md and FEEDS\.md/);
+  assert.deepEqual(snapshot(d), before);
+});
+
+test('an Upgrade of the Example as committed leaves no SOURCES.md, source-key, source field or old FEEDS.md key, and check passes', () => {
+  const d = folder();
+  assert.equal(fs.existsSync(path.join(d, 'SOURCES.md')), false);
+  assert.match(read(d, 'FEEDS.md'), /^- read-till-utc: /m);
+  for (const f of fs.readdirSync(d).filter(f => f.endsWith('.md') && f !== 'README.md')) {
+    assert.doesNotMatch(read(d, f), /^  - source-key:|[{;] ?source:|^- (watermark|waiting-checked-through|last-run|split|gap|overlap|lookahead|waiting-min-age|waiting-max-age):/m, f);
+  }
+  const c = run(d, ['check']);
+  assert.equal(c.code, 0, c.out);
+});
+
+// ---------------------------------------------------------------- old names after the Feeds Migration
+const RENAMED_FEED_KEYS = [['watermark', 'read-till-utc'], ['waiting-checked-through', 'waiting-checked-till-utc'], ['last-run', 'last-run-utc'], ['split', 'split-utc'],
+  ['gap', 'gap-utc'], ['overlap', 'overlap-duration'], ['lookahead', 'lookahead-duration'], ['waiting-min-age', 'waiting-min-age-duration'], ['waiting-max-age', 'waiting-max-age-duration']];
+
+test('commit refuses each old FEEDS.md key with exit 1, naming its new name, and writes nothing', () => {
+  const d = folder(), before = snapshot(d);
+  for (const [old, now] of RENAMED_FEED_KEYS) {
+    const r = run(d, ['commit', 'outlook-mail', `${old}=2026-10-12T15:00:00Z`]);
+    assert.equal(r.code, 1, `${old}: ${r.out}`);
+    assert.match(r.json.error, new RegExp(`${old} is an old name, not read: write ${now}`), old);
+  }
+  assert.deepEqual(snapshot(d), before);
+});
+
+test('state reads a stream feed\'s Read-till only from read-till-utc: a block with only watermark has none', () => {
+  const d = folder();
+  fs.writeFileSync(path.join(d, 'FEEDS.md'), read(d, 'FEEDS.md').replace(/^- read-till-utc:/m, '- watermark:'));
+  const r = run(d, ['state', 'outlook-mail']);
+  assert.equal(r.code, 2, r.out);
+  assert.match(r.json.next, /has no read-till-utc[^]*discern commit outlook-mail read-till-utc=<ISO time>/);
+  assert.equal(r.json.feed, 'outlook-mail');
+});
+
+test('check reports each old FEEDS.md key, SOURCES.md, a source-key line and a source field as an error, naming the new name', () => {
+  for (const [old, now] of RENAMED_FEED_KEYS) {
+    const d = folder();
+    fs.appendFileSync(path.join(d, 'FEEDS.md'), `- ${old}: x\n`);
+    const c = run(d, ['check']);
+    assert.equal(c.code, 1, old);
+    assert.ok(c.json.errors.some(e => e.includes(`${old} is the name an older Format gave ${now}`)), `${old}: ${c.json.errors}`);
+  }
+  const planted = [
+    [d => fs.copyFileSync(path.join(d, 'FEEDS.md'), path.join(d, 'SOURCES.md')), /^SOURCES\.md is the name an older Format gave FEEDS\.md/],
+    [d => fs.writeFileSync(path.join(d, 'TASKS.md'), read(d, 'TASKS.md').replace('  - feed-key: ', '  - source-key: ')), /TASKS\.md T-\d+: a source-key: line is the name an older Format gave feed-key/],
+    [d => fs.writeFileSync(path.join(d, 'INBOX.md'), read(d, 'INBOX.md').replace(/^(- \[ \] T-\d+ .*)\}$/m, '$1; source: outlook-mail}')), /INBOX\.md T-\d+: source is the name an older Format gave feed/],
+    [d => fs.writeFileSync(path.join(d, 'INBOX.md'), read(d, 'INBOX.md').replace(/^(- Relate .*)feed: /m, '$1source: ')), /INBOX\.md ## Changes: "Relate [^"]*" has source:, the name an older Format gave feed/],
+    [d => fs.appendFileSync(path.join(d, 'DISMISSED.md'), '- mail|Old one {source: outlook-mail; dismissed-date: 2026-10-12; reason: not mine}\n'), /DISMISSED\.md: "mail\|Old one" has source:, the name an older Format gave feed/],
+  ];
+  for (const [plant, said] of planted) {
+    const d = folder();
+    plant(d);
+    const c = run(d, ['check']);
+    assert.equal(c.code, 1, String(said));
+    assert.ok(c.json.errors.some(e => said.test(e)), `${said}: ${c.json.errors}`);
+  }
+});
+
+test('add writes feed on each Proposal and propose on each change line, and commit names the feed it wrote', () => {
+  const d = folder();
+  const a = run(d, ['add', 'outlook-mail'], [draft()]);
+  assert.equal(a.code, 0, a.out);
+  assert.match(read(d, 'INBOX.md'), new RegExp(`^- \\[ \\] ${a.json.added[0].id} .*; feed: outlook-mail\\}$`, 'm'));
+  const c = run(d, ['commit', 'outlook-mail', 'last-result=fetched 0']);
+  assert.equal(c.code, 0, c.out);
+  assert.equal(c.json.feed, 'outlook-mail');
 });

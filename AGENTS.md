@@ -6,14 +6,14 @@ This file is the contract for any agent that reads or edits a Discerny data fold
 
 ## Terms used here
 
-- **Discerny**: the app, its file formats and a data folder. Agents, connectors and sources sit outside it.
+- **Discerny**: the app, its file formats and a data folder. Agents, connectors and feeds sit outside it.
 - **The app**: Discerny's own program: the UI, the helper, these instructions and the skills. It lives in the app folder, this folder, and holds no one's data.
 - **The data folder**: a folder of Discerny files (`TASKS.md` and the rest) holding one user's items, records and the bookkeeping that goes with them. It is kept apart from the app, so the app can work with whichever data folder is connected to it: the user's own, or one for testing. In this file a bare file name such as `TASKS.md` means the file in the data folder.
 - **The UI**: the web page, `discerny.html`. When this file says "the UI does X", it means the page, not you.
 - **The user**: the one person the data folder belongs to. Their record in `PEOPLE.md` is always `P-0001`, and that ID is never given to anyone else.
 - **The agent**: you, an AI working on the data folder from outside Discerny by following these instructions.
 - **Skill**: a named set of instructions (`discern-<name>`) that ships with the app and that an agent runs on request.
-- **Source skill**: a skill that reads one source (a mailbox, Teams chat, a calendar, an export) and puts proposals to the user, new items in `INBOX.md` among them. The calendar's Meetings are the exception: they go straight into `TASKS.md`.
+- **Feed skill**: a skill that reads one feed (a mailbox, Teams chat, a calendar, an export) and puts proposals to the user, new items in `INBOX.md` among them. The calendar's Meetings are the exception: they go straight into `TASKS.md`.
 - **Item**: one tracked thing (a task, meeting, process, document or FYI), proposed, open or done. **Record**: a person, project or system that items are about.
 - **Description**: what an item or record is, written once by whoever creates it. **Comment**: a timestamped addition to an item or record, with its author. See "Descriptions and Comments".
 
@@ -33,8 +33,8 @@ This file is the contract for any agent that reads or edits a Discerny data fold
 | File | Holds | Agent reads |
 |---|---|---|
 | `TASKS.md` | Open items, flat list in ID order | by default |
-| `DONE.md` | Completed items | `source-key:` lines, by source skills; otherwise only when asked |
-| `INBOX.md` | Proposals from source skills, waiting for the user to clarify them: new items, then changes under `## Changes` | during a run, and when the user asks about the inbox |
+| `DONE.md` | Completed items | `feed-key:` lines, by feed skills; otherwise only when asked |
+| `INBOX.md` | Proposals from feed skills, waiting for the user to clarify them: new items, then changes under `## Changes` | during a run, and when the user asks about the inbox |
 | `PEOPLE.md` | One record per person: company, department, title, manager, Description, Comments, change history | when a person is involved |
 | `PROJECTS.md` | One record per project, workstream or pod (`PRJ-####`) | when an item has `projects` or a project is named |
 | `SYSTEMS.md` | One record per system or platform (`SYS-####`) | when a system is involved |
@@ -42,10 +42,10 @@ This file is the contract for any agent that reads or edits a Discerny data fold
 | `REFERENCE.md` | Web addresses, people's details and other things to look up, not act on | on demand |
 | `ASK-AGENT.md` | The agent queue: requests the user left for you from the UI ("Ask agent") | when running `discern-ask-agent` |
 | `ASK-AGENT-LOG.md` | Append-only record of agent requests you have actioned | append only; read when asked |
-| `SOURCES.md` | Settings shared by source skills (`## defaults`: time zone, priority people) and each source's state: watermark, filters, last run | by source skills; `timezone` whenever a time is written |
-| `IGNORED.md` | Source keys never to be proposed again: ignored by a source skill or deleted by the user, and the changes the user said No to | by source skills |
-| `DISMISSED.md` | Source keys of proposals the user dismissed, kept only until their source can no longer read the message again | by source skills, through `discern match` |
-| `REFRESH-LOG.md` | Reports of source-skill runs, newest last (created on the first run) | append only; read when asked |
+| `FEEDS.md` | Settings shared by feed skills (`## defaults`: time zone, priority people) and each feed's state: Read-till, filters, last run | by feed skills; `timezone` whenever a time is written |
+| `IGNORED.md` | Feed keys never to be proposed again: ignored by a feed skill or deleted by the user, and the changes the user said No to | by feed skills |
+| `DISMISSED.md` | Feed keys of proposals the user dismissed, kept only until their feed can no longer read the message again | by feed skills, through `discern match` |
+| `REFRESH-LOG.md` | Reports of feed-skill runs, newest last (created on the first run) | append only; read when asked |
 | `drafts/` | Messages you drafted for the user (`<ID>-<slug>.md`). Never sent | when asked |
 | `INTERACTIONS.md` | The log of Interactions, the events the user has let through the inbox, and their decisions about Priority people. See "Interactions" | never to edit; `discern interaction` adds to it |
 | `SETTINGS.toml` | The user's settings for this folder: the Priority pause, and how the Interaction score counts. See "Settings" | when the user asks about a setting; the helper reads it for you |
@@ -55,8 +55,8 @@ This file is the contract for any agent that reads or edits a Discerny data fold
 
 | File | Holds | Agent reads |
 |---|---|---|
-| `SOURCE-SKILLS.md` | The protocol every source skill follows | when running or writing a source skill |
-| `tools/discern.mjs` | The helper: `connect` and `new` for the data folder, `serve` to open the UI in a browser, `upgrade` for one in an older Format, `interaction` to record an Interaction, `score --report` to see what's driving Interaction scores, and the IDs, times, source key matching and writes source skills need | run it; never read it |
+| `FEED-SKILLS.md` | The protocol every feed skill follows | when running or writing a feed skill |
+| `tools/discern.mjs` | The helper: `connect` and `new` for the data folder, `serve` to open the UI in a browser, `upgrade` for one in an older Format, `interaction` to record an Interaction, `score --report` to see what's driving Interaction scores, and the IDs, times, feed key matching and writes feed skills need | run it; never read it |
 | `migrations/` | One folder per Format change, which `discern upgrade` runs. Its `README.md` says how to write one | when an Upgrade stops at a Migration's `INSTRUCTIONS.md`, or when changing the Format |
 | `tools/evals/` | Recorded connector responses and expected results for testing the skills | only when testing a skill |
 | `.claude/skills/` | The `discern-*` skills for Claude | when running one |
@@ -75,7 +75,7 @@ This file is the contract for any agent that reads or edits a Discerny data fold
 - Work only inside the data folder; change the app folder only when the user asks you to change Discerny itself: its UI, helper, instructions or skills. Never send, reply to, move or mark anything in an outside system (mail, chat, calendars). If the user wants a message sent, write a draft in `drafts/` and tell them.
 - The UI may be open while you work. It notices your edits and does not overwrite them, but it is safest to edit only the lines you need.
 - When you are unsure what the user meant, ask. If no one is there to answer, leave the item as it is and say why.
-- Times without a time zone are the user's local time: the `timezone` in the `## defaults` block of `SOURCES.md`. State in `SOURCES.md` is UTC.
+- Times without a time zone are the user's local time: the `timezone` in the `## defaults` block of `FEEDS.md`. State in `FEEDS.md` is UTC.
 
 ## Pointing the user at something
 
@@ -89,13 +89,13 @@ When you point the user at an item or record, give its ID, or `View/ID` if the v
   - description: what the item is
     further lines of it, indented 4 spaces
   - link: [label](https://…)
-  - source-key: scheme|key   for example mail|normalised subject, teams|chat|messageId, cal|date|subject
+  - feed-key: scheme|key   for example mail|normalised subject, teams|chat|messageId, cal|date|subject
   - comment: {added-datetime: YYYY-MM-DD HH:MM; author: email; acknowledged: no}
     the Comment's text, indented 4 spaces
   - [ ] sub-task
 ```
 
-- The sub-lines come in that order: `origin`, the description, `link`, `source-key`, the Comments oldest first, then sub-tasks.
+- The sub-lines come in that order: `origin`, the description, `link`, `feed-key`, the Comments oldest first, then sub-tasks.
 - `type`: task, meeting, process, document or fyi.
 - `who`: the person the item is with or waiting on. Must match a name in `PEOPLE.md` exactly; if no record matches, leave `who` out and name the person in the description.
 - `urgency`: today, this week, soon, later or fyi. `priority`: high, medium or low.
@@ -103,31 +103,31 @@ When you point the user at an item or record, give its ID, or `View/ID` if the v
 - `status`: optional. `waiting` means the user is waiting on someone else; `in progress` means started. No status means to do.
 - `dependencies`: optional, comma-separated IDs of this item's **dependencies**: the items that must be done before this one can start. The reverse, the items that depend on this one, is worked out by the UI and never stored. A dependency that is done or gone counts as resolved; leave the field in place unless asked.
 - `projects`: optional, comma-separated `PRJ-####` IDs. `tags`: optional, comma-separated free-text tags; the tag list is whatever the data uses.
-- `received-datetime`: when the item reached the user (message timestamp; `received-date: YYYY-MM-DD` in its place if only the date is known). For an item a skill derives rather than receives, such as a prep item for a meeting, the time it was derived. Set it on every item a source skill creates.
-- `interaction`: on an item a source skill proposes, what it counts as in the Interaction log when the user accepts it: `message`, `reply`, `linked` or `none`. `discern add` requires it, and it stays on the item. An item without it counts for nothing when accepted. See "Interactions".
+- `received-datetime`: when the item reached the user (message timestamp; `received-date: YYYY-MM-DD` in its place if only the date is known). For an item a skill derives rather than receives, such as a prep item for a meeting, the time it was derived. Set it on every item a feed skill creates.
+- `interaction`: on an item a feed skill proposes, what it counts as in the Interaction log when the user accepts it: `message`, `reply`, `linked` or `none`. `discern add` requires it, and it stays on the item. An item without it counts for nothing when accepted. See "Interactions".
 - `who-proposed`: on a proposal with `interaction: none`, the `who` the skill wrote (`-` if it wrote none), from when the user changes `who` in the inbox until they change it back. It stays on the item. The UI writes it and `discern change` keeps it in step: never write it yourself.
-- `source-key`: the item's **source key**, a hidden key that ties it to the source thread, message or event it came from, so the same thing is never proposed twice: a scheme, then keys joined by `|`. The UI never shows or edits it, and renaming the item does not affect it. An item may carry several; a meeting with a date also carries a `cal|date|subject` source key so every source recognises it. A source key ending in `|*` stands for a whole chat or thread: on an item it means "related", never "already seen" (the older bare form `teams|chat-prefix` means the same). `SOURCE-SKILLS.md` lists the schemes and how they match.
+- `feed-key`: the item's **feed key**, a hidden key that ties it to the feed thread, message or event it came from, so the same thing is never proposed twice: a scheme, then keys joined by `|`. The UI never shows or edits it, and renaming the item does not affect it. An item may carry several; a meeting with a date also carries a `cal|date|subject` feed key so every feed recognises it. A feed key ending in `|*` stands for a whole chat or thread: on an item it means "related", never "already seen" (the older bare form `teams|chat-prefix` means the same). `FEED-SKILLS.md` lists the schemes and how they match.
 - `note:` and `my:` lines are retired: the Description and Comments replaced them. Never write one; `discern check` warns about any left.
 - Field names are whole words. The short codes of older Formats (`ty`, `urg`, `st` and the rest) are not read: an Upgrade renames them, and `discern check` reports any left as an error. Never write one.
-- The user can merge a duplicate item into the item it duplicates, in the UI. Meetings never merge. The survivor keeps its ID and gains the duplicate's fields, Description, Comments, source keys and the rest; every reference to the duplicate (`RELATIONSHIPS.md`, `dependencies`, the agent queue and its log, `rel|` lines in `IGNORED.md`, `INTERACTIONS.md`) is made to the survivor, and the duplicate's ID is never used again. The survivor gets a Comment from `user`, "Merged T-#### into this.", so an ID you can't find may turn up by searching for it.
+- The user can merge a duplicate item into the item it duplicates, in the UI. Meetings never merge. The survivor keeps its ID and gains the duplicate's fields, Description, Comments, feed keys and the rest; every reference to the duplicate (`RELATIONSHIPS.md`, `dependencies`, the agent queue and its log, `rel|` lines in `IGNORED.md`, `INTERACTIONS.md`) is made to the survivor, and the duplicate's ID is never used again. The survivor gets a Comment from `user`, "Merged T-#### into this.", so an ID you can't find may turn up by searching for it.
 - Completing an item means moving it to `DONE.md` as `[x]` with `done-date: YYYY-MM-DD`. The UI does this itself; do it only when asked, and then record it: see "Interactions".
 
 ## Descriptions and Comments
 
 Every item and record has at most one Description and any number of Comments.
 
-- **The Description** says what the item or record is. Whoever creates it writes it: you, a source skill or the user. After that only the user changes it, or you when the user asks you to. It is one `  - description:` sub-line, its further lines indented 4 spaces; a blank line in it is a line of just those 4 spaces.
+- **The Description** says what the item or record is. Whoever creates it writes it: you, a feed skill or the user. After that only the user changes it, or you when the user asks you to. It is one `  - description:` sub-line, its further lines indented 4 spaces; a blank line in it is a line of just those 4 spaces.
 - **A Comment** is something added later: news, an answer, a decision. Its line holds only its fields, in braces, and its text follows on lines indented 4 spaces, as in the Description:
   - `added-datetime`: when it was added, local time in `timezone`. Comments the Migration made from old notes have none: they come first, as older than any dated one.
-  - `author`: `user` for the user; the skill's word for a source skill (`email`, `calendar`, `teams`); `agent` for you, working an agent request or something the user asked you in a conversation.
+  - `author`: `user` for the user; the skill's word for a feed skill (`email`, `calendar`, `teams`); `agent` for you, working an agent request or something the user asked you in a conversation.
   - `acknowledged: no`, only on a **Comment to acknowledge** (below).
   - `changed`, `from` and `to`, only on a **field change** (below): the field as this file names it, its value before and its value after. `from` is empty when the field had no value, and `to` when it was cleared.
   - `suggests: done`, only on a Comment to acknowledge saying an item is finished.
-  - `sender`, a `P-####`, only on a Comment to acknowledge from a source skill: who the news is from, when that's known. See "Interactions".
+  - `sender`, a `P-####`, only on a Comment to acknowledge from a feed skill: who the news is from, when that's known. See "Interactions".
 
   New Comments go after the others, so they stay oldest first. Add one without asking whenever new information turns up, with `discern comment <id> --author <word> "<text>"` (`node tools/discern.mjs` from the app folder), which stamps the time and puts it in place. `--sender <person>` says who news is from, and `--reply-to <person>` who the user replied to; each takes a name, address, handle or P-ID, and someone not in `PEOPLE.md` is left off rather than refused. Never change or delete a Comment, the user's or anyone else's: the user can edit their own and delete any, in the UI.
 - **A Comment to acknowledge** brings news from someone else that the user should see: a reply received, a Meeting moved or cancelled, new information about an item. `discern comment` with `--to-acknowledge` writes `acknowledged: no`, and the UI's Inbox shows the Comment until the user acknowledges it, which deletes the field. A Comment recording something the user did, such as a reply they sent, needs no acknowledging.
-- **A field change** is news that changes a field: a new Due date or status, an item handed to someone else, a person's new job title. A source skill makes the change itself and tells the user with a Comment to acknowledge, through `discern change <id> --author <word> --field <field> --to <value> "<why>"`, which also adds a person's `history` line. It takes `--sender <person>` too, for a change to any field but `who`. It changes only an item's `due-date`, `due-time`, `status` (`waiting`, `in progress`, or cleared) and `who`, and a person's `title`, `company`, `department` and `manager`. The rest (`urgency`, `priority`, `projects`, `tags`, `dependencies`, `type`) are the user's own judgement, and closing an item is always the user's: news that one is finished is `discern comment <id> --to-acknowledge --suggests done "<text>"`. The newest news wins, even over a value the user set, and the same change is applied once. In the Inbox the user can Undo the latest change to a field, which puts back the value from before its first unacknowledged change, or Mark done an item that suggests it. A Meeting the calendar mirrors has no Undo: the calendar is its record.
+- **A field change** is news that changes a field: a new Due date or status, an item handed to someone else, a person's new job title. A feed skill makes the change itself and tells the user with a Comment to acknowledge, through `discern change <id> --author <word> --field <field> --to <value> "<why>"`, which also adds a person's `history` line. It takes `--sender <person>` too, for a change to any field but `who`. It changes only an item's `due-date`, `due-time`, `status` (`waiting`, `in progress`, or cleared) and `who`, and a person's `title`, `company`, `department` and `manager`. The rest (`urgency`, `priority`, `projects`, `tags`, `dependencies`, `type`) are the user's own judgement, and closing an item is always the user's: news that one is finished is `discern comment <id> --to-acknowledge --suggests done "<text>"`. The newest news wins, even over a value the user set, and the same change is applied once. In the Inbox the user can Undo the latest change to a field, which puts back the value from before its first unacknowledged change, or Mark done an item that suggests it. A Meeting the calendar mirrors has no Undo: the calendar is its record.
 
   ```
     - comment: {added-datetime: 2026-10-25 09:14; author: email; acknowledged: no; changed: due-date; from: 2026-10-30; to: 2026-11-06}
@@ -168,7 +168,7 @@ Every item and record has at most one Description and any number of Comments.
 - `id` (`P-####`) never changes, even when the name is corrected. Use it when referring to a person in chat.
 - Blank `company`, `department`, `title` or `manager` counts as missing and shows on the UI's People page. `checked-date` is the date the record was last checked; set it when you change a field.
 - `external: yes` marks a person outside the user's organisation. `status: left` hides someone who has left.
-- `emails` lists the person's email addresses, comma-separated; `handles` lists other names or IDs they are addressed or mentioned by. Source skills use them to recognise senders, and the user's own record to recognise the user.
+- `emails` lists the person's email addresses, comma-separated; `handles` lists other names or IDs they are addressed or mentioned by. Feed skills use them to recognise senders, and the user's own record to recognise the user.
 - When a field changes, add a `history` line, laid out like a Comment: `changed-date` and `changed` (the field as this file names it, or `group` for a move to another `## Group` heading) in braces, then `old → new` on the line below, indented 4 spaces. `history` lines are the record's change history, kept apart from its Comments.
 
 ## Relationships (RELATIONSHIPS.md)
@@ -187,17 +187,17 @@ Both IDs must exist; no duplicates; nothing related to itself. `dependencies` st
 
 ## Changes in the inbox (INBOX.md)
 
-Below the new items, `INBOX.md` may hold a `## Changes` heading: proposed changes to records, one line each, with the source skill's reason on a `- why:` sub-line. Field names follow `SOURCE-SKILLS.md`; `source` is the source's block in `SOURCES.md` and `received-datetime` is when the message reached it, in local time (`event-date: YYYY-MM-DD` for a horizon source). Nothing below the heading is an item.
+Below the new items, `INBOX.md` may hold a `## Changes` heading: proposed changes to records, one line each, with the feed skill's reason on a `- why:` sub-line. Field names follow `FEED-SKILLS.md`; `feed` is the feed's block in `FEEDS.md` and `received-datetime` is when the message reached it, in local time (`event-date: YYYY-MM-DD` for a horizon feed). Nothing below the heading is an item.
 
 ```
 ## Changes
-- Relate T-0007 and T-0032 {kind: related; source: outlook-mail; received-datetime: 2026-10-22 09:14}
+- Relate T-0007 and T-0032 {kind: related; feed: outlook-mail; received-datetime: 2026-10-22 09:14}
   - why: Both chase the SCAR-031 8D report.
-- New person Jo Bloggs {email: jo@acme.com; company: Acme; title: Buyer; items: T-0050, T-0051; source: outlook-mail; received-datetime: 2026-10-22 09:14}
+- New person Jo Bloggs {email: jo@acme.com; company: Acme; title: Buyer; items: T-0050, T-0051; feed: outlook-mail; received-datetime: 2026-10-22 09:14}
   - why: Signs the mail as buyer at Acme.
-- Add email jo.b@acme.com to Jo Bloggs (P-0012) {source: outlook-mail; received-datetime: 2026-10-22 09:14}
+- Add email jo.b@acme.com to Jo Bloggs (P-0012) {feed: outlook-mail; received-datetime: 2026-10-22 09:14}
   - why: Writes from a second address.
-- Make Jo Bloggs (P-0012) a Priority person {source: teams; received-datetime: 2026-10-22 09:14}
+- Make Jo Bloggs (P-0012) a Priority person {feed: teams; received-datetime: 2026-10-22 09:14}
   - why: Sent four actionable messages this week.
 ```
 
@@ -206,10 +206,10 @@ The user answers each in the UI, Yes or No, and the UI removes the line:
 - **Relationship**: Yes writes the line to `RELATIONSHIPS.md`, with the kind its two ends allow. While either end is a new item still in the inbox, the question is asked on that item, and dismissing the item drops it.
 - **New person**: Add makes the record (a new `P-####`, `emails`, `company` and `title` as proposed) and sets `who` on the listed items that have none; Add as Priority person also adds the ID to `priority-people`. Either can also add an open Task to set up an introduction meeting, related to those items.
 - **New email**: Yes adds the address to the person's `emails`, with a `history` line.
-- **Priority person**: Yes adds the ID to `priority-people` in `SOURCES.md`. Each answer, and a Promote or Demote, logs a decision in `INTERACTIONS.md`. Only additions are proposed, never removals, and never someone who is one already. The user can also promote and demote someone by hand, on the UI's People page or the person's record: a Promote answers any Proposal waiting for that person, and a Demote logs the same line as a No, so it pauses them too. The user's manager always counts, so the UI doesn't let them be demoted. Removing someone is only ever the user's choice: skills still never propose it.
+- **Priority person**: Yes adds the ID to `priority-people` in `FEEDS.md`. Each answer, and a Promote or Demote, logs a decision in `INTERACTIONS.md`. Only additions are proposed, never removals, and never someone who is one already. The user can also promote and demote someone by hand, on the UI's People page or the person's record: a Promote answers any Proposal waiting for that person, and a Demote logs the same line as a No, so it pauses them too. The user's manager always counts, so the UI doesn't let them be demoted. Removing someone is only ever the user's choice: skills still never propose it.
 - **No** logs the change in `IGNORED.md` (see below), and the helper never proposes it again; a No to a Priority person only pauses them, for the Priority pause (see "Settings") from the date it logs.
 
-Source skills write these lines only through `discern propose`; never edit them by hand.
+Feed skills write these lines only through `discern propose`; never edit them by hand.
 
 ## Agent queue (ASK-AGENT.md)
 
@@ -276,7 +276,7 @@ The ID is the item or record the request is about. A request with only a date ha
 | `done` | An item with a `who` completed | When completed | Today | The item's `who` |
 
 - There's at most one `message`, one `linked` and one `done` for each person on each item. `comment` and `reply` can repeat.
-- Nothing counts while it waits in the inbox, or once dismissed. A Meeting a horizon source mirrors counts for nothing, nor does a Comment from `calendar`, `user` or `agent`, a Comment on a record, or a field change the user takes back with Undo. The user, `Unassigned` and a `who` not in `PEOPLE.md` never get an event.
+- Nothing counts while it waits in the inbox, or once dismissed. A Meeting a horizon feed mirrors counts for nothing, nor does a Comment from `calendar`, `user` or `agent`, a Comment on a record, or a field change the user takes back with Undo. The user, `Unassigned` and a `who` not in `PEOPLE.md` never get an event.
 - `{inferred: yes}` marks a line an Upgrade inferred from older data. It weighs the same.
 - An event stays when its item or Comment is deleted, when `who` changes (the new person gets `linked`), and when someone is marked as left. Reopening an item removes its `done`, a merge moves events to the survivor, and deleting a person removes theirs.
 - A `decision` line records the user's answer about a Priority person, with the score and breakdown at that moment: `yes`, `no`, `promote` or `demote`, or `start` for someone already one when the log began. Decisions don't affect a score.
@@ -288,7 +288,7 @@ discern interaction <T-id> --kind linked --person <person>    when you set who, 
 discern interaction <T-id> --kind done --person <person>      when you complete an item with a who
 ```
 
-It takes a name, address, handle or P-ID, writes today's date, and refuses someone not in `PEOPLE.md` and an item still in the inbox. A second `linked` or `done` for the same person and item, and any for the user, records nothing and says why. A source skill's writes don't need it: `discern add`, `comment` and `change` take care of those.
+It takes a name, address, handle or P-ID, writes today's date, and refuses someone not in `PEOPLE.md` and an item still in the inbox. A second `linked` or `done` for the same person and item, and any for the user, records nothing and says why. A feed skill's writes don't need it: `discern add`, `comment` and `change` take care of those.
 
 ## Settings (SETTINGS.toml)
 
@@ -320,16 +320,16 @@ done = 1
 
 **Agents:** when the user asks about scoring, such as why someone scores as they do or whether the weights suit them, run `discern score --report`, and with `--exclude-inferred` to work the scores out without the events an Upgrade inferred. It prints JSON and changes no file: each kind's share of all scores, the highest-scoring people with their breakdowns, the breakdowns logged with `yes` and `promote` decisions against those logged with `no` and `demote`, and the settings it used, with any invalid one as `discern check` would report it. `start` decisions and those with no breakdown are left out of the comparison, and it says how many. Use it to suggest changes to `SETTINGS.toml`, and change that file only when the user asks. When the report says there are too few decisions to compare, tell them that rather than drawing a conclusion. The report stays on the user's machine, so never send it anywhere or copy it into a draft.
 
-## Sources, runs and refresh
+## Feeds, runs and refresh
 
-A source is anything outside Discerny that a source skill reads: a mailbox, Teams chat, a calendar, an export. A run is one source skill reading its source once; a refresh is running every source skill in turn (`discern-refresh`). Discerny itself never talks to an outside system, so any connector the agent has can be used. Before running or writing a source skill, read `SOURCE-SKILLS.md`: it holds the loop every source skill follows, and how to use the helper, `tools/discern.mjs`, which does the deterministic parts. In short:
+A feed is anything outside Discerny that a feed skill reads: a mailbox, Teams chat, a calendar, an export. A run is one feed skill reading its feed once; a refresh is running every feed skill in turn (`discern-refresh`). Discerny itself never talks to an outside system, so any connector the agent has can be used. Before running or writing a feed skill, read `FEED-SKILLS.md`: it holds the loop every feed skill follows, and how to use the helper, `tools/discern.mjs`, which does the deterministic parts. In short:
 
-1. A `discern-<source>` skill reads the shared `## defaults` block and its own `## <source-name>` block in `SOURCES.md`. For a stream source, such as a mailbox or Teams chat, it asks its connector only for messages after its cursor (`watermark` less `overlap`), in day-long windows. A horizon source, such as a calendar, re-reads a window ahead of now on every run instead.
-2. Each thing it finds is a candidate, which the skill assesses. A candidate whose source key already appears in `TASKS.md`, `INBOX.md`, `DONE.md`, `IGNORED.md` or `DISMISSED.md` is already tracked: it is skipped, becomes a Comment on the existing item when it brings news that changes no field, or becomes a field change the skill makes itself, with a Comment for the user to acknowledge (see "Descriptions and Comments").
-3. The rest are ignored as noise, or written to `INBOX.md` as proposals for new items, with new IDs (shared counter), `origin`, `source-key`, `received-datetime` and `source`, the name of the source's block in `SOURCES.md`. Relationships, new people, new email addresses and Priority people the run found go under `## Changes` in `INBOX.md` too (see "Changes in the inbox"). Then the cursor moves past the last window fully processed. A run reads at most `page-cap` pages a pass, so after a gap a stream source takes several runs to catch up: its report ends by saying whether it is caught up, and a refresh runs it again while it isn't. Meetings come from the calendar: a horizon source writes each Meeting in its window straight into `TASKS.md` as an open `type: meeting` item and keeps it in step with the calendar, but never marks one done; the mail skill leaves invitations to it.
-4. The user clarifies each proposal in the UI's inbox. Accept moves the item to `TASKS.md`. Already handled accepts it and marks it done at once, so it goes to `DONE.md`. Dismiss, as Not actionable or Not mine, remembers only that message, in `DISMISSED.md`: later messages on the same thread can be proposed again. Dismiss as Duplicate merges the proposal into the item it duplicates (see "Item format"), which takes its source keys. `discern commit` removes the line once the source can no longer read the message again. A change is answered Yes, which makes it, or No, which is for good, except for a Priority person. A field change waits under New comments until the user acknowledges it or undoes it.
+1. A `discern-<feed>` skill reads the shared `## defaults` block and its own `## <feed-name>` block in `FEEDS.md`. For a stream feed, such as a mailbox or Teams chat, it asks its connector only for messages after its Read-till less its overlap (`read-till-utc` less `overlap-duration`), in day-long windows. A horizon feed, such as a calendar, re-reads a window ahead of now on every run instead.
+2. Each thing it finds is a candidate, which the skill assesses. A candidate whose feed key already appears in `TASKS.md`, `INBOX.md`, `DONE.md`, `IGNORED.md` or `DISMISSED.md` is already tracked: it is skipped, becomes a Comment on the existing item when it brings news that changes no field, or becomes a field change the skill makes itself, with a Comment for the user to acknowledge (see "Descriptions and Comments").
+3. The rest are ignored as noise, or written to `INBOX.md` as proposals for new items, with new IDs (shared counter), `origin`, `feed-key`, `received-datetime` and `feed`, the name of the feed's block in `FEEDS.md`. Relationships, new people, new email addresses and Priority people the run found go under `## Changes` in `INBOX.md` too (see "Changes in the inbox"). Then the Read-till moves past the last window fully processed. A run reads at most `page-cap` pages a pass, so after a gap a stream feed takes several runs to catch up: its report ends by saying whether it is caught up, and a refresh runs it again while it isn't. Meetings come from the calendar: a horizon feed writes each Meeting in its window straight into `TASKS.md` as an open `type: meeting` item and keeps it in step with the calendar, but never marks one done; the mail skill leaves invitations to it.
+4. The user clarifies each proposal in the UI's inbox. Accept moves the item to `TASKS.md`. Already handled accepts it and marks it done at once, so it goes to `DONE.md`. Dismiss, as Not actionable or Not mine, remembers only that message, in `DISMISSED.md`: later messages on the same thread can be proposed again. Dismiss as Duplicate merges the proposal into the item it duplicates (see "Item format"), which takes its feed keys. `discern commit` removes the line once the feed can no longer read the message again. A change is answered Yes, which makes it, or No, which is for good, except for a Priority person. A field change waits under New comments until the user acknowledges it or undoes it.
 
-`SOURCES.md` starts with `## defaults`, then one block per source; each skill adds keys of its own:
+`FEEDS.md` starts with `## defaults`, then one block per feed; each skill adds keys of its own:
 
 ```
 ## defaults
@@ -340,19 +340,19 @@ A source is anything outside Discerny that a source skill reads: a mailbox, Team
 - log-runs: true
 
 ## outlook-mail
-- watermark: 2026-10-08T15:05:41Z
-- overlap: PT2H
+- read-till-utc: 2026-10-08T15:05:41Z
+- overlap-duration: PT2H
 - exclude-subject:
   - (?i)newsletter
 - exclude-sender:
   - no-reply@
-- last-run: 2026-10-08T21:14:03Z
+- last-run-utc: 2026-10-08T21:14:03Z
 - last-result: fetched 11 · filtered 7 · duplicates 1 · inbox +3
 ```
 
-Keys are written with hyphens. Times in `SOURCES.md` are UTC ISO 8601 and their keys take no `-date` or `-datetime` suffix (`watermark`, `last-run`, `gap`, `split`).
+Keys are written with hyphens. A key that holds a time ends in `-utc`, its value UTC ISO 8601 (`read-till-utc`, `last-run-utc`, `gap-utc`, `split-utc`), and one that holds an ISO 8601 duration ends in `-duration` (`overlap-duration`, `lookahead-duration`). `-datetime` always means local time, in the other files.
 
-`IGNORED.md` lines, like `DISMISSED.md`'s, have the source key as the line's text and the braces parsed from the final ` {`:
+`IGNORED.md` lines, like `DISMISSED.md`'s, have the feed key as the line's text and the braces parsed from the final ` {`:
 
 ```
 - mail|Toy fair preview {ignored-date: 2026-10-25; reason: not actionable}
@@ -360,27 +360,27 @@ Keys are written with hyphens. Times in `SOURCES.md` are UTC ISO 8601 and their 
 
 A No to a proposed change is kept as `rel|<id>|<id>` for a Relationship, matching the pair in either order and whatever its kind, `person|<address>` for a new person or email address, or `priority|<P-id>` for a Priority person, which pauses that person for the Priority pause from its `ignored-date`. A Demote writes that same line. A person can have several, and the pause runs from the newest.
 
-`DISMISSED.md` lines follow the field names in `SOURCE-SKILLS.md`, with the source key as the line's text and the braces parsed from the final ` {`:
+`DISMISSED.md` lines follow the field names in `FEED-SKILLS.md`, with the feed key as the line's text and the braces parsed from the final ` {`:
 
 ```
-- mail|Toy fair preview {source: outlook-mail; received-datetime: 2026-10-22 09:14; dismissed-date: 2026-10-23; reason: not actionable}
+- mail|Toy fair preview {feed: outlook-mail; received-datetime: 2026-10-22 09:14; dismissed-date: 2026-10-23; reason: not actionable}
 ```
 
-`source` is the name of the source's block in `SOURCES.md`, and times are local, in `timezone`. A dated `cal` source key has `event-date: YYYY-MM-DD` in place of `received-datetime`. The UI writes these lines and the helper removes them: a stream source's once its `watermark` less `overlap` is past the message, a horizon source's once the event's date is before today. A line with no `source` waits for every stream source. Never edit them by hand.
+`feed` is the name of the feed's block in `FEEDS.md`, and times are local, in `timezone`. A dated `cal` feed key has `event-date: YYYY-MM-DD` in place of `received-datetime`. The UI writes these lines and the helper removes them: a stream feed's once its `read-till-utc` less `overlap-duration` is past the message, a horizon feed's once the event's date is before today. A line with no `feed` waits for every stream feed. Never edit them by hand.
 
 ## Changing the Format
 
 The Format is the way a data folder is written. Each folder records its Format version in `DISCERNY.md`, and the app refuses a folder in any other Format. So a change to the Format may need a Migration, which `discern upgrade` runs to bring older folders up to date.
 
 - **A change needs a Migration** if it rewrites data already in folders, if an older app would misread what it writes, or if it adds a file or setting that must be there.
-- **A change needs none** if it adds an optional field or file that the app treats as absent when it's missing, and that an older app keeps intact. The parser keeps meta keys and sub-lines it doesn't know when it writes an Item back. New `SOURCES.md` keys that a skill adds follow the same rule.
+- **A change needs none** if it adds an optional field or file that the app treats as absent when it's missing, and that an older app keeps intact. The parser keeps meta keys and sub-lines it doesn't know when it writes an Item back. New `FEEDS.md` keys that a skill adds follow the same rule.
 
 The Format is defined in these places, and a change to any of them is a change to the Format:
 
-- the format sections of this file, from "Item format" to "Sources, runs and refresh";
+- the format sections of this file, from "Item format" to "Feeds, runs and refresh";
 - `ui/core.js`, which holds the parser;
 - the starter folder, `new_discerny_repo/`;
-- `SOURCE-SKILLS.md`, and the `SOURCES.md` keys a skill adds;
+- `FEED-SKILLS.md`, and the `FEEDS.md` keys a skill adds;
 - the helper's writers in `tools/discern.mjs`.
 
 `migrations/README.md` says how to write a Migration.
@@ -399,9 +399,9 @@ When you change `discerny.html` or anything in `ui/`, open the page in a browser
 Every `discern-*` skill, whoever writes it, must:
 
 - Live in the app folder, beside the others: for Claude, `.claude/skills/discern-<name>/SKILL.md`; another agent uses its own skills folder there.
-- Read this file when it runs (and `SOURCE-SKILLS.md`, for a source skill), rather than copying the formats into the skill, so the skill keeps working when the formats change. Find the data folder as "Start here" says; never hard-code its path.
+- Read this file when it runs (and `FEED-SKILLS.md`, for a feed skill), rather than copying the formats into the skill, so the skill keeps working when the formats change. Find the data folder as "Start here" says; never hard-code its path.
 - Follow "Rules for every edit" above.
 - Be read-only towards outside systems. Anything that would act outside the data folder becomes a draft in `drafts/`.
 - If it sets `who` or completes an item at the user's request: record it (see "Interactions").
-- If it is a source skill: follow `SOURCE-SKILLS.md`. New items go only to `INBOX.md`, never straight to `TASKS.md`, except a horizon source's Meetings, which `discern meetings` writes there; its other writes are the bookkeeping that file lists, made through `tools/discern.mjs`.
-- End with a one-line result in the style of `last-result` (what was read, skipped and proposed), and record it in `SOURCES.md` if it is a source skill.
+- If it is a feed skill: follow `FEED-SKILLS.md`. New items go only to `INBOX.md`, never straight to `TASKS.md`, except a horizon feed's Meetings, which `discern meetings` writes there; its other writes are the bookkeeping that file lists, made through `tools/discern.mjs`.
+- End with a one-line result in the style of `last-result` (what was read, skipped and proposed), and record it in `FEEDS.md` if it is a feed skill.

@@ -3,7 +3,7 @@
   "description": "One Teams run over the Example covering E18 and E19, the mention filter, priority people, files, commitments, asks with a shared reply pool, a watched channel and an out-of-scope chat.",
   "setup": [
     "Make a scratch data folder as README.md in this folder describes (a copy of the Example, discerny-example, as of its last commit), and connect the helper to it.",
-    "In its SOURCES.md teams-chat block, add \"- fixture: <absolute path to tools/evals/fixtures/teams-chat/basic>\" and change mention-read-cap to 2 (E18)."
+    "In its FEEDS.md teams-chat block, add \"- fixture: <absolute path to tools/evals/fixtures/teams-chat/basic>\" and change mention-read-cap to 2 (E18)."
   ],
   "expect": [
     {
@@ -94,7 +94,7 @@
     {
       "eval": "-",
       "message": "state",
-      "result": "watermark 2026-10-12T16:00:00Z, waiting-checked-through 2026-10-11T16:00:00Z, last-run 2026-10-12T16:00:00Z; discern check passes."
+      "result": "read-till-utc 2026-10-12T16:00:00Z, waiting-checked-till-utc 2026-10-11T16:00:00Z, last-run-utc 2026-10-12T16:00:00Z; discern check passes."
     },
     {
       "eval": "E27",

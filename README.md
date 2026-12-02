@@ -20,7 +20,7 @@ How the GTD steps map onto Discerny:
 
 | GTD step | In Discerny |
 |---|---|
-| Capture | Source skills read your mail, chat or other sources and propose new items into `INBOX.md` |
+| Capture | Feed skills read your mail, chat or other feeds and propose new items into `INBOX.md` |
 | Clarify | You clarify each proposal in the UI's inbox: correct a new item if need be, then accept or dismiss it; answer Yes or No to a proposed relationship, person, email address or Priority person; acknowledge the news a skill added, or undo a change it made to a Due date, status or person |
 | Organise | Items carry a type, urgency, person, project and tags; people, projects and systems have their own records, with relationships between them |
 | Reflect | Weekly review page |
@@ -30,7 +30,7 @@ How the GTD steps map onto Discerny:
 
 Discerny never connects to your mail, chat or calendar itself. Your agent does that, through whatever connectors it has (an Outlook or Gmail connector, an MCP server, an exported file), and writes what it finds into the inbox. Any agent that can read and edit files in your data folder and follow `AGENTS.md` can work with Discerny.
 
-Every source skill follows the same rules, in `SOURCE-SKILLS.md`, and uses the same helper, `tools/discern.mjs`, for the fiddly parts: new IDs, time zones, spotting duplicates and editing the files. The helper needs [Node.js](https://nodejs.org) 18 or later.
+Every feed skill follows the same rules, in `FEED-SKILLS.md`, and uses the same helper, `tools/discern.mjs`, for the fiddly parts: new IDs, time zones, spotting duplicates and editing the files. The helper needs [Node.js](https://nodejs.org) 18 or later.
 
 ## Skills included
 
@@ -41,7 +41,7 @@ Discerny comes with ready-made skills for Claude in `.claude/skills/` (a hidden 
 | `discern-outlook-mail` | New Outlook mail, and sent mail still waiting for a reply or recording a promise, into your inbox |
 | `discern-teams` | Teams messages that mention or are addressed to you, files shared with you, your own commitments and unanswered asks, and watched channels |
 | `discern-outlook-calendar` | Every meeting in the coming days, straight into your open items and kept in step when it moves or is cancelled; prep items and unanswered invites into your inbox; overlaps; optionally action items from transcripts |
-| `discern-refresh` | A refresh: runs every source skill that has a block in `SOURCES.md`, one after another |
+| `discern-refresh` | A refresh: runs every feed skill that has a block in `FEEDS.md`, one after another |
 | `discern-ask-agent` | Works through the agent requests you leave in the UI |
 | `discern-upgrade` | Upgrades a data folder in an older Format, showing you each change before making it |
 
@@ -50,7 +50,7 @@ The three Microsoft 365 skills need Claude's Microsoft 365 connector. They only 
 - **Claude Code** picks the skills up by itself when you start it in the app folder. Give it your data folder as well: `claude --add-dir <your data folder>`. Skills in your personal `~/.claude/skills/` folder win over these when the names match, so remove any older copies there.
 - **A Claude project with both folders connected** (the app folder and your data folder): zip each folder in `.claude/skills/` and add it as a skill in your Claude account. Account skills also load in Claude Code when you're signed in, so after changing a skill, update the account copy too.
 
-On its first run, a source has no block in `SOURCES.md` yet, so its skill asks how far back to start and creates one. Set your time zone in the `## defaults` block of `SOURCES.md` before then.
+On its first run, a feed has no block in `FEEDS.md` yet, so its skill asks how far back to start and creates one. Set your time zone in the `## defaults` block of `FEEDS.md` before then.
 
 `tools/evals/` holds recorded connector responses and the results each skill should produce from them, so a skill can be tested without the connector; its `README.md` explains how.
 
@@ -111,16 +111,16 @@ A Link's view and item keep working in later versions of the app. If the item ha
 | File | What it is |
 |---|---|
 | `TASKS.md` | Your open items: tasks, meetings, processes, documents and FYIs |
-| `INBOX.md` | Proposals from source skills, waiting for you to clarify them: new items, then changes such as a relationship, a new person or a Priority person |
+| `INBOX.md` | Proposals from feed skills, waiting for you to clarify them: new items, then changes such as a relationship, a new person or a Priority person |
 | `DONE.md` | Completed items |
 | `PEOPLE.md`, `PROJECTS.md`, `SYSTEMS.md` | One record each for the people, projects and systems you deal with |
 | `RELATIONSHIPS.md` | Relationships between items and records, such as which task concerns which system |
 | `REFERENCE.md` | Web addresses, people's details and other things you look up often |
 | `ASK-AGENT.md`, `ASK-AGENT-LOG.md` | The agent queue: requests waiting for your agent, and a record of what it did with them |
-| `SOURCES.md`, `IGNORED.md`, `DISMISSED.md` | Bookkeeping for source skills: shared settings such as your time zone, how far each source has been read, what was ignored, so it's never proposed again, and what you dismissed, so the same message isn't proposed twice |
+| `FEEDS.md`, `IGNORED.md`, `DISMISSED.md` | Bookkeeping for feed skills: shared settings such as your time zone, how far each feed has been read, what was ignored, so it's never proposed again, and what you dismissed, so the same message isn't proposed twice |
 | `INTERACTIONS.md` | A log of your dealings with people: what you let through the inbox, who you tied to what, and your decisions about Priority people. Discerny keeps it up to date, and it stays on your machine |
 | `SETTINGS.toml` | Settings you edit by hand: how long someone isn't proposed as a Priority person after you demote them or say No (`pause-days`), and how the Interaction score counts. A setting that's missing or invalid uses its default, `discern check` reports an invalid one, and the UI tells you which it ignored. Discerny never writes this file, and a change applies when you reload the page |
-| `REFRESH-LOG.md` | A record of each source-skill run, created on the first run |
+| `REFRESH-LOG.md` | A record of each feed-skill run, created on the first run |
 | `drafts/` | Messages your agent drafted for you. They are never sent |
 
 ### The app folder
@@ -130,16 +130,16 @@ A Link's view and item keep working in later versions of the app. If the item ha
 | `discerny.html` | The UI: the page you open |
 | `ui/` | The UI's parts, which the page loads: `core.js`, the parser for the data folder's files, which the helper also uses; `files.js`, which reaches the data folder and runs the save queue; `model.js`, the app's state, lookups and search; `ops.js`, every change to items and records, with undo, ending in a save; `links.js`, which turns a link into a view and an item and back; `views-shell.js`, `views-lists.js`, `views-records.js` and `views-panel.js`, the markup for every view, panel and component; `render.js`, which puts that markup on the page; `input.js`, which turns clicks, keys and typing into changes and navigation; `main.js`, start-up, loaded last; and `discerny.css`, the styles. Each script calls only those before it, through the namespace `D.<part>` it offers. Where a lower part must set off something higher up, such as a redraw, it fires one of a fixed set of hooks in `files.js`, whose handler one higher part installs. A test holds these rules. There's nothing to build |
 | `AGENTS.md` | Instructions for AI agents (`CLAUDE.md` points Claude to it) |
-| `SOURCE-SKILLS.md` | The rules every source skill follows |
+| `FEED-SKILLS.md` | The rules every feed skill follows |
 | `.claude/skills/` | The Discerny skills for Claude (a hidden folder) |
-| `tools/` | `discern.mjs`, the helper: it connects the app to a data folder (`connect`, `new`), serves the UI in any browser (`serve`), upgrades one written by an older app (`upgrade`) and does the fiddly parts for source skills. Also its tests (`node --test tools/test/discern.test.mjs tools/test/ui-core.test.mjs tools/test/ui-architecture.test.mjs`) and `evals/`, recorded connector responses for testing the skills. Both run on a copy of the Example, a fictional company called Pennywhistle Puppet Works: [discerny-example](https://github.com/StormSleeper/discerny-example), cloned beside the app folder and read as of its last commit, or the folder named in `DISCERNY_TEST_DATA` |
+| `tools/` | `discern.mjs`, the helper: it connects the app to a data folder (`connect`, `new`), serves the UI in any browser (`serve`), upgrades one written by an older app (`upgrade`) and does the fiddly parts for feed skills. Also its tests (`node --test tools/test/discern.test.mjs tools/test/ui-core.test.mjs tools/test/ui-architecture.test.mjs`) and `evals/`, recorded connector responses for testing the skills. Both run on a copy of the Example, a fictional company called Pennywhistle Puppet Works: [discerny-example](https://github.com/StormSleeper/discerny-example), cloned beside the app folder and read as of its last commit, or the folder named in `DISCERNY_TEST_DATA` |
 | `migrations/` | One folder per change to the way a data folder is written, which `discern upgrade` runs in order. Its `README.md` is for whoever writes one |
 | `new_discerny_repo/` | The blank starter files a new data folder is copied from |
 | `config.toml` | The app folder's settings, per computer. Settings for how your data is read are in `SETTINGS.toml`, in your data folder. `data_folder` says where your data folder is, so your agent and the skills can find it; `discern connect` and `discern new` write it, and leave the rest of the file as you wrote it |
 
 `discerny.html`, with `ui/`, is the UI: Today, Inbox, Next actions, Waiting for, Upcoming, FYI, All items, Projects, People, Systems, Weekly review, Done and an Agent page, with search (Ctrl K), undo and dark mode.
 
-You choose your Priority people, whose messages source skills always capture. Promote or Demote anyone on the People page or their record, and filter People to see who's on the list. Your manager always counts. Skills can propose adding someone, but never removing them, and they won't propose someone again for a while after you demote them or say No: 28 days, unless you change `pause-days` in `SETTINGS.toml`.
+You choose your Priority people, whose messages feed skills always capture. Promote or Demote anyone on the People page or their record, and filter People to see who's on the list. Your manager always counts. Skills can propose adding someone, but never removing them, and they won't propose someone again for a while after you demote them or say No: 28 days, unless you change `pause-days` in `SETTINGS.toml`.
 
 Discerny also keeps a log of your dealings with people in `INTERACTIONS.md`. An entry is written once something is past the inbox: when you accept a proposal or acknowledge news, when you tie someone to an item yourself by setting its person or adding an `involves` relationship, and when you complete an item with a person. Undo takes an entry back. Dismissed messages leave no trace, and a meeting on your calendar counts for nothing unless you tie someone to it yourself. The log also records your Promote, Demote, Yes and No decisions, with what the score was at the time. An Upgrade builds a first log from your existing items, marking each line `inferred: yes`, and shows you what it will write first.
 
@@ -186,27 +186,27 @@ The easiest way to write one is to ask your agent to write it. Point it at `AGEN
 - what it should write, and where;
 - that you want to see it working on a few real items, without writing anything, before it's saved.
 
-### Prompt for a source skill
+### Prompt for a feed skill
 
 Use this for a skill that brings new items into your inbox.
 
 ```
-Read AGENTS.md and SOURCE-SKILLS.md in my Discerny app folder.
+Read AGENTS.md and FEED-SKILLS.md in my Discerny app folder.
 
-Then write a skill called discern-<source>, for example discern-gmail, that
-reads <the source: for example "my Gmail inbox, through the Gmail connector">
+Then write a skill called discern-<feed>, for example discern-gmail, that
+reads <the feed: for example "my Gmail inbox, through the Gmail connector">
 and proposes new items into INBOX.md.
 
 - Treat as actionable: <for example "requests addressed to me, meeting
   invitations, and anything with a due date">.
 - Treat as noise: <for example "newsletters, automatic replies, notifications
   from no-reply addresses">.
-- Use "<source-name>" as its block name in SOURCES.md and create the block
-  on the first run, with a watermark of <how far back to start, for example
+- Use "<feed-name>" as its block name in FEEDS.md and create the block
+  on the first run, with a Read-till of <how far back to start, for example
   "7 days ago">.
 
-Follow the headings and the helper commands SOURCE-SKILLS.md describes, and
-keep the skill short: it should read AGENTS.md and SOURCE-SKILLS.md each time
+Follow the headings and the helper commands FEED-SKILLS.md describes, and
+keep the skill short: it should read AGENTS.md and FEED-SKILLS.md each time
 it runs rather than copying the file formats. Before saving it, do a dry run against the last
 <10> items and show me what it would add to the inbox, without writing
 anything.

@@ -34,7 +34,7 @@ function vCards() {
   var card = function (k, v, vcls, s, act, a) { return '<button type="button" class="card" data-act="' + act + '"' + D.views.dv(act === 'open' ? 'id' : 'v', a) + '><span class="k">' + D.views.esc(k) + '</span><span class="v' + (vcls ? ' ' + vcls : '') + '">' + D.views.esc(v) + '</span><span class="s">' + D.views.esc(s) + '</span></button>'; };
   return '<div class="cards" data-k="cards">' +
     card('Meetings', meetToday.length ? meetToday.length + ' today' : 'None today', '', nextM ? 'Next: ' + D.model.when(nextM).label + ', ' + D.model.clip(nextM.title, 60) : 'Nothing scheduled', nextM ? 'open' : 'go', nextM ? nextM.id : 'upcoming') +
-    card('Inbox', inbox ? inbox + ' to clarify' : 'Clear', inbox ? 'accent' : '', 'Proposed by your source skills', 'go', 'inbox') +
+    card('Inbox', inbox ? inbox + ' to clarify' : 'Clear', inbox ? 'accent' : '', 'Proposed by your feed skills', 'go', 'inbox') +
     card('Waiting for', waiting.length + ' open', '', waiting.length ? 'Oldest: ' + (D.model.realWho(waiting[0]) || 'someone') + ', ' + D.model.plural(D.model.age(waiting[0]), 'day') : 'Nobody', 'go', 'waiting') +
     card('Agent', D.model.plural(asks, 'request') + ' queued', 'claude', drafts ? D.model.plural(drafts, 'draft') + ' ready to review' : 'No drafts waiting', 'go', 'claude') +
     '</div>';
@@ -94,7 +94,7 @@ function relQuestion(c) {
 function vWhy(c) { return c.why ? '<div class="why">Why: ' + D.views.esc(c.why) + '</div>' : ''; }
 function vSeen(c) {
   var f = c.fields, at = f['received-datetime'] || f['event-date'] || '';
-  return f.source || at ? 'From ' + (f.source || 'a source') + (at ? ' on ' + D.model.fmtDT(at) : '') : '';
+  return f.feed || at ? 'From ' + (f.feed || 'a feed') + (at ? ' on ' + D.model.fmtDT(at) : '') : '';
 }
 // one end of a Relationship: its type, ID, title or name, and Description; each opens its page
 function vEnd(id) {

@@ -152,7 +152,7 @@ test('search: every word must start a word somewhere in the item, and says where
   assert.equal(where('stock'), 'the description');
   assert.equal(where('cold'), 'comments');
   assert.equal(where('quote'), 'sub-tasks');
-  assert.equal(where('ben'), 'the source');
+  assert.equal(where('ben'), 'the origin');
   assert.equal(where('order fisher'), 'the description');
   assert.equal(where('agents'), null);
   assert.equal(where('order zebra'), null);
@@ -199,7 +199,7 @@ const ITEM_TEXT = [
   '    Root cause found.',
   '    ',
   '    Effectiveness check left.',
-  '  - source-key: mail|CAPA',
+  '  - feed-key: mail|CAPA',
   '  - comment: {author: agent}',
   '    From before the Migration.',
   '  - comment: {added-datetime: 2026-10-22 09:12; author: email; acknowledged: no}',
@@ -208,7 +208,7 @@ const ITEM_TEXT = [
   '- [ ] T-0002 Nothing more {type: task}',
   '',
   '## Changes',
-  '- Relate T-0001 and T-0002 {kind: related; source: outlook-mail; received-datetime: 2026-10-22 09:14}',
+  '- Relate T-0001 and T-0002 {kind: related; feed: outlook-mail; received-datetime: 2026-10-22 09:14}',
   '    - why: indented like a text line, but past the heading',
   '',
 ].join('\n');
@@ -221,7 +221,7 @@ test('a Description and Comments carry on over the lines indented 4 spaces below
     [{ 'added-datetime': '2026-10-22 09:12', author: 'email', acknowledged: 'no' }, 'Meera replied: the fixture passed.'],
   ]);
   assert.deepEqual(C.commentsOf(a).map(C.toAck), [false, true]);
-  assert.deepEqual(a.subs.map(s => s.k), ['origin', 'description', 'source-key', 'comment', 'comment', 'sub']);
+  assert.deepEqual(a.subs.map(s => s.k), ['origin', 'description', 'feed-key', 'comment', 'comment', 'sub']);
   assert.equal(C.descOf(b), '');
   assert.equal(m.post[2], '    - why: indented like a text line, but past the heading');
   assert.equal(C.serialize(m), ITEM_TEXT);
@@ -247,7 +247,7 @@ test('setting a Description puts it after origin, keeps it in place when it chan
 test('a new Comment goes after the others and before sub-tasks; on a Person after their history lines', () => {
   const m = C.parse(ITEM_TEXT), [a, b] = m.items;
   C.addComment(a, { at: '2026-10-24 10:00', author: 'user', text: 'Done:\nlogged it' }, C.ITEM_RANK);
-  assert.deepEqual(a.subs.map(s => s.k), ['origin', 'description', 'source-key', 'comment', 'comment', 'comment', 'sub']);
+  assert.deepEqual(a.subs.map(s => s.k), ['origin', 'description', 'feed-key', 'comment', 'comment', 'comment', 'sub']);
   C.addComment(b, { at: '2026-10-24 10:01', author: 'email', ack: true, text: 'News' }, C.ITEM_RANK);
   assert.match(C.serialize(m), /    Meera replied: the fixture passed\.\n  - comment: \{added-datetime: 2026-10-24 10:00; author: user\}\n    Done:\n    logged it\n  - \[ \] Close it in the log\n- \[ \] T-0002 Nothing more \{type: task\}\n  - comment: \{added-datetime: 2026-10-24 10:01; author: email; acknowledged: no\}\n    News\n/);
   const P = C.pParse('# People\n\n## G\n- Ann {id: P-0001}\n  - description: me\n  - history: {changed-date: 2026-01-01; changed: title}\n    a → b\n');
@@ -261,9 +261,9 @@ test('Comments in time order put the undated ones first, keeping the order they 
 });
 
 test('times are stamped in the timezone setting, like the helper\'s', () => {
-  const sources = '# Sources\n## outlook-mail\n- timezone: Asia/Tokyo\n\n## defaults\n- timezone: Europe/London\n- page-cap: 10\n';
-  assert.equal(C.tzOf(sources), 'Europe/London');
-  assert.equal(C.tzOf('# Sources\n'), '');
+  const feeds = '# Feeds\n## outlook-mail\n- timezone: Asia/Tokyo\n\n## defaults\n- timezone: Europe/London\n- page-cap: 10\n';
+  assert.equal(C.tzOf(feeds), 'Europe/London');
+  assert.equal(C.tzOf('# Feeds\n'), '');
   assert.equal(C.stampIn('Europe/London', Date.parse('2026-10-24T09:05:00Z')), '2026-10-24 10:05');
   assert.equal(C.stampIn('Europe/London', Date.parse('2026-10-26T09:05:00Z')), '2026-10-26 09:05');
   assert.match(C.stampIn('Not/A_Zone', Date.parse('2026-10-26T09:05:00Z')), /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
@@ -361,9 +361,9 @@ test('the short field names of older Formats are unknown fields: kept as written
 });
 
 test('an Item\'s braces keep the fields they don\'t know, after the ones they do, and read the old key:value spacing', () => {
-  const [it] = items('- [ ] T-0001 A {colour: red; type: task; source: outlook-mail; priority:low}');
+  const [it] = items('- [ ] T-0001 A {colour: red; type: task; feed: outlook-mail; priority:low}');
   assert.equal(it.meta.priority, 'low');
-  assert.equal(C.serItem(it), '- [ ] T-0001 A {type: task; priority: low; colour: red; source: outlook-mail}');
+  assert.equal(C.serItem(it), '- [ ] T-0001 A {type: task; priority: low; colour: red; feed: outlook-mail}');
 });
 
 const INBOX = [
@@ -374,11 +374,11 @@ const INBOX = [
   '  - origin: Email "Plan"',
   '',
   '## Changes',
-  '- Relate T-0007 and T-0032 {kind: related; source: outlook-mail; received-datetime: 2026-10-22 09:14}',
+  '- Relate T-0007 and T-0032 {kind: related; feed: outlook-mail; received-datetime: 2026-10-22 09:14}',
   '  - why: Both chase the SCAR-031 8D report.',
-  '- New person Jo Bloggs {email: jo@acme.com; company: Acme; title: Buyer; items: T-0050, T-0051; source: outlook-mail; received-datetime: 2026-10-22 09:14}',
+  '- New person Jo Bloggs {email: jo@acme.com; company: Acme; title: Buyer; items: T-0050, T-0051; feed: outlook-mail; received-datetime: 2026-10-22 09:14}',
   '  - why: Signs the mail as buyer at Acme.',
-  '- Add email jo.b@acme.com to Jo Bloggs (P-0012) {source:outlook-mail; received-datetime:2026-10-22 09:14}',
+  '- Add email jo.b@acme.com to Jo Bloggs (P-0012) {feed:outlook-mail; received-datetime:2026-10-22 09:14}',
   '  - why: Writes from a second address.',
   '',
 ].join('\n');
@@ -400,10 +400,10 @@ test('changesOf reads each kind of change Proposal, its fields, either spacing, 
   assert.deepEqual(cs.map(c => c.type), ['relationship', 'person', 'email']);
   assert.deepEqual([cs[0].a, cs[0].b, cs[0].fields.kind, cs[0].why], ['T-0007', 'T-0032', 'related', 'Both chase the SCAR-031 8D report.']);
   assert.deepEqual([cs[1].name, cs[1].email, cs[1].fields.items, cs[1].fields.company], ['Jo Bloggs', 'jo@acme.com', 'T-0050, T-0051', 'Acme']);
-  assert.deepEqual([cs[2].email, cs[2].name, cs[2].id, cs[2].fields.source], ['jo.b@acme.com', 'Jo Bloggs', 'P-0012', 'outlook-mail']);
+  assert.deepEqual([cs[2].email, cs[2].name, cs[2].id, cs[2].fields.feed], ['jo.b@acme.com', 'Jo Bloggs', 'P-0012', 'outlook-mail']);
   assert.deepEqual(cs.map(c => c.lines.length), [2, 2, 2]);
   assert.deepEqual(cs.map(C.changeKey), ['rel|T-0007|T-0032', 'person|jo@acme.com', 'person|jo.b@acme.com']);
-  assert.equal(C.changesOf(['## Changes', '- Rename T-0001 {source: x}'])[0].type, '');
+  assert.equal(C.changesOf(['## Changes', '- Rename T-0001 {feed: x}'])[0].type, '');
 });
 
 test('priorityIds reads priority-people from "## defaults", on one line or as a list, and from nowhere else', () => {
@@ -431,17 +431,17 @@ test('priorityStatus says who is the User, who is their manager and always count
 });
 
 test('setPriority adds a Person to priority-people in "## defaults" and takes them out, leaving every other line as it was', () => {
-  const src = '# Sources\n<!-- h -->\n\n## defaults\n- timezone: Europe/London\n- priority-people: P-0007, P-0010\n- page-cap: 10\n\n## outlook-mail\n- priority-people: P-0099\n';
+  const src = '# Feeds\n<!-- h -->\n\n## defaults\n- timezone: Europe/London\n- priority-people: P-0007, P-0010\n- page-cap: 10\n\n## outlook-mail\n- priority-people: P-0099\n';
   const on = C.setPriority(src, 'P-0012', true);
   assert.equal(on, src.replace('P-0007, P-0010', 'P-0007, P-0010, P-0012'));
   assert.equal(C.setPriority(on, 'P-0012', true), on, 'once only');
   assert.equal(C.setPriority(on, 'P-0012', false), src);
-  const none = '## defaults\n- timezone: Europe/London\n\n## outlook-mail\n- watermark: x\n';
-  assert.equal(C.setPriority(none, 'P-0012', true), '## defaults\n- timezone: Europe/London\n- priority-people: P-0012\n\n## outlook-mail\n- watermark: x\n');
+  const none = '## defaults\n- timezone: Europe/London\n\n## outlook-mail\n- read-till-utc: x\n';
+  assert.equal(C.setPriority(none, 'P-0012', true), '## defaults\n- timezone: Europe/London\n- priority-people: P-0012\n\n## outlook-mail\n- read-till-utc: x\n');
   const list = '## defaults\r\n- priority-people:\r\n  - P-0007\r\n- page-cap: 10\r\n';
   assert.equal(C.setPriority(list, 'P-0012', true), '## defaults\r\n- priority-people:\r\n  - P-0007\r\n  - P-0012\r\n- page-cap: 10\r\n');
   assert.equal(C.setPriority(C.setPriority(list, 'P-0012', true), 'P-0012', false), list);
-  assert.equal(C.setPriority('# Sources\n\n## outlook-mail\n- watermark: x\n', 'P-0012', true), '# Sources\n\n## defaults\n- priority-people: P-0012\n\n## outlook-mail\n- watermark: x\n');
+  assert.equal(C.setPriority('# Feeds\n\n## outlook-mail\n- read-till-utc: x\n', 'P-0012', true), '# Feeds\n\n## defaults\n- priority-people: P-0012\n\n## outlook-mail\n- read-till-utc: x\n');
   const old = '## defaults\n- priority_people: P-0007\n';
   assert.equal(C.setPriority(old, 'P-0012', true), '## defaults\n- priority_people: P-0007\n- priority-people: P-0012\n', 'the old key is not read');
 });
@@ -462,12 +462,12 @@ test('a Merge keeps the higher priority, the sooner urgency and the earlier due 
   assert.deepEqual([t.meta.who, C.dueOf(t.meta), C.receivedOf(t.meta)], ['Bo Chan', '2026-11-03 14:00', '2026-10-02'], 'on the same day, a time is the earlier');
 });
 
-test('a Merge combines Projects, tags, Dependencies, URLs, Source keys and sub-tasks without repeats', () => {
+test('a Merge combines Projects, tags, Dependencies, URLs, Feed keys and sub-tasks without repeats', () => {
   const s = one([
     '- [ ] T-0001 S {projects: PRJ-0001; tags: Lab; dependencies: T-0009, T-0002}',
     '  - origin: mail',
     '  - link: [Spec](https://a.example)',
-    '  - source-key: mail|spec',
+    '  - feed-key: mail|spec',
     '  - [ ] Draft',
     '  - [ ] Send'].join('\n'));
   const d = one([
@@ -475,8 +475,8 @@ test('a Merge combines Projects, tags, Dependencies, URLs, Source keys and sub-t
     '  - origin: teams',
     '  - link: [Spec](https://a.example)',
     '  - link: [Notes](https://b.example)',
-    '  - source-key: teams|chat|42',
-    '  - source-key: mail|spec',
+    '  - feed-key: teams|chat|42',
+    '  - feed-key: mail|spec',
     '  - [x] Draft',
     '  - [ ] Review'].join('\n'));
   C.mergeItem(s, d, '2026-10-24 10:00');
@@ -484,9 +484,9 @@ test('a Merge combines Projects, tags, Dependencies, URLs, Source keys and sub-t
   const subs = k => s.subs.filter(b => b.k === k).map(b => k === 'sub' ? (b.x ? 'x ' : '  ') + b.v : b.v);
   assert.deepEqual(subs('origin'), ['mail', 'teams']);
   assert.deepEqual(subs('link'), ['[Spec](https://a.example)', '[Notes](https://b.example)']);
-  assert.deepEqual(subs('source-key'), ['mail|spec', 'teams|chat|42']);
+  assert.deepEqual(subs('feed-key'), ['mail|spec', 'teams|chat|42']);
   assert.deepEqual(subs('sub'), ['x Draft', '  Send', '  Review']);
-  assert.deepEqual(s.subs.map(b => b.k), ['origin', 'origin', 'link', 'link', 'source-key', 'source-key', 'comment', 'sub', 'sub', 'sub'], 'sub-lines stay in their order');
+  assert.deepEqual(s.subs.map(b => b.k), ['origin', 'origin', 'link', 'link', 'feed-key', 'feed-key', 'comment', 'sub', 'sub', 'sub'], 'sub-lines stay in their order');
 });
 
 test('a Merge adds the duplicate\'s Description under "From <id>:", combines the Comments in time order and says so in a Comment', () => {
@@ -590,7 +590,7 @@ test('Undo is on the latest unacknowledged change to a field only, back to the v
 });
 
 test('a Priority person Proposal parses with its P-id, and a No to one pauses them for 28 days from its ignored-date', () => {
-  const [c] = C.changesOf(['## Changes', '- Make Jo Bloggs (P-0012) a Priority person {source: teams; received-datetime: 2026-10-22 09:14}', '  - why: Sent four actionable messages this week.']);
+  const [c] = C.changesOf(['## Changes', '- Make Jo Bloggs (P-0012) a Priority person {feed: teams; received-datetime: 2026-10-22 09:14}', '  - why: Sent four actionable messages this week.']);
   assert.deepEqual([c.type, c.name, c.id, c.why], ['priority', 'Jo Bloggs', 'P-0012', 'Sent four actionable messages this week.']);
   assert.equal(C.changeKey(c), 'priority|P-0012');
   const ign = '- mail|x {ignored-date: 2026-10-01; reason: newsletter}\n' + C.ignoredLine('priority|P-0012', '2026-10-01', 'the user said no') + '\n';
@@ -601,7 +601,7 @@ test('a Priority person Proposal parses with its P-id, and a No to one pauses th
 });
 
 // ---------------------------------------------------------------- the line shapes of the other files
-test('IGNORED.md lines read their source key and fields from the final " {", and are written back that way', () => {
+test('IGNORED.md lines read their feed key and fields from the final " {", and are written back that way', () => {
   const text = ['# Ignored', '<!-- header -->', '',
     '- mail|Re: {braces} and | pipes {ignored-date: 2026-10-25; reason: not actionable}',
     '- teams|19:c40e9a|* {ignored-date: 2026-10-02}',
@@ -615,11 +615,11 @@ test('IGNORED.md lines read their source key and fields from the final " {", and
   assert.equal(C.ignoredLine('mail|Re: {braces} and | pipes', '2026-10-25', 'not actionable'), text.split('\n')[3]);
   assert.equal(C.ignoredLine('teams|19:c40e9a|*', '2026-10-02', ''), text.split('\n')[4]);
   assert.equal(C.ignoredLine('mail|x', '2026-10-25', 'deleted; by {user}'), '- mail|x {ignored-date: 2026-10-25; reason: deleted, by ,user,}');
-  assert.deepEqual(C.ignoredOf('mail|old | 2026-10-01 | newsletter\n- notakey\n'), [], 'the old shape and a line with no scheme are not source keys');
+  assert.deepEqual(C.ignoredOf('mail|old | 2026-10-01 | newsletter\n- notakey\n'), [], 'the old shape and a line with no scheme are not feed keys');
 });
 
 test('RELATIONSHIPS.md lines read A, B and the kind from their braces, and relLine writes each kind that way', () => {
-  const text = ['# Relationships', '<!-- header -->', '', '- T-0007 ~ T-0017 {kind: related}', '- T-0001 -> SYS-0002 {kind: concerns}', '- P-0003 -> SYS-0001 {source: user; kind: owns}', '- T-0002 ~ T-0003 | related', ''].join('\n');
+  const text = ['# Relationships', '<!-- header -->', '', '- T-0007 ~ T-0017 {kind: related}', '- T-0001 -> SYS-0002 {kind: concerns}', '- P-0003 -> SYS-0001 {feed: user; kind: owns}', '- T-0002 ~ T-0003 | related', ''].join('\n');
   const R = C.rParse(text);
   assert.deepEqual(R.rels.map(r => [r.a, r.op, r.b, r.type]), [['T-0007', '~', 'T-0017', 'related'], ['T-0001', '->', 'SYS-0002', 'concerns'], ['P-0003', '->', 'SYS-0001', 'owns']]);
   assert.equal(R.lines.join('\n') + '\n', text, 'every line kept');
@@ -981,7 +981,9 @@ test('fewer than min-people scored means both lists are empty and not enough', (
 test('the Example has at least 10 scored people, and someone in each review filter', { skip: !fs.existsSync(EXAMPLE) && 'no Example beside the app' }, () => {
   const read = f => fs.readFileSync(path.join(EXAMPLE, f), 'utf8');
   const people = C.pParse(read('PEOPLE.md')).people, v = C.readSettings(read('SETTINGS.toml')).values;
-  const r = C.reviewLists(people, C.priorityIds(read('SOURCES.md')), C.interactionScores(read('INTERACTIONS.md'), v, '2026-11-04'), v);
+  // The Example is upgraded to a new Format only when the build that brings it lands, so it may still have the older name.
+  const feeds = fs.existsSync(path.join(EXAMPLE, 'FEEDS.md')) ? 'FEEDS.md' : 'SOURCES.md';
+  const r = C.reviewLists(people, C.priorityIds(read(feeds)),C.interactionScores(read('INTERACTIONS.md'), v, '2026-11-04'), v);
   assert.ok(r.scored >= 10, `${r.scored} scored`);
   assert.ok(r.high.length, 'someone under High score, not Priority');
   assert.ok(r.low.length, 'someone under Priority, low score');

@@ -14,7 +14,7 @@ function cap(s) { s = String(s || ''); return s.charAt(0).toUpperCase() + s.slic
 /* ===================== small utilities ===================== */
 function pad2(n) { return String(n).padStart(2, '0'); }
 function ymd(d) { return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); }
-// today and now in the User's time zone, the timezone setting in SOURCES.md, so the page's stamps match the helper's
+// today and now in the User's time zone, the timezone setting in FEEDS.md, so the page's stamps match the helper's
 function userZone() { return S.m && S.m.settings ? tzOf(S.m.settings.text) : ''; }
 function todayStr() { return stampIn(userZone(), Date.now()).slice(0, 10) || ymd(new Date()); }
 function nowStamp() { var d = new Date(); return stampIn(userZone(), d.getTime()) || ymd(d) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()); }
@@ -197,7 +197,7 @@ function srcKind(i) {
   if (/^Teams/.test(s)) return 'Teams chat';
   if (/^Calendar/.test(s)) return 'a calendar invite';
   if (/^Added/.test(s)) return 'added by you';
-  return 'a source';
+  return 'a feed';
 }
 function reEsc(s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
 function waitTitle(i) {
@@ -323,7 +323,7 @@ function unknownWhos() {
 /* ===================== Claude ===================== */
 function lastRefresh() {
   var best = '';
-  S.m.sources.forEach(function (s) { if (s.lastRun && s.lastRun > best) best = s.lastRun; });
+  S.m.feeds.forEach(function (s) { if (s.lastRun && s.lastRun > best) best = s.lastRun; });
   return best ? fmtIso(best) : '';
 }
 function lastClaudeRun() { var l = S.m.log; return l.length ? fmtDT(l[l.length - 1].at) : ''; }

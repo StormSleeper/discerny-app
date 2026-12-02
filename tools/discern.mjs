@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// discern.mjs: the deterministic half of every Discerny source skill (see SOURCE-SKILLS.md).
+// discern.mjs: the deterministic half of every Discerny feed skill (see FEED-SKILLS.md).
 // Node 18 or later, no dependencies. It reuses the UI's file parser, ui/core.js, so the UI and this
 // helper can never disagree about the format.
 //
@@ -7,7 +7,7 @@
 //   node tools/discern.mjs --version   prints the app's version (VERSION in ui/core.js)
 //
 // Commands: connect, new, state, match, who, local, add, propose, meetings, ignore, comment, change, interaction, score, ref, commit, log, check, upgrade, serve.
-// SOURCE-SKILLS.md describes the commands source skills use; AGENTS.md describes connect, new, serve, upgrade, interaction and score.
+// FEED-SKILLS.md describes the commands feed skills use; AGENTS.md describes connect, new, serve, upgrade, interaction and score.
 // Input for match, add, propose, meetings, ignore, local (several values) and log comes in --input or on stdin (JSON, or text for log); output is JSON on stdout.
 // Exit codes: 0 done, 1 invalid input (the message says what to fix), 2 the user must decide.
 // Every command but connect, new, check, upgrade and --version refuses a data folder in another Format, with exit 2.
@@ -121,10 +121,10 @@ function stdinJson() {
 const OLD_KEYS = {
   match: { sender_name: 'sender-name', recipient_name: 'recipient-name', meeting_date: 'meeting-date', meeting_start: 'meeting-start', new_time: 'new-time', event_id: 'event-id' },
   add: { ty: 'type', prj: 'projects', tg: 'tags', top: 'tags', urg: 'urgency', p: 'priority', due: 'due-date and due-time', st: 'status', dep: 'dependencies',
-    src: 'origin', refs: 'source-keys', asg: 'received-datetime', received: 'received-datetime', meeting_subject: 'meeting-subject' },
+    src: 'origin', refs: 'feed-keys', 'source-keys': 'feed-keys', asg: 'received-datetime', received: 'received-datetime', meeting_subject: 'meeting-subject' },
   propose: { received: 'received-datetime', event_date: 'event-date' },
   meetings: { event_id: 'event-id', organizer_name: 'organizer-name', web_link: 'web-link' },
-  ignore: { ref: 'source-key' },
+  ignore: { ref: 'feed-key', 'source-key': 'feed-key' },
 };
 // Refuses the whole input when any row uses an old key, naming each one and its new name.
 function refuseOldKeys(cmd, rows, what) {
@@ -152,7 +152,7 @@ function appendLines(f, lines, header) {
 }
 // The headers of the starter files, word for word, for a file that is missing or empty.
 const INBOX_HEAD = ['# Inbox',
-  '<!-- Proposals from the discern-* source skills, waiting for the user to clarify them.',
+  '<!-- Proposals from the discern-* feed skills, waiting for the user to clarify them.',
   '     New items come first: Accept moves an item to TASKS.md; Dismiss remembers its message in',
   '     DISMISSED.md.',
   '     IDs come from the next-id counter in TASKS.md.',
@@ -160,8 +160,8 @@ const INBOX_HEAD = ['# Inbox',
   '     Relationship, a new person, a new email address or a Priority person, which the user answers Yes or',
   '     No. -->', ''].join('\n');
 const IGNORED_HEAD = ['# Ignored',
-  '<!-- One line per source key never to be proposed again, ignored by a source skill or deleted by the user:',
-  '     `- <source key> {ignored-date: YYYY-MM-DD; reason: not actionable}`. Parse the braces from the final " {".',
+  '<!-- One line per feed key never to be proposed again, ignored by a feed skill or deleted by the user:',
+  '     `- <feed key> {ignored-date: YYYY-MM-DD; reason: not actionable}`. Parse the braces from the final " {".',
   '     A Proposal the user dismisses goes in DISMISSED.md instead.',
   '     A No to a proposed change is kept here too, as rel|<id>|<id> (either order) or person|<address>;',
   '     a No to a Priority person is kept as priority|<P-id>, and starts a Priority pause: pause-days in SETTINGS.toml says how long. -->', ''].join('\n');
@@ -247,8 +247,8 @@ function toInstant(v, zone) {
 }
 function local(d, tz) { const p = parts(d.getTime(), tz); return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`; }
 
-// ---------------------------------------------------------------- SOURCES.md
-function parseSources(text) {
+// ---------------------------------------------------------------- FEEDS.md
+function parseFeeds(text) {
   const lines = text.replace(/\r/g, '').split('\n');
   const blocks = {}; let cur = null, key = null;
   lines.forEach((ln, i) => {
@@ -269,8 +269,8 @@ function list(block, k) {
   if (e.list.length) return e.list.map(s => s.trim()).filter(Boolean);
   return e.value ? e.value.split(',').map(s => s.trim()).filter(Boolean) : [];
 }
-function sources() { return parseSources(read('SOURCES.md')); }
-function defaults(S) { return (S || sources()).blocks.defaults || null; }
+function feeds() { return parseFeeds(read('FEEDS.md')); }
+function defaults(S) { return (S || feeds()).blocks.defaults || null; }
 function timezone(S) { return zoneOf(val(defaults(S), 'timezone')) || 'UTC'; }
 
 // ---------------------------------------------------------------- people
@@ -315,7 +315,7 @@ function loadIndex() {
   const recs = [];
   const add = (store, it) => {
     const status = it.meta.status || '';
-    C.getSub(it, 'source-key').forEach(b => recs.push({ store, id: it.id, title: it.title, status, type: it.meta.type || '', due: C.dueOf(it.meta), ref: b.v.trim() }));
+    C.getSub(it, 'feed-key').forEach(b => recs.push({ store, id: it.id, title: it.title, status, type: it.meta.type || '', due: C.dueOf(it.meta), ref: b.v.trim() }));
   };
   C.parse(read('TASKS.md')).items.forEach(it => add(it.done ? 'done' : 'tasks', it));
   C.parse(read('INBOX.md')).items.forEach(it => add('inbox', it));
@@ -324,7 +324,7 @@ function loadIndex() {
   dismissals().forEach(d => recs.push({ store: 'dismissed', id: null, status: '', ref: d.ref, reason: d.fields.reason || '' }));
   return recs;
 }
-// DISMISSED.md: one line per source key of a Proposal the user dismissed, `- <ref> {key: value; ...}`, the braces
+// DISMISSED.md: one line per feed key of a Proposal the user dismissed, `- <ref> {key: value; ...}`, the braces
 // parsed from the final " {". Readers accept the old `key:value` spacing.
 function dismissals(text = read('DISMISSED.md')) {
   const found = [];
@@ -386,7 +386,7 @@ function matchTeams(c, recs) {
   return null;
 }
 
-// The calendar source skill tracks Meetings, so invitations and the replies to them are dropped, except
+// The calendar feed skill tracks Meetings, so invitations and the replies to them are dropped, except
 // the replies the user has to answer: a decline for a small Meeting (4 or fewer invited, or a count the
 // agent couldn't find), a tentative proposing a new time, and any reply that asks something.
 function needsReply(invite, it) {
@@ -417,7 +417,7 @@ function meetingRule(ids, meetings) {
 }
 const meetingAction = (ids, meetings) => { const m = meetingRule(ids, meetings); return `drop, unless it is an ask, a commitment or a material change (a new agenda, a pre-read): then assess it as ${m.task}; ${m.rest}`; };
 
-// A Source skill writes its Comments as the lowercase word for its kind of source, which its scheme gives.
+// A Feed skill writes its Comments as the lowercase word for its kind of feed, which its scheme gives.
 const AUTHOR = { mail: 'email', teams: 'teams', cal: 'calendar' };
 const MONTHS = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
 function dMon(date) { const m = /^\d{4}-(\d{2})-(\d{2})/.exec(date || ''); return m ? `${+m[2]} ${MONTHS[+m[1] - 1]}` : '<d Mon>'; }
@@ -530,10 +530,10 @@ CMD.new = function () {
 
 CMD.state = function () {
   const name = ARGS[1];
-  if (!name) fail('usage: discern state <source>');
-  const S = sources(), D = defaults(S), b = S.blocks[name], tz = timezone(S);
+  if (!name) fail('usage: discern state <feed>');
+  const S = feeds(), D = defaults(S), b = S.blocks[name], tz = timezone(S);
   const warnings = [];
-  if (!D || !val(D, 'timezone')) warnings.push('SOURCES.md has no "## defaults" block with a timezone; times are converted as UTC');
+  if (!D || !val(D, 'timezone')) warnings.push('FEEDS.md has no "## defaults" block with a timezone; times are converted as UTC');
   let now = nowDate(), fixture = null;
   if (b && val(b, 'fixture')) {
     fixture = path.resolve(DIR, val(b, 'fixture'));
@@ -546,40 +546,40 @@ CMD.state = function () {
   const prio = list(D, 'priority-people').map(id => P.find(p => p.meta.id === id) || { name: id, meta: {}, missing: true });
   if (mgr && !prio.includes(mgr)) prio.unshift(mgr);
   prio.filter(p => p.missing).forEach(p => warnings.push(`priority-people lists ${p.name}, which is not in PEOPLE.md`));
-  // The keys that repeat a SOURCES.md setting are named as it is.
+  // The keys that repeat a FEEDS.md setting are named as it is.
   const base = {
-    source: name, run_start: iso(now), timezone: tz, local_now: local(now, tz), fixture,
+    feed: name, run_start: iso(now), timezone: tz, local_now: local(now, tz), fixture,
     'page-cap': +(val(b, 'page-cap') || val(D, 'page-cap') || 10),
     user, mention_terms: user ? [user.name.split(/\s+/)[0], ...user.handles] : [],
     'priority-people': prio.filter(p => !p.missing).map(p => ({ id: p.meta.id || null, name: p.name, emails: csv(p.meta.emails) })),
     'personal-domains': list(D, 'personal-domains'),
     'log-runs': /^true$/i.test(val(D, 'log-runs')), warnings,
   };
-  if (!b) { out({ ...base, exists: false, next: `No "## ${name}" block yet. Ask the user how far back to start, then run: discern commit ${name} watermark=<ISO time>` }); process.exit(2); }
+  if (!b) { out({ ...base, exists: false, next: `No "## ${name}" block yet. Ask the user how far back to start, then run: discern commit ${name} read-till-utc=<ISO time>` }); process.exit(2); }
   const settings = {};
   Object.keys(b.keys).forEach(k => { settings[k] = b.keys[k].list.length ? b.keys[k].list : b.keys[k].value; });
-  const kind = val(b, 'kind') || (val(b, 'lookahead') ? 'horizon' : 'stream');
+  const kind = val(b, 'kind') || (val(b, 'lookahead-duration') ? 'horizon' : 'stream');
   const res = { ...base, exists: true, kind, settings };
   if (kind === 'horizon') {
-    res.window = { after: iso(now), before: iso(now.getTime() + parseDuration(val(b, 'lookahead') || 'P7D')) };
-    res.lookback = { after: val(b, 'last-run') || iso(now.getTime() - DAY), before: iso(now) };
+    res.window = { after: iso(now), before: iso(now.getTime() + parseDuration(val(b, 'lookahead-duration') || 'P7D')) };
+    res.lookback = { after: val(b, 'last-run-utc') || iso(now.getTime() - DAY), before: iso(now) };
     out(res); return;
   }
-  const gap = val(b, 'gap');
+  const gap = val(b, 'gap-utc');
   let from, windows, mode = 'normal';
   if (gap) {
     const [g1, g2] = gap.split('/').map(s => new Date(s.trim()));
     if (isNaN(g1) || isNaN(g2) || g2 <= g1) fail(`gap: ${gap} must be <ISO start>/<ISO end>`);
     from = g1; windows = dayWindows(g1.getTime(), g2.getTime()); mode = 'backfill';
   } else {
-    const wm = val(b, 'watermark');
-    if (!wm) { out({ ...res, next: `"${name}" has no watermark. Ask the user how far back to start, then run: discern commit ${name} watermark=<ISO time>` }); process.exit(2); }
-    from = new Date(new Date(wm).getTime() - parseDuration(val(b, 'overlap') || 'PT0S')); windows = runWindows(b, now.getTime());
+    const wm = val(b, 'read-till-utc');
+    if (!wm) { out({ ...res, next: `"${name}" has no read-till-utc. Ask the user how far back to start, then run: discern commit ${name} read-till-utc=<ISO time>` }); process.exit(2); }
+    from = new Date(new Date(wm).getTime() - parseDuration(val(b, 'overlap-duration') || 'PT0S')); windows = runWindows(b, now.getTime());
   }
   res.mode = mode; res.windows = windows; res.cutoff = iso(from);
-  if (mode === 'normal' && val(b, 'waiting-min-age') && val(b, 'waiting-max-age')) {
-    const after = Math.max(val(b, 'waiting-checked-through') ? new Date(val(b, 'waiting-checked-through')).getTime() : 0, now.getTime() - parseDuration(val(b, 'waiting-max-age')));
-    const before = now.getTime() - parseDuration(val(b, 'waiting-min-age'));
+  if (mode === 'normal' && val(b, 'waiting-min-age-duration') && val(b, 'waiting-max-age-duration')) {
+    const after = Math.max(val(b, 'waiting-checked-till-utc') ? new Date(val(b, 'waiting-checked-till-utc')).getTime() : 0, now.getTime() - parseDuration(val(b, 'waiting-max-age-duration')));
+    const before = now.getTime() - parseDuration(val(b, 'waiting-min-age-duration'));
     if (after < before) { res.ask_window = { after: iso(after), before: iso(before) }; res.ask_windows = dayWindows(after, before); }
   }
   out(res);
@@ -594,11 +594,11 @@ function dayWindows(from, to, split) {
   }
   return windows;
 }
-// The windows state hands a stream source's Run that starts at now: from its watermark less overlap, with the
+// The windows state hands a stream feed's Run that starts at now: from its Read-till less overlap, with the
 // day a Run found too big in hours.
 function runWindows(b, now) {
-  const split = val(b, 'split') ? Date.parse(val(b, 'split')) : undefined;
-  return dayWindows(Date.parse(val(b, 'watermark')) - parseDuration(val(b, 'overlap') || 'PT0S'), now, split);
+  const split = val(b, 'split-utc') ? Date.parse(val(b, 'split-utc')) : undefined;
+  return dayWindows(Date.parse(val(b, 'read-till-utc')) - parseDuration(val(b, 'overlap-duration') || 'PT0S'), now, split);
 }
 
 CMD.who = function () {
@@ -669,7 +669,7 @@ CMD.match = function () {
       }
       if (it.cancelled) res = res && res.ids && res.ids.length && !['ignored', 'dismissed', 'done'].includes(res.outcome) ? { outcome: 'cancelled', ids: res.ids } : { outcome: 'drop', ids: [] };
       // A free event is a Meeting only when it is tracked and the user declined it, and it never gets prep or an invite.
-      // Nothing is written for it here: discern meetings adds the calid source key to a declined one.
+      // Nothing is written for it here: discern meetings adds the calid feed key to a declined one.
       else if (it.free) {
         r.refs = [];
         res = !it.suffix && res && ['open', 'inbox', 'waiting'].includes(res.outcome) ? { ...res, free: true } : { outcome: 'drop', ids: [], free: true };
@@ -714,11 +714,11 @@ function editSubs(id, change, head) {
   }
   fail(`${id} is not in ${files.join(' or ')}`);
 }
-// Adds a source key to an Item, after its others, unless it already has it.
+// Adds a feed key to an Item, after its others, unless it already has it.
 function addRef(id, ref) {
   return editSubs(id, (it, rank) => {
-    if (it.subs.some(b => b.k === 'source-key' && b.v.trim() === ref)) return false;
-    C.placeSub(it, { k: 'source-key', v: ref }, rank);
+    if (it.subs.some(b => b.k === 'feed-key' && b.v.trim() === ref)) return false;
+    C.placeSub(it, { k: 'feed-key', v: ref }, rank);
   });
 }
 
@@ -833,7 +833,7 @@ function compareDecisions(log) {
 }
 CMD.score = function () {
   if (!OPT.report) fail('usage: discern score --report [--exclude-inferred]');
-  const set = settings(), { values } = set, P = people(), ids = C.priorityIds(read('SOURCES.md')), today = local(nowDate(), timezone()).slice(0, 10), text = read(C.INTERACTIONS_FILE);
+  const set = settings(), { values } = set, P = people(), ids = C.priorityIds(read('FEEDS.md')), today = local(nowDate(), timezone()).slice(0, 10), text = read(C.INTERACTIONS_FILE);
   const log = C.interactionsOf(text), inferred = (e) => e.fields.inferred === 'yes', used = OPT.excludeInferred ? log.filter(e => !inferred(e)) : log;
   const scores = C.interactionScores(used, values, today), scoreable = new Set(P.filter(C.scoreable).map(p => p.meta.id));
   // what the scores are made of: an event, for someone who gets a score, with a date it can count from
@@ -913,15 +913,15 @@ function itemAt(id, files) { return files.some(f => itemLine(read(f).split(/\r?\
 CMD.ref = function () {
   const [, id, ref] = ARGS;
   if (!id || !ref || !/^[a-z][a-z0-9-]*\|/i.test(ref)) fail('usage: discern ref <T-id> <scheme|key...>');
-  if (!/^T-\d+$/.test(id)) fail(`${id} is not an Item: only Items carry source keys`);  out({ id, ref, ...addRef(id, ref) });
+  if (!/^T-\d+$/.test(id)) fail(`${id} is not an Item: only Items carry feed keys`);  out({ id, ref, ...addRef(id, ref) });
 };
 
 function listOf(v) { return [].concat(v === undefined || v === null ? [] : v).flatMap(x => String(x).split(',')).map(x => x.trim()).filter(Boolean); }
 function cleanMeta(v) { return String(v).replace(/[\r\n]+/g, ' ').replace(/;/g, ',').replace(/[{}]/g, '').trim(); }
 CMD.add = function () {
-  const source = ARGS[1], S = sources();
-  if (!source) fail('name the source the drafts come from: discern add <source>, as its "## <source>" block in SOURCES.md does');
-  if (!S.blocks[source] || source === 'defaults') fail(`SOURCES.md has no "## ${source}" block: name the source as its block does`);
+  const feed = ARGS[1], S = feeds();
+  if (!feed) fail('name the feed the drafts come from: discern add <feed>, as its "## <feed>" block in FEEDS.md does');
+  if (!S.blocks[feed] || feed === 'defaults') fail(`FEEDS.md has no "## ${feed}" block: name the feed as its block does`);
   const drafts = stdinJson(), tz = timezone(S), now = nowDate();
   refuseOldKeys('add', drafts, 'draft');
   const P = people(), names = new Set(P.map(p => p.name));
@@ -945,16 +945,16 @@ CMD.add = function () {
     const prj = listOf(d.projects);
     prj.forEach(x => { if (!prjIds.has(x)) e(`projects: ${x} is not in PROJECTS.md`); });
     if (!d.origin) e('origin is required');
-    const refs = [].concat(d['source-keys'] || []).map(s => String(s).trim()).filter(Boolean);
+    const refs = [].concat(d['feed-keys'] || []).map(s => String(s).trim()).filter(Boolean);
     if (d.notes !== undefined) e('notes is retired: give the item one description, its lines joined with \\n');
     if (d.description !== undefined && typeof d.description !== 'string') e('description must be a string, its lines joined with \\n');
-    if (!refs.length) e('at least one source key is required, in source-keys');
+    if (!refs.length) e('at least one feed key is required, in feed-keys');
     refs.forEach(r => {
-      if (!/^[a-z][a-z0-9-]*\|/i.test(r)) e(`source key "${r}" must start with a scheme such as mail|`);
+      if (!/^[a-z][a-z0-9-]*\|/i.test(r)) e(`feed key "${r}" must start with a scheme such as mail|`);
       if (isContainer(r) || /^calid\|/i.test(r)) return;
       const l = r.toLowerCase();
-      if (known.has(l) && !(d.reopen && recs.some(x => x.ref.toLowerCase() === l && x.store === 'done'))) e(`source key "${r}" is already in the folder: this item is a duplicate`);
-      if (seen.has(l)) e(`source key "${r}" appears twice in this batch`);
+      if (known.has(l) && !(d.reopen && recs.some(x => x.ref.toLowerCase() === l && x.store === 'done'))) e(`feed key "${r}" is already in the folder: this item is a duplicate`);
+      if (seen.has(l)) e(`feed key "${r}" appears twice in this batch`);
       seen.add(l);
     });
     if (d.type === 'meeting' && dueDate && !refs.some(r => /^cal\|/i.test(r))) {
@@ -971,12 +971,12 @@ CMD.add = function () {
     const meta = { type: d.type, who: d.who ? cleanMeta(d.who) : undefined, projects: prj.length ? prj.join(', ') : undefined,
       tags: listOf(d.tags).map(t => cleanMeta(t)).filter(Boolean).join(', ') || undefined,
       urgency: d.urgency, priority: d.priority, 'due-date': dueDate || undefined, 'due-time': dueTime || undefined, status: d.status || undefined,
-      dependencies: listOf(d.dependencies).join(', ') || undefined, 'received-datetime': received, interaction: d.interaction, source };
+      dependencies: listOf(d.dependencies).join(', ') || undefined, 'received-datetime': received, interaction: d.interaction, feed };
     Object.keys(meta).forEach(k => { if (meta[k] === undefined || meta[k] === '') delete meta[k]; else meta[k] = cleanMeta(meta[k]); });
     const x = { subs: [{ k: 'origin', v: String(d.origin || '').replace(/[\r\n]+/g, ' ') }] };
     if (typeof d.description === 'string') C.setDesc(x, d.description, C.ITEM_RANK);
     [].concat(d.links || []).forEach(l => x.subs.push({ k: 'link', v: typeof l === 'string' ? l : `[${l.label || 'link'}](${l.url})` }));
-    refs.forEach(r => x.subs.push({ k: 'source-key', v: r }));
+    refs.forEach(r => x.subs.push({ k: 'feed-key', v: r }));
     built.push({ title, meta, subs: x.subs });
   });
   if (errors.length) fail('nothing was written. ' + errors.join(' | '));
@@ -985,7 +985,7 @@ CMD.add = function () {
   const { start, next } = raiseCounter(built.length);
   const added = built.map((b, k) => ({ id: 'T-' + String(start + k).padStart(4, '0'), ...b }));
   addToInbox(added.map(a => C.serItem({ id: a.id, done: false, title: a.title, meta: a.meta, subs: a.subs }).replace(/\n/g, eolOf(read('INBOX.md') || '\n'))), []);
-  out({ added: added.map(a => ({ id: a.id, title: a.title, refs: a.subs.filter(s => s.k === 'source-key').map(s => s.v) })), counter: next });
+  out({ added: added.map(a => ({ id: a.id, title: a.title, refs: a.subs.filter(s => s.k === 'feed-key').map(s => s.v) })), counter: next });
 };
 
 // Changes to records go to INBOX.md under "## Changes", for the user to answer Yes or No: a Relationship, a new person,
@@ -993,9 +993,9 @@ CMD.add = function () {
 // skipped, not an error; a No to a Priority person only for pause-days in SETTINGS.toml.
 const EMAIL = /^[^\s@,;{}]+@[^\s@,;{}]+\.[^\s@,;{}]+$/;
 CMD.propose = function () {
-  const source = ARGS[1], S = sources();
-  if (!source) fail('name the source the Proposals come from: discern propose <source>, as its "## <source>" block in SOURCES.md does');
-  if (!S.blocks[source] || source === 'defaults') fail(`SOURCES.md has no "## ${source}" block: name the source as its block does`);
+  const feed = ARGS[1], S = feeds();
+  if (!feed) fail('name the feed the Proposals come from: discern propose <feed>, as its "## <feed>" block in FEEDS.md does');
+  if (!S.blocks[feed] || feed === 'defaults') fail(`FEEDS.md has no "## ${feed}" block: name the feed as its block does`);
   const rows = stdinJson(), tz = timezone(S), P = people();
   refuseOldKeys('propose', rows, 'proposal');
   const items = new Map(), done = new Set();
@@ -1013,13 +1013,13 @@ CMD.propose = function () {
   rows.forEach((r, i) => {
     const e = m => errors.push(`proposal ${i}: ${m}`), skip = why => skipped.push({ proposal: i, why });
     const why = one(r.why), f = [];
-    if (!why) e('why is required: one line saying what the source showed');
+    if (!why) e('why is required: one line saying what the feed showed');
     let when = '';
     const ev = r['event-date'], got = r['received-datetime'];
     if (ev) { if (!/^\d{4}-\d{2}-\d{2}$/.test(ev)) e('event-date must be YYYY-MM-DD'); else when = `event-date: ${ev}`; }
     else if (got) when = `received-datetime: ${/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(got) ? got : local(toInstant(got), tz)}`;
-    else e('give received-datetime (the message time, ISO with Z), or event-date for a horizon source');
-    const tail = [`source: ${source}`, when];
+    else e('give received-datetime (the message time, ISO with Z), or event-date for a horizon feed');
+    const tail = [`feed: ${feed}`, when];
     let line, key;
     if (r.change === 'relationship') {
       const [a, b] = listOf(r.ids);
@@ -1091,12 +1091,12 @@ function raiseCounter(count) {
   return { start, next };
 }
 
-// The calendar source skill mirrors every Meeting in its window: one not yet tracked goes straight into
-// TASKS.md as an open Meeting Item, keyed on its cal and calid source keys.
+// The calendar feed skill mirrors every Meeting in its window: one not yet tracked goes straight into
+// TASKS.md as an open Meeting Item, keyed on its cal and calid feed keys.
 CMD.meetings = function () {
   const events = stdinJson(), tz = timezone(), now = nowDate(), today = local(now, tz).slice(0, 10);
   refuseOldKeys('meetings', events, 'event');
-  // Prep items once carried the Meeting's own cal source key, so they are never taken for the Meeting.
+  // Prep items once carried the Meeting's own cal feed key, so they are never taken for the Meeting.
   const P = people(), u = userRecord(P), recs = loadIndex().filter(x => !/^Prepare for /.test(x.title || ''));
   const built = [], unchanged = [], moved = [], cancelled = [], dropped = [];
   events.forEach((ev, i) => {
@@ -1140,8 +1140,8 @@ CMD.meetings = function () {
     Object.keys(meta).forEach(k => { if (meta[k] === undefined) delete meta[k]; });
     const subs = [{ k: 'origin', v: `Calendar "${title}" organised by ${ev['organizer-name'] || (p && p.name) || ev.organizer || 'unknown'}` }];
     if (ev['web-link']) subs.push({ k: 'link', v: `[Outlook event](${ev['web-link']})` });
-    subs.push({ k: 'source-key', v: cal });
-    if (calid) subs.push({ k: 'source-key', v: calid });
+    subs.push({ k: 'feed-key', v: cal });
+    if (calid) subs.push({ k: 'feed-key', v: calid });
     built.push({ title, meta, subs });
   });
   const added = [];
@@ -1159,8 +1159,8 @@ CMD.ignore = function () {
   const have = new Set(loadIndex().filter(r => r.store === 'ignored').map(r => r.ref.toLowerCase()));
   const lines = [], skipped = [];
   rows.forEach((r, i) => {
-    const ref = String(r['source-key'] || '').replace(/[\r\n]+/g, ' ').trim();
-    if (!/^[a-z][a-z0-9-]*\|/i.test(ref)) fail(`row ${i}: source-key must start with a scheme such as mail|`);
+    const ref = String(r['feed-key'] || '').replace(/[\r\n]+/g, ' ').trim();
+    if (!/^[a-z][a-z0-9-]*\|/i.test(ref)) fail(`row ${i}: feed-key must start with a scheme such as mail|`);
     if (isContainer(ref) && !r.container) fail(`row ${i}: ${ref} stands for a whole chat or thread; pass "container": true only when the whole of it is out of scope`);
     if (have.has(ref.toLowerCase())) { skipped.push(ref); return; }
     have.add(ref.toLowerCase());
@@ -1172,28 +1172,30 @@ CMD.ignore = function () {
 
 CMD.commit = function () {
   const name = ARGS[1];
-  if (!name || ARGS.length < 3) fail('usage: discern commit <source> key=value [key=value ...]   (key= with no value removes the line)');
+  if (!name || ARGS.length < 3) fail('usage: discern commit <feed> key=value [key=value ...]   (key= with no value removes the line)');
   const pairs = ARGS.slice(2).map(a => { const i = a.indexOf('='); if (i < 1) fail(`${a} is not key=value`); return [a.slice(0, i), a.slice(i + 1)]; });
-  pairs.forEach(([k]) => { if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(k)) fail(`${k} is not a SOURCES.md key: keys are lowercase words joined by hyphens${k.includes('_') ? `, such as ${k.toLowerCase().replace(/_/g, '-')}` : ''}`); });
-  let text = read('SOURCES.md');
-  if (!text.trim()) text = '# Sources\n';
+  pairs.forEach(([k]) => { if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(k)) fail(`${k} is not a FEEDS.md key: keys are lowercase words joined by hyphens${k.includes('_') ? `, such as ${k.toLowerCase().replace(/_/g, '-')}` : ''}`); });
+  const olds = pairs.filter(([k]) => Object.hasOwn(OLD_FEED_KEYS, k)).map(([k]) => `${k} is an old name, not read: write ${OLD_FEED_KEYS[k]}`);
+  if (olds.length) fail('nothing was written. A FEEDS.md key that holds a time ends in -utc, and one that holds a duration in -duration. ' + olds.join(' | '));
+  let text = read('FEEDS.md');
+  if (!text.trim()) text = '# Feeds\n';
   const eol = eolOf(text);
-  let S = parseSources(text), lines = S.lines;
-  // A Run's watermark must stay where it was or be the end of one of the windows state handed it, so it can never
+  let S = parseFeeds(text), lines = S.lines;
+  // A Run's Read-till must stay where it was or be the end of one of the windows state handed it, so it can never
   // skip a day not yet read.
-  const old = S.blocks[name], wm = (pairs.find(([k]) => k === 'watermark') || [])[1], lr = (pairs.find(([k]) => k === 'last-run') || [])[1];
-  if (val(old, 'watermark') && wm && lr) {
+  const old = S.blocks[name], wm = (pairs.find(([k]) => k === 'read-till-utc') || [])[1], lr = (pairs.find(([k]) => k === 'last-run-utc') || [])[1];
+  if (val(old, 'read-till-utc') && wm && lr) {
     const ends = runWindows(old, Date.parse(lr)).map(w => w.before);
-    if (![val(old, 'watermark'), ...ends].some(e => Date.parse(e) === Date.parse(wm))) fail(`watermark ${wm} is not the end of a window this Run was given, so it could skip days not yet read. Send the end of the last window every pass finished, or the watermark it has (${val(old, 'watermark')}) if none was: ${ends.join(', ')}`);
+    if (![val(old, 'read-till-utc'), ...ends].some(e => Date.parse(e) === Date.parse(wm))) fail(`read-till-utc ${wm} is not the end of a window this Run was given, so it could skip days not yet read. Send the end of the last window every pass finished, or the read-till-utc it has (${val(old, 'read-till-utc')}) if none was: ${ends.join(', ')}`);
   }
   if (!S.blocks[name]) {
     while (lines.length && lines[lines.length - 1] === '') lines.pop();
     lines.push('', `## ${name}`);
-    S = parseSources(lines.join('\n')); lines = S.lines;
+    S = parseFeeds(lines.join('\n')); lines = S.lines;
   }
   const changed = [];
   pairs.forEach(([k, v]) => {
-    const b = parseSources(lines.join('\n')).blocks[name], e = b.keys[k];
+    const b = parseFeeds(lines.join('\n')).blocks[name], e = b.keys[k];
     v = v.replace(/[\r\n]+/g, ' ').trim();
     if (e) {
       const drop = [e.line, ...e.listLines].sort((a, z) => z - a);
@@ -1202,36 +1204,36 @@ CMD.commit = function () {
     } else if (v) lines.splice(b.end + 1, 0, `- ${k}: ${v}`);
     changed.push(k);
   });
-  // The day a Run found too big is read in hours until the watermark is past it.
-  const nb = parseSources(lines.join('\n')).blocks[name], split = nb.keys.split;
-  if (split && Date.parse(val(nb, 'watermark')) >= Date.parse(split.value) + DAY) { lines.splice(split.line, 1); changed.push('split'); }
-  write('SOURCES.md', lines.join(eol).replace(/(\r?\n)?$/, eol));
-  const S2 = parseSources(lines.join('\n')), b = S2.blocks[name], res = { source: name, changed, forgotten: forget(S2) };
-  if (changed.includes('last-run') && val(b, 'watermark')) res.behind = behind(name, b);
+  // The day a Run found too big is read in hours until the Read-till is past it.
+  const nb = parseFeeds(lines.join('\n')).blocks[name], split = nb.keys['split-utc'];
+  if (split && Date.parse(val(nb, 'read-till-utc')) >= Date.parse(split.value) + DAY) { lines.splice(split.line, 1); changed.push('split-utc'); }
+  write('FEEDS.md', lines.join(eol).replace(/(\r?\n)?$/, eol));
+  const S2 = parseFeeds(lines.join('\n')), b = S2.blocks[name], res = { feed: name, changed, forgotten: forget(S2) };
+  if (changed.includes('last-run-utc') && val(b, 'read-till-utc')) res.behind = behind(name, b);
   out(res);
 };
 
-// Drops each DISMISSED.md line whose source can no longer read its message again: a stream source once its
-// watermark less overlap is past the message, a horizon source once the event's date is before today, where its
-// window starts. A line that names no source waits for every stream source. Returns how many lines went.
+// Drops each DISMISSED.md line whose feed can no longer read its message again: a stream feed once its
+// Read-till less overlap is past the message, a horizon feed once the event's date is before today, where its
+// window starts. A line that names no feed waits for every stream feed. Returns how many lines went.
 function forget(S) {
   const text = read('DISMISSED.md'), all = dismissals(text);
   if (!all.length) return 0;
   const tz = timezone(S), today = local(nowDate(), tz).slice(0, 10);
   const DUR = /^P(?=\d|T\d)(?:\d+W)?(?:\d+D)?(?:T(?:\d+H)?(?:\d+M)?(?:\d+S)?)?$/;
   const cursor = b => {
-    const wm = Date.parse(val(b, 'watermark')), ov = val(b, 'overlap');
+    const wm = Date.parse(val(b, 'read-till-utc')), ov = val(b, 'overlap-duration');
     return isNaN(wm) || (ov && !DUR.test(ov)) ? NaN : wm - (ov ? parseDuration(ov) : 0);
   };
-  const streams = Object.values(S.blocks).filter(b => b.name !== 'defaults' && val(b, 'watermark'));
+  const streams = Object.values(S.blocks).filter(b => b.name !== 'defaults' && val(b, 'read-till-utc'));
   const DATE = /^\d{4}-\d{2}-\d{2}$/;
   const gone = new Set(all.filter(({ fields: f }) => {
     // A message came in before it was dismissed, so the end of the day it was dismissed bounds a line with no time.
     const at = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(f['received-datetime'] || '') ? wallToInstant(f['received-datetime'], tz).getTime()
       : DATE.test(f['dismissed-date'] || '') ? wallToInstant(f['dismissed-date'] + ' 23:59', tz).getTime() : NaN;
     const ev = DATE.test(f['event-date'] || '') ? f['event-date'] : '';
-    const b = f.source ? S.blocks[f.source] : null;
-    if (b && val(b, 'watermark')) return cursor(b) > at;
+    const b = f.feed ? S.blocks[f.feed] : null;
+    if (b && val(b, 'read-till-utc')) return cursor(b) > at;
     if (b) return !!ev && ev < today;
     return streams.length > 0 && streams.every(s => cursor(s) > at) && (!ev || ev < today);
   }).map(d => d.line));
@@ -1240,14 +1242,14 @@ function forget(S) {
   return gone.size;
 }
 
-// How far a stream source is behind after a Run: the day-long windows of that Run still unread past its watermark,
+// How far a stream feed is behind after a Run: the day-long windows of that Run still unread past its Read-till,
 // or past its ask cursor in the ask window, whichever is more.
 function behind(name, b) {
-  const end = Date.parse(val(b, 'last-run')), daysFrom = (a, z) => Math.max(0, Math.ceil((z - a) / DAY));
-  let days = daysFrom(Date.parse(val(b, 'watermark')), end);
-  if (val(b, 'waiting-min-age') && val(b, 'waiting-max-age') && val(b, 'waiting-checked-through')) {
-    const asks = Math.max(Date.parse(val(b, 'waiting-checked-through')), end - parseDuration(val(b, 'waiting-max-age')));
-    days = Math.max(days, daysFrom(asks, end - parseDuration(val(b, 'waiting-min-age'))));
+  const end = Date.parse(val(b, 'last-run-utc')), daysFrom = (a, z) => Math.max(0, Math.ceil((z - a) / DAY));
+  let days = daysFrom(Date.parse(val(b, 'read-till-utc')), end);
+  if (val(b, 'waiting-min-age-duration') && val(b, 'waiting-max-age-duration') && val(b, 'waiting-checked-till-utc')) {
+    const asks = Math.max(Date.parse(val(b, 'waiting-checked-till-utc')), end - parseDuration(val(b, 'waiting-max-age-duration')));
+    days = Math.max(days, daysFrom(asks, end - parseDuration(val(b, 'waiting-min-age-duration'))));
   }
   return { days, report: days ? `${name}: ${days} day${days > 1 ? 's' : ''} still to read, run again` : `${name}: caught up` };
 }
@@ -1257,24 +1259,27 @@ CMD.log = function () {
   if (!text) fail(OPT.input !== null ? 'expected the report in --input' : 'expected the report on stdin');
   const tz = timezone();
   appendLines('REFRESH-LOG.md', ['', `## ${local(nowDate(), tz)}`, '', text],
-    '# Refresh log\n<!-- Append-only: one entry per source-skill run, newest last. Written by tools/discern.mjs log. -->');
+    '# Refresh log\n<!-- Append-only: one entry per feed-skill run, newest last. Written by tools/discern.mjs log. -->');
   out({ logged: true });
 };
 
 // The field names and line shapes of older Formats, which are not read: discern check reports any left as an error.
 const OLD_ITEM_KEYS = { ty: 'type', prj: 'projects', tg: 'tags', top: 'tags', urg: 'urgency', p: 'priority', due: 'due-date', st: 'status',
-  dep: 'dependencies', done: 'done-date', asg: 'received-datetime' };
+  dep: 'dependencies', done: 'done-date', asg: 'received-datetime', source: 'feed' };
 const OLD_RECORD_KEYS = { co: 'company', dept: 'department', mgr: 'manager', ext: 'external', st: 'status', chk: 'checked-date', em: 'emails', handle: 'handles' };
-const OLD_SUBS = { src: 'origin', ref: 'source-key', hist: 'history' };
+const OLD_SUBS = { src: 'origin', ref: 'feed-key', 'source-key': 'feed-key', hist: 'history' };
+// FEEDS.md keys that held a time or a duration with no word for which, as SOURCES.md named them
+const OLD_FEED_KEYS = { watermark: 'read-till-utc', 'waiting-checked-through': 'waiting-checked-till-utc', 'last-run': 'last-run-utc', split: 'split-utc', gap: 'gap-utc',
+  overlap: 'overlap-duration', lookahead: 'lookahead-duration', 'waiting-min-age': 'waiting-min-age-duration', 'waiting-max-age': 'waiting-max-age-duration' };
 const OLD_SHAPES = {
   'RELATIONSHIPS.md': [/^- \S+ (~|->) \S+ \| /, '- A ~ B {kind: related}'],
-  'IGNORED.md': [/^(- )?[a-z][a-z0-9-]*\|.* \| \d{4}-\d{2}-\d{2}( \||$)/i, '- <source key> {ignored-date: YYYY-MM-DD; reason: …}'],
+  'IGNORED.md': [/^(- )?[a-z][a-z0-9-]*\|.* \| \d{4}-\d{2}-\d{2}( \||$)/i, '- <feed key> {ignored-date: YYYY-MM-DD; reason: …}'],
   'ASK-AGENT.md': [/^- (T|P|PRJ|SYS)-\d+ \| \d{4}-\d{2}-\d{2}/, '- <ID> {requested-datetime: YYYY-MM-DD HH:MM}, the request on the lines below'],
   'ASK-AGENT-LOG.md': [/^- (actioned )?\d{4}-\d{2}-\d{2} \d{2}:\d{2} \| /, '- <ID> {requested-datetime: …; actioned-datetime: …}, with request: and result: sub-lines'],
 };
 CMD.check = function () {
   const errors = [], warnings = [];
-  const files = ['TASKS.md', 'INBOX.md', 'DONE.md', 'PEOPLE.md', 'PROJECTS.md', 'SYSTEMS.md', 'SOURCES.md', C.INTERACTIONS_FILE];
+  const files = ['TASKS.md', 'INBOX.md', 'DONE.md', 'PEOPLE.md', 'PROJECTS.md', 'SYSTEMS.md', 'FEEDS.md', C.INTERACTIONS_FILE];
   files.forEach(f => { if (fs.existsSync(fp(f)) && !read(f).trim()) errors.push(`${f} is empty`); });
   const sets = { 'TASKS.md': C.parse(read('TASKS.md')), 'INBOX.md': C.parse(read('INBOX.md')), 'DONE.md': C.parse(read('DONE.md')) };
   const seen = {}, all = new Set();
@@ -1292,12 +1297,12 @@ CMD.check = function () {
     oneOf(where, it.meta, 'interaction', C.PROPOSAL_INTERACTIONS);
     if (it.meta['due-time'] && !it.meta['due-date']) warnings.push(`${where}: due-time goes only beside a due-date`);
     subLines(f, it.id, it);
-    C.getSub(it, 'source-key').forEach(s => { if (!/^[a-z][a-z0-9-]*\|./i.test(s.v.trim())) errors.push(`${where}: source key "${s.v}" has no scheme`); });
+    C.getSub(it, 'feed-key').forEach(s => { if (!/^[a-z][a-z0-9-]*\|./i.test(s.v.trim())) errors.push(`${where}: feed key "${s.v}" has no scheme`); });
   }));
   // Sub-lines the parser doesn't know, such as a note: or my: line from before Descriptions and Comments, and Comments without their fields.
   function subLines(f, id, x) {
     x.subs.filter(s => s.k === 'raw' && s.v.trim()).forEach(s => {
-      const old = /^  - (src|ref|hist):/.exec(s.v);
+      const old = /^  - (src|ref|source-key|hist):/.exec(s.v);
       if (old) errors.push(`${f} ${id}: a ${old[1]}: line is the name an older Format gave ${OLD_SUBS[old[1]]}, and is not read: run discern upgrade`);
       else warnings.push(`${f} ${id}: unrecognised line "${s.v.trim().slice(0, 60)}"`);
     });
@@ -1345,11 +1350,15 @@ CMD.check = function () {
     if (!c.type) warnings.push(`INBOX.md ${C.CHANGES_HEAD}: unrecognised line "${c.line.slice(0, 60)}"`);
     else if (c.type === 'relationship') [c.a, c.b].forEach(id => { if (!exists(id)) warnings.push(`INBOX.md: the Relationship proposed in "${c.text}" names ${id}, which does not exist`); });
     else if ((c.type === 'email' || c.type === 'priority') && !pids.has(c.id)) warnings.push(`INBOX.md: "${c.text}" names ${c.id}, who is not in PEOPLE.md`);
+    if (c.type && c.fields.source !== undefined) errors.push(`INBOX.md ${C.CHANGES_HEAD}: "${c.text.slice(0, 60)}" has source:, the name an older Format gave feed, and is not read: run discern upgrade, or write feed`);
   });
-  const S = sources();
-  if (!S.blocks.defaults) warnings.push('SOURCES.md has no "## defaults" block');
-  else if (!val(S.blocks.defaults, 'timezone')) warnings.push('SOURCES.md defaults has no timezone');
-  Object.values(S.blocks).forEach(b => Object.keys(b.keys).filter(k => k.includes('_')).forEach(k => errors.push(`SOURCES.md ## ${b.name}: ${k} is the name an older Format gave it, and is not read: run discern upgrade, or write it with hyphens`)));
+  dismissals().filter(d => d.fields.source !== undefined).forEach(d => errors.push(`DISMISSED.md: "${d.ref.slice(0, 60)}" has source:, the name an older Format gave feed, and is not read: run discern upgrade, or write feed`));
+  if (fs.existsSync(fp('SOURCES.md'))) errors.push('SOURCES.md is the name an older Format gave FEEDS.md, and is not read: run discern upgrade');
+  const S = feeds();
+  if (!S.blocks.defaults) warnings.push('FEEDS.md has no "## defaults" block');
+  else if (!val(S.blocks.defaults, 'timezone')) warnings.push('FEEDS.md defaults has no timezone');
+  Object.values(S.blocks).forEach(b => Object.keys(b.keys).filter(k => k.includes('_')).forEach(k => errors.push(`FEEDS.md ## ${b.name}: ${k} is the name an older Format gave it, and is not read: run discern upgrade, or write it with hyphens`)));
+  Object.values(S.blocks).forEach(b => Object.keys(b.keys).filter(k => Object.hasOwn(OLD_FEED_KEYS, k)).forEach(k => errors.push(`FEEDS.md ## ${b.name}: ${k} is the name an older Format gave ${OLD_FEED_KEYS[k]}, and is not read: run discern upgrade, or write ${OLD_FEED_KEYS[k]}`)));
   C.checkInteractions(read(C.INTERACTIONS_FILE)).forEach(e => errors.push(e.message));
   const set = settings();
   set.errors.forEach(e => errors.push(e.message));
@@ -1543,7 +1552,7 @@ if (cmd === '--version' || cmd === 'version') {
   process.exit(0);
 }
 if (!cmd || !CMD[cmd]) {
-  process.stdout.write('usage: node tools/discern.mjs <connect|new|state|match|who|local|add|propose|meetings|ignore|comment|change|interaction|score|ref|commit|log|check|upgrade|serve> [args] [--dir <folder>] [--now <ISO>]\nSee SOURCE-SKILLS.md for the commands source skills use, and AGENTS.md for connect, new, serve, upgrade, interaction and score.\n');
+  process.stdout.write('usage: node tools/discern.mjs <connect|new|state|match|who|local|add|propose|meetings|ignore|comment|change|interaction|score|ref|commit|log|check|upgrade|serve> [args] [--dir <folder>] [--now <ISO>]\nSee FEED-SKILLS.md for the commands feed skills use, and AGENTS.md for connect, new, serve, upgrade, interaction and score.\n');
   process.exit(cmd ? 1 : 0);
 }
 // serve starts with no usable folder when it can switch to one, so the page can offer Change folder.

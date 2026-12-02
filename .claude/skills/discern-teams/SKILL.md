@@ -7,7 +7,7 @@ description: Captures Teams messages that mention or are addressed to the user, 
 
 ## Start
 
-Read `SOURCE-SKILLS.md` in the Discerny app folder and follow its loop; this file adds only what is specific to Teams. `AGENTS.md` is normally in context already; read it if it isn't, and find the data folder as its "Start here" says. With no data folder connected, ask the user which folder to use. If the Microsoft 365 connector's `chat_message_search` tool is missing and the block has no `fixture:`, say the connector isn't connected and stop with every file untouched.
+Read `FEED-SKILLS.md` in the Discerny app folder and follow its loop; this file adds only what is specific to Teams. `AGENTS.md` is normally in context already; read it if it isn't, and find the data folder as its "Start here" says. With no data folder connected, ask the user which folder to use. If the Microsoft 365 connector's `chat_message_search` tool is missing and the block has no `fixture:`, say the connector isn't connected and stop with every file untouched.
 
 ## Tools
 
@@ -20,11 +20,11 @@ Microsoft 365 connector: `chat_message_search`, `teams_list_channel_messages` an
 - Keep `from:`, `to:` and dates out of `query`; use the parameters for them.
 - `teams_list_teams` is blocked (missing `Team.ReadBasic.All`). Take a team ID from a channel result's `channelUri` (percent-decode its teamId segment); `teams_list_channels` accepts it.
 - Chat IDs end `@unq.gbl.spaces` for 1:1 chats, `@thread.v2` for group and meeting chats, and `@thread.tacv2` for channels.
-- Search indexing can lag; `overlap` covers it.
+- Search indexing can lag; `overlap-duration` covers it.
 
 ## Block
 
-`## teams-chat`, a stream source: `watermark`, `overlap`, `mention-query` (optional), `mention-read-cap` (read budget for the mention filter, default 8), `scan-own-commitments`, `scan-sent-asks`, `waiting-min-age`, `waiting-max-age`, `waiting-checked-through`, `waiting-check-cap`, `watch-channels` (lines `teamId | channelId | label`), `candidate-channels`, `exclude-chat` (chat-ID prefixes), `exclude-text` (a regular expression), `chat-labels` (lines `label (chat prefix)`), `last-run`, `last-result`; optional `page-cap`, `split`, `gap` and `fixture`.
+`## teams-chat`, a stream feed: `read-till-utc`, `overlap-duration`, `mention-query` (optional), `mention-read-cap` (read budget for the mention filter, default 8), `scan-own-commitments`, `scan-sent-asks`, `waiting-min-age-duration`, `waiting-max-age-duration`, `waiting-checked-till-utc`, `waiting-check-cap`, `watch-channels` (lines `teamId | channelId | label`), `candidate-channels`, `exclude-chat` (chat-ID prefixes), `exclude-text` (a regular expression), `chat-labels` (lines `label (chat prefix)`), `last-run-utc`, `last-result`; optional `page-cap`, `split-utc`, `gap-utc` and `fixture`.
 
 ## Passes
 
@@ -43,17 +43,17 @@ Channels listed in `candidate-channels` aren't scanned. When posts in one of the
 
 - **Mention filter** (pass A only), in order: drop messages from the user's addresses. In group chats, meeting chats and channels, keep a message only if its text has the user's first name or a handle (any case). When a summary ends in "..." and lacks them, read the full text once, oldest message first, within `mention-read-cap`; once the budget is spent, capture the rest from their summaries and count them under "Not yet checked". Keep every inbound 1:1 message.
 - After merging all passes by message `id`: drop pure acknowledgements ("thanks", "ok", an emoji), chats matching `exclude-chat`, text matching `exclude-text`, and the user's own messages outside D1 and D2.
-- A personal, religious or social chat is out of scope. When the whole chat is personal, `discern ignore` its whole-chat source key `teams|<chat20>|*` with `"container": true` and the reason "personal". Don't log single noise messages.
+- A personal, religious or social chat is out of scope. When the whole chat is personal, `discern ignore` its whole-chat feed key `teams|<chat20>|*` with `"container": true` and the reason "personal". Don't log single noise messages.
 
-## Source keys
+## Feed keys
 
-`teams` scheme. A source key is `teams|<chat20>|<message id>`, where chat20 is the chat ID without its `19:` prefix, cut to 20 characters; `match` returns it, so copy source keys from there. Each `discern match` candidate: `{"key": <id>, "scheme": "teams", "pass": <"ask" for D1 and D2, else "inbound">, "chat": <chatId>, "message": <id>, "sender": <from.email>, "sender-name": <from.displayName>, "when": <createdDateTime>}`, plus on the ask pass `"recipient-name"`: the name the ask addresses ("Gus, can you…"), or in a 1:1 chat the other person, so `match` returns the `who` for a waiting item; for channel posts `chat` is the channel ID. Add `subject` and `meeting-date` for a meeting with a known date. On a `related` outcome, judge whether the message is about the same work as that item: if so, follow the action for news on it; if not, assess it as new.
+`teams` scheme. A feed key is `teams|<chat20>|<message id>`, where chat20 is the chat ID without its `19:` prefix, cut to 20 characters; `match` returns it, so copy feed keys from there. Each `discern match` candidate: `{"key": <id>, "scheme": "teams", "pass": <"ask" for D1 and D2, else "inbound">, "chat": <chatId>, "message": <id>, "sender": <from.email>, "sender-name": <from.displayName>, "when": <createdDateTime>}`, plus on the ask pass `"recipient-name"`: the name the ask addresses ("Gus, can you…"), or in a 1:1 chat the other person, so `match` returns the `who` for a waiting item; for channel posts `chat` is the channel ID. Add `subject` and `meeting-date` for a meeting with a known date. On a `related` outcome, judge whether the message is about the same work as that item: if so, follow the action for news on it; if not, assess it as new.
 
 ## Assess cues
 
 - Worth a proposal: direct asks to the user ("could you", "please", a question), files they are expected to read or use (pass C, or a URL in the text), scheduling asks, due dates, decisions needing their input, and posts in watched channels that ask the team for something.
 - Information-only messages from priority people that teach something lasting (a process, a system, who owns what): `type: fyi` or `type: process`, `urgency: fyi` or `later`.
-- Several messages in one chat on one topic make one item, with every source key.
+- Several messages in one chat on one topic make one item, with every feed key.
 - Someone not in `priority-people` who sent two or more actionable messages this run: propose them with `discern propose` (`"change": "priority"`), naming the person in the report's "Settings proposed" line.
 
 ## Item specifics

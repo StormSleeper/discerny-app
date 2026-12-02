@@ -5,6 +5,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
+import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -706,14 +708,14 @@ function loadModel(store = {}) {
 // A small model: an open Task, a Proposal, a change Proposal, a Comment to acknowledge and two Records.
 function withData(D) {
   const parse = new Function(`${CORE}\n;return { parse, pParse, eParse, rParse, aParse };`)();
-  const inbox = parse.parse('# Inbox\n\n- [ ] T-0002 A proposal {received-datetime: 2026-01-01 09:00}\n\n## Changes\n- Relate T-0001 and P-0001 {kind: involves; source: x; received-datetime: 2026-01-01 09:00}\n  - why: y\n');
+  const inbox = parse.parse('# Inbox\n\n- [ ] T-0002 A proposal {received-datetime: 2026-01-01 09:00}\n\n## Changes\n- Relate T-0001 and P-0001 {kind: involves; feed: x; received-datetime: 2026-01-01 09:00}\n  - why: y\n');
   D.model.S.m = {
     tasks: parse.parse('# Tasks\n\n<!-- next-id: 3 -->\n- [ ] T-0001 Order the widgets {type: task}\n  - comment: {added-datetime: 2026-01-01 09:00; author: email; acknowledged: no}\n    News\n'),
     inbox, done: parse.parse('# Done\n'),
     people: parse.pParse('# People\n\n## Us\n- Ann Example {id: P-0001}\n'),
     projects: parse.eParse('# Projects\n\n- Widgets {id: PRJ-0001; type: project; status: active}\n'),
     systems: parse.eParse('# Systems\n'),
-    rels: parse.rParse(''), asks: parse.aParse(''), log: [], sources: [], drafts: [],
+    rels: parse.rParse(''), asks: parse.aParse(''), log: [], feeds: [], drafts: [],
     settings: { text: '' }, interactions: { text: '' },
   };
   return D.model;
@@ -796,7 +798,7 @@ test('the helpers stranded in later sections work from state alone', () => {
 const STARTER = {
   'DISCERNY.md': `<!-- format: ${FORMAT_NOW} -->\n`,
   'TASKS.md': '# Tasks\n\n<!-- next-id: 5 -->\n- [ ] T-0001 Order the widgets {type: task; due-date: 2026-01-10}\n- [ ] T-0002 Read the memo {type: fyi}\n- [ ] T-0003 Wait for parts {type: task; status: waiting; who: Bo Example}\n- [ ] T-0004 Finish the report {type: task}\n  - comment: {added-datetime: 2026-01-01 09:00; author: email; acknowledged: no; suggests: done}\n    All done\n',
-  'INBOX.md': '# Inbox\n\n## Changes\n- Relate T-0001 and T-0002 {kind: related; source: x; received-datetime: 2026-01-01 09:00}\n  - why: y\n',
+  'INBOX.md': '# Inbox\n\n## Changes\n- Relate T-0001 and T-0002 {kind: related; feed: x; received-datetime: 2026-01-01 09:00}\n  - why: y\n',
   'DONE.md': '# Done\n',
   'PEOPLE.md': '# People\n\n<!-- next-id: 3 -->\n## Us\n- Ann Example {id: P-0001}\n- Bo Example {id: P-0002}\n',
   'PROJECTS.md': '# Projects\n\n<!-- next-id: 2 -->\n- Widgets {id: PRJ-0001; type: project; status: active}\n',
@@ -804,7 +806,7 @@ const STARTER = {
   'RELATIONSHIPS.md': '# Relationships\n',
   'ASK-AGENT.md': '# Ask\n',
   'ASK-AGENT-LOG.md': '# Log\n',
-  'SOURCES.md': '# Sources\n\n## defaults\n- timezone: Europe/London\n',
+  'FEEDS.md': '# Feeds\n\n## defaults\n- timezone: Europe/London\n',
   'INTERACTIONS.md': '# Interactions\n',
   'IGNORED.md': '# Ignored\n',
   'DISMISSED.md': '# Dismissed\n',
@@ -856,7 +858,7 @@ test('ops offers its interface on D.ops, and keeps the rest private', () => {
     assert.ok(n in O, n);
     assert.notEqual(O[n], undefined, n);
   }
-  for (const n of ['persist', 'runJob', 'readStable', 'looksWrong', 'countOf', 'sleep', 'BASE', 'PARSE', 'serKey', 'sigs', 'parseSources', 'applyAliasNews', 'duePatch', 'noteAlias', 'undoFns', 'toggleDone', 'accept', 'dismiss', 'mergeItems', 'deleteTask', 'addQuick', 'addCommentFrom']) assert.equal(n in O, false, n);
+  for (const n of ['persist', 'runJob', 'readStable', 'looksWrong', 'countOf', 'sleep', 'BASE', 'PARSE', 'serKey', 'sigs', 'parseFeeds', 'applyAliasNews', 'duePatch', 'noteAlias', 'undoFns', 'toggleDone', 'accept', 'dismiss', 'mergeItems', 'deleteTask', 'addQuick', 'addCommentFrom']) assert.equal(n in O, false, n);
   for (const n of ['entGroup', 'newPrjOnTask', 'restoreEnt', 'meta', 'complete', 'ensureIds']) assert.equal(typeof O.OPS[n], 'function', n);
 });
 
@@ -2174,4 +2176,43 @@ test('hooks: across the whole UI, every hook needs an installer', () => {
 
 test('hooks: a mention in a comment isn\'t a call', () => {
   assert.deepEqual(hookProblems([{ concern: 'views', src: "// fire('redraw')\nvar a = 1; /* install('nope', f) */" }]), []);
+});
+
+// ---------------------------------------------------------------- an Inbox the Feeds Migration brought over
+// A folder in the Format before Sources became Feeds, with a Proposal to dismiss, one to accept, a change Proposal
+// and a Dismiss already made, run through that Migration with --write.
+function migratedFeeds() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'discerny-feeds-'));
+  const old = { ...STARTER, 'TASKS.md': STARTER['TASKS.md'].replace('next-id: 5', 'next-id: 7') };
+  delete old['FEEDS.md'];
+  old['SOURCES.md'] = '# Sources\n\n## defaults\n- timezone: Europe/London\n\n## outlook-mail\n- watermark: 2026-01-01T00:00:00Z\n- overlap: PT2H\n';
+  old['INBOX.md'] = '# Inbox\n\n' +
+    '- [ ] T-0005 Send the plan {type: task; received-datetime: 2026-01-02 09:00; interaction: message; source: outlook-mail}\n  - source-key: mail|Plan\n' +
+    '- [ ] T-0006 Read the memo {type: fyi; received-datetime: 2026-01-02 10:00; interaction: message; source: outlook-mail}\n  - source-key: mail|Memo\n' +
+    '\n## Changes\n- Relate T-0001 and T-0002 {kind: related; source: outlook-mail; received-datetime: 2026-01-01 09:00}\n  - why: y\n';
+  old['DISMISSED.md'] = '# Dismissed\n\n- mail|Old {source: outlook-mail; received-datetime: 2026-01-01 09:00; dismissed-date: 2026-01-01; reason: not mine}\n';
+  for (const [f, t] of Object.entries(old)) fs.writeFileSync(path.join(dir, f), t);
+  const script = path.join(REPO, 'migrations', fs.readdirSync(path.join(REPO, 'migrations')).find(n => fs.existsSync(path.join(REPO, 'migrations', n, 'migrate.mjs'))
+    && /^\/\/ Sources become Feeds/.test(fs.readFileSync(path.join(REPO, 'migrations', n, 'migrate.mjs'), 'utf8'))), 'migrate.mjs');
+  const r = spawnSync(process.execPath, [script, dir, '--write'], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  return Object.fromEntries(fs.readdirSync(dir).map(f => [f, fs.readFileSync(path.join(dir, f), 'utf8')]));
+}
+
+test('after the Feeds Migration, the page dismisses and accepts a waiting Proposal and answers a change, leaving no old name', async () => {
+  const t = await opened({ folder: migratedFeeds() });
+  const p = t.D.model.item('T-0005');
+  const lines = t.O.ignorable(p.subs.filter(s => s.k === 'feed-key').map(s => s.v.trim())).map(r => t.O.dismissLine(p, r, 'not actionable'));
+  t.O.commit(t.O.OPS.dismiss('T-0005', lines));
+  await drained(t);
+  t.O.commit(t.O.OPS.accept('T-0006', [], {}));
+  await drained(t);
+  t.O.relYes(t.S.m.inbox.post.find(l => /^- Relate/.test(l)));
+  await drained(t);
+  assert.match(t.folder['DISMISSED.md'], /^- mail\|Old \{feed: outlook-mail; received-datetime: 2026-01-01 09:00; dismissed-date: 2026-01-01; reason: not mine\}$/m);
+  assert.match(t.folder['DISMISSED.md'], /^- mail\|Plan \{feed: outlook-mail; received-datetime: 2026-01-02 09:00; dismissed-date: \d{4}-\d{2}-\d{2}; reason: not actionable\}$/m);
+  assert.match(t.folder['TASKS.md'], /^- \[ \] T-0006 Read the memo \{[^}]*feed: outlook-mail\}\n  - feed-key: mail\|Memo$/m);
+  assert.match(t.folder['RELATIONSHIPS.md'], /T-0001 ~ T-0002 \{kind: related\}/);
+  assert.doesNotMatch(t.folder['INBOX.md'], /T-0005|T-0006|Relate/);
+  for (const [f, text] of Object.entries(t.folder)) assert.doesNotMatch(text, /source|watermark|checked-through/i, f);
 });

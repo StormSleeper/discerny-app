@@ -196,7 +196,7 @@ function panelTask(i) {
         '<button type="button" class="xbtn" data-act="sub-del" data-id="' + id + '" data-i="' + k + '" aria-label="Remove sub-task: ' + D.views.esc(s.v) + '">' + D.views.ic('x', 's') + '</button></div>';
     }).join('') + '<label class="sr" for="f-sub">New sub-task</label><input id="f-sub" class="in" type="text" autocomplete="off" data-in="subDraft" data-kd="sub" data-id="' + id + '" value="' + D.views.esc(S.subDraft) + '" placeholder="Add a sub-task and press Enter" style="width:100%"></section>';
     var src = D.model.srcOf(i), ls = D.model.linksOf(i);
-    var ctx = (src.length ? '<section data-k="sec-ctx">' + src.map(function (t) { return '<div class="ctx src">Source: ' + D.views.esc(t) + '</div>'; }).join('') + '</section>' : '') +
+    var ctx = (src.length ? '<section data-k="sec-ctx">' + src.map(function (t) { return '<div class="ctx src">Origin: ' + D.views.esc(t) + '</div>'; }).join('') + '</section>' : '') +
       vDescComments(id, i, 'What this is and anything worth knowing') + vUrls(id, ls);
     var tail = '';
     if (inbox) {

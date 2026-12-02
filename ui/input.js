@@ -222,14 +222,14 @@ function doneNow(id) {
   if (w === 'inbox') acceptDone(id);
   else if (w === 'open') { if (i.meta.type === 'fyi') D.ops.acknowledge(id); else toggleDone(id); }
 }
-// A Dismiss remembers only the message, in DISMISSED.md, until its source has moved past it; Already handled is not a Dismiss.
+// A Dismiss remembers only the message, in DISMISSED.md, until its feed has moved past it; Already handled is not a Dismiss.
 function dismiss(id, reason) {
   var i = D.model.item(id);
   if (!i || D.model.whereOf(id) !== 'inbox') return;
   if (reason === 'Already handled') { acceptDone(id); return; }
   if (reason === 'Duplicate') { S.dupFor = id; S.dupQ = ''; D.model.forceClear('f-dupq'); D.render.focusLater('#f-dupq'); return; }
   var why = String(reason || 'not actionable').toLowerCase();
-  var lines = D.ops.ignorable(getSub(i, 'source-key').map(function (b) { return b.v.trim(); })).map(function (r) { return D.ops.dismissLine(i, r, why); });
+  var lines = D.ops.ignorable(getSub(i, 'feed-key').map(function (b) { return b.v.trim(); })).map(function (r) { return D.ops.dismissLine(i, r, why); });
   var text = serItem(i), nx = nextInbox(id), cs = D.model.changesOn(S.m.inbox, id);
   S.dismissFor = null;
   D.ops.commit(D.ops.OPS.dismiss(id, lines));
@@ -250,11 +250,11 @@ function mergeItems(sid, did) {
 function deleteTask(id) {
   var i = D.model.item(id);
   if (!i || D.model.whereOf(id) !== 'open') return;
-  var refs = D.ops.ignorable(getSub(i, 'source-key').map(function (b) { return b.v; }));
+  var refs = D.ops.ignorable(getSub(i, 'feed-key').map(function (b) { return b.v; }));
   var lines = refs.map(function (r) { return ignoredLine(r, D.model.todayStr(), 'deleted by user (' + id + ')'); });
   var text = serItem(i);
   if (S.sel === id) { S.panel = false; S.sel = null; }
-  D.ops.commit(D.ops.OPS.del(id, lines), { toast: 'Deleted ' + id + '.' + (lines.length ? ' Its source won’t be proposed again.' : ''), undo: D.ops.OPS.undel(text, lines) });
+  D.ops.commit(D.ops.OPS.del(id, lines), { toast: 'Deleted ' + id + '.' + (lines.length ? ' It won’t be proposed again.' : ''), undo: D.ops.OPS.undel(text, lines) });
 }
 function addQuick() {
   var q = D.model.parseQuick(S.qa || '', S.qaType);

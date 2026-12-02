@@ -17,12 +17,12 @@ function serKey(k, m) {
 }
 
 /* ===================== file input/output ===================== */
-function parseSources(text) {
+function parseFeeds(text) {
   var out = [], cur = null;
   String(text || '').replace(/\r/g, '').split('\n').forEach(function (ln) {
     var h = /^## (.+)$/.exec(ln);
     if (h) { cur = { name: h[1].trim(), lastRun: '' }; out.push(cur); return; }
-    var m = /^- last-run:\s*(\S+)/.exec(ln);
+    var m = /^- last-run-utc:\s*(\S+)/.exec(ln);
     if (m && cur) cur.lastRun = m[1];
   });
   return out;
@@ -68,8 +68,8 @@ async function loadAll() {
     tasks: parse(t['TASKS.md']), inbox: parse(t['INBOX.md']), done: parse(t['DONE.md']),
     people: pParse(t['PEOPLE.md']), projects: eParse(t['PROJECTS.md']), systems: eParse(t['SYSTEMS.md']),
     rels: rParse(t['RELATIONSHIPS.md']), asks: aParse(t['ASK-AGENT.md']),
-    log: logParse(t['ASK-AGENT-LOG.md']), sources: parseSources(t['SOURCES.md']),
-    drafts: await D.files.readDrafts(), asklog: { text: t['ASK-AGENT-LOG.md'] }, ignored: { text: '' }, dismissed: { text: '' }, settings: { text: t['SOURCES.md'] }, interactions: PARSE.interactions(t['INTERACTIONS.md'])
+    log: logParse(t['ASK-AGENT-LOG.md']), feeds: parseFeeds(t['FEEDS.md']),
+    drafts: await D.files.readDrafts(), asklog: { text: t['ASK-AGENT-LOG.md'] }, ignored: { text: '' }, dismissed: { text: '' }, settings: { text: t['FEEDS.md'] }, interactions: PARSE.interactions(t['INTERACTIONS.md'])
   };
   keys.forEach(function (k) { BASE[k] = countOf(k, out[k]); });
   return out;
@@ -101,10 +101,10 @@ function dropLines(text, lines) {
 // Container refs stand for a whole chat or thread ("related" on a task), so they are never logged as a blanket ignore.
 // New form: any scheme ending in |*; legacy form: a bare two-part teams|chat-prefix.
 function ignorable(refs) { return refs.filter(function (r) { return !/\|\*$/.test(r) && !/^teams\|[^|]+$/.test(r); }); }
-// A DISMISSED.md line: a dated cal source key is cleared by its event's date, any other by when the message came in.
+// A DISMISSED.md line: a dated cal feed key is cleared by its event's date, any other by when the message came in.
 function dismissLine(it, ref, why) {
   var ev = /^cal\|(\d{4}-\d{2}-\d{2})\|/i.exec(ref), f = [];
-  if (it.meta.source) f.push('source: ' + it.meta.source);
+  if (it.meta.feed) f.push('feed: ' + it.meta.feed);
   if (ev) f.push('event-date: ' + ev[1]);
   else if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(it.meta['received-datetime'] || '')) f.push('received-datetime: ' + it.meta['received-datetime']);
   f.push('dismissed-date: ' + D.model.todayStr(), 'reason: ' + why);

@@ -3,8 +3,8 @@
 // tools/discern.mjs and the parser tests load this file by itself and pick out its top-level names, so they stay
 // globals, unwrapped, and other concerns may call them bare. It also creates the one global namespace, D.
 'use strict';
-var VERSION='0.4.1.10'; // the app's version; tools/discern.mjs reads it from here
-var FORMAT='0.4.0.2'; // the Format version this app reads and writes: the newest folder in migrations/, next while one is unlanded, or 0.1.0.0 while there are none
+var VERSION='0.5.0.1'; // the app's version; tools/discern.mjs reads it from here
+var FORMAT='0.5.0.1'; // the Format version this app reads and writes: the newest folder in migrations/, next while one is unlanded, or 0.1.0.0 while there are none
 // An Item's field values as the files write them, and the words the page shows for them
 var URG={today:'Today','this week':'This week',soon:'Soon',later:'Later',fyi:'FYI'};
 var URG_ORDER=['today','this week','soon','later','fyi'];
@@ -44,7 +44,7 @@ function parse(text){
       if(bi>-1&&rest.charAt(rest.length-1)==='}'){meta=parseMeta(rest.slice(bi+2,-1));rest=rest.slice(0,bi);}
       cur={id:m[2],done:m[1]==='x',title:rest,meta:meta,subs:[]};items.push(cur);return;}
     if(!cur){pre.push(ln);return;}
-    var s=/^  - (origin|description|link|source-key|comment): ?(.*)$/.exec(ln);
+    var s=/^  - (origin|description|link|feed-key|comment): ?(.*)$/.exec(ln);
     if(s){cur.subs.push(textSub(s[1],s[2]));return;}
     var c=/^  - \[( |x)\] (.*)$/.exec(ln);
     if(c){cur.subs.push({k:'sub',v:c[2],x:c[1]==='x'});return;}
@@ -100,7 +100,7 @@ function serItem(it){
   it.subs.forEach(function(b){s+='\n'+serSub(b);});
   return s;}
 // where each kind of sub-line goes on an Item, a Person and a Project or System: a new one goes after the last of its rank or lower
-var ITEM_RANK={origin:0,description:1,link:2,'source-key':3,comment:4,sub:5},PERSON_RANK={description:0,history:1,comment:2},ENT_RANK={description:0,link:1,comment:2};
+var ITEM_RANK={origin:0,description:1,link:2,'feed-key':3,comment:4,sub:5},PERSON_RANK={description:0,history:1,comment:2},ENT_RANK={description:0,link:1,comment:2};
 function placeSub(x,b,rank){var at=-1,r=rank[b.k];x.subs.forEach(function(s,k){if(rank[s.k]!==undefined&&rank[s.k]<=r)at=k;});x.subs.splice(at+1,0,b);return b;}
 // the Description's text ('' for none), and setting it: an empty one removes the line
 function descOf(x){var d=x.subs.filter(function(b){return b.k==='description';})[0];return d?d.v:'';}
@@ -147,7 +147,7 @@ function changesOf(post){var out=[],cur=null;
     if(cur&&/^ {2,}\S/.test(ln)){cur.lines.push(ln);var w=/^ {2,}- why: ?(.*)$/.exec(ln);if(w)cur.why=w[1];return;}
     cur=null;});
   return out;}
-// the IGNORED.md source key a No to a change writes: rel|<id>|<id> (matched in either order), person|<address>, or priority|<P-id>
+// the IGNORED.md feed key a No to a change writes: rel|<id>|<id> (matched in either order), person|<address>, or priority|<P-id>
 function changeKey(c){return c.type==='relationship'?'rel|'+c.a+'|'+c.b:c.type==='priority'?'priority|'+c.id:'person|'+String(c.email||'').toLowerCase();}
 // A No to a Priority person is not for good: it pauses them for pause-days in SETTINGS.toml, from the date on its IGNORED.md line
 function priorityPaused(ignored,id,today,days){var n=days===undefined?SETTING_RULES.priority['pause-days'][0]:days;return ignoredOf(ignored).some(function(g){
@@ -224,7 +224,7 @@ function readSettings(text){
   errors.sort(function(a,b){return a.line-b.line;});
   warnings.sort(function(a,b){return a.line-b.line;});
   return {values:values,errors:errors,warnings:warnings};}
-// IGNORED.md: "- <source key> {ignored-date: YYYY-MM-DD; reason: not actionable}", the braces parsed from the final " {"
+// IGNORED.md: "- <feed key> {ignored-date: YYYY-MM-DD; reason: not actionable}", the braces parsed from the final " {"
 // -> [{key, fields, line, at}], at the line's index
 function ignoredOf(text){var out=[];String(text||'').replace(/\r/g,'').split('\n').forEach(function(ln,at){
     var m=/^- (.*)$/.exec(ln);if(!m)return;var t=m[1],f={},bi=t.lastIndexOf(' {');
@@ -377,7 +377,7 @@ function relLine(a,b){
   if(REL_PAIRS[k1])return {line:'- '+a+' -> '+b+' {kind: '+REL_PAIRS[k1]+'}'};
   if(REL_PAIRS[k2])return {line:'- '+b+' -> '+a+' {kind: '+REL_PAIRS[k2]+'}'};
   return {err:'Cannot relate '+ka+' to '+kb+' (an item joins a project through its Project field).'};}
-// SOURCES.md: a Person's ID added to priority-people in "## defaults" (on), or taken out of it, every other line kept as it was
+// FEEDS.md: a Person's ID added to priority-people in "## defaults" (on), or taken out of it, every other line kept as it was
 function setPriority(text,id,on){
   var t=String(text||''),eol=/\r\n/.test(t)?'\r\n':'\n',ls=t.split(/\r?\n/),d=-1,end=-1,at=-1,i;
   for(i=0;i<ls.length;i++){
@@ -398,7 +398,7 @@ function setPriority(text,id,on){
     if(!on)has.reverse().forEach(function(k){ls.splice(k,1);});}
   else{var ids=csv(v);if(on&&ids.indexOf(id)<0)ids.push(id);if(!on)ids=ids.filter(function(x){return x!==id;});ls[at]='- priority-people:'+(ids.length?' '+ids.join(', '):'');}
   return ls.join(eol);}
-// SOURCES.md: the IDs in priority-people in "## defaults", on its one line or as a list under it
+// FEEDS.md: the IDs in priority-people in "## defaults", on its one line or as a list under it
 function priorityIds(text){
   var ls=String(text||'').split(/\r?\n/),d=false,out=[],i;
   for(i=0;i<ls.length;i++){
@@ -454,7 +454,7 @@ function itemMatch(i,q,prjName){
   function sv(k){return getSub(i,k).map(function(b){return b.v;}).join(' ');}
   var places=[['',i.id+' '+i.title+' '+(i.meta.who||'')+' '+tagsOf(i).join(' ')],
     ['project',prjOf(i).map(function(p){return (prjName&&prjName(p))||p;}).join(' ')],
-    ['the description',descOf(i)],['comments',sv('comment')],['sub-tasks',sv('sub')],['the source',sv('origin')]]
+    ['the description',descOf(i)],['comments',sv('comment')],['sub-tasks',sv('sub')],['the origin',sv('origin')]]
     .map(function(p){return {where:p[0],toks:tokensOf(p[1])};});
   function has(p,w){return p.toks.some(function(t){return t.indexOf(w)===0;});}
   if(!words.every(function(w){return places.some(function(p){return has(p,w);});}))return null;
@@ -486,7 +486,7 @@ function quickItem(q,o){
   meta['received-datetime']=o.now;
   var description=cleanText(o.description);
   return {title:q.title,meta:meta,description:description};}
-// the timezone setting in SOURCES.md's "## defaults" block ('' when it has none)
+// the timezone setting in FEEDS.md's "## defaults" block ('' when it has none)
 function tzOf(text){var d=false,z='';String(text||'').replace(/\r/g,'').split('\n').some(function(l){
     if(/^## /.test(l)){if(d)return true;d=/^## defaults\s*$/.test(l);return false;}
     var m=d&&/^- timezone:\s*(.*?)\s*$/.exec(l);if(m)z=m[1];return false;});return z;}
@@ -636,7 +636,7 @@ function dueBefore(a,b){var x=String(a).slice(0,10),y=String(b).slice(0,10);if(x
   var ta=String(a).slice(11),tb=String(b).slice(11);return !!ta&&(!tb||ta<tb);}
 function union(a,b){var out=[];a.concat(b).forEach(function(x){if(out.indexOf(x)<0)out.push(x);});return out;}
 // s gains d's fields: priority the higher, urgency the sooner, due the earlier; title and type s's; who s's, else d's; Projects, tags,
-// Dependencies, URLs, Source keys and sub-tasks combined; d's Description after s's under "From <d>:"; both Comment trails in time
+// Dependencies, URLs, Feed keys and sub-tasks combined; d's Description after s's under "From <d>:"; both Comment trails in time
 // order; then a Comment from the User saying so, at `at`. One of them done and the other open leaves s open and In progress.
 function mergeItem(s,d,at){
   var sm=s.meta,dm=d.meta;
@@ -655,7 +655,7 @@ function mergeItem(s,d,at){
   if(s.done&&!sm['done-date']&&dm['done-date'])sm['done-date']=dm['done-date'];
   var dd=descOf(d);if(dd.trim()){var sd=descOf(s);setDesc(s,(sd?sd+'\n\n':'')+'From '+d.id+':\n'+dd,ITEM_RANK);}
   d.subs.forEach(function(b){
-    if(b.k==='origin'||b.k==='link'||b.k==='source-key'){if(!s.subs.some(function(x){return x.k===b.k&&x.v.trim()===b.v.trim();}))placeSub(s,{k:b.k,v:b.v},ITEM_RANK);}
+    if(b.k==='origin'||b.k==='link'||b.k==='feed-key'){if(!s.subs.some(function(x){return x.k===b.k&&x.v.trim()===b.v.trim();}))placeSub(s,{k:b.k,v:b.v},ITEM_RANK);}
     else if(b.k==='sub'){var have=s.subs.filter(function(x){return x.k==='sub'&&x.v===b.v;})[0];if(have)have.x=have.x||b.x;else placeSub(s,{k:'sub',v:b.v,x:b.x},ITEM_RANK);}
     else if(b.k==='raw'&&b.v.trim())s.subs.push({k:'raw',v:b.v});});
   var cs=byTime(commentsOf(s).concat(commentsOf(d)));
@@ -692,8 +692,8 @@ function mergeRefs(kind,lines,d,s){
     if(k)seen[k]=1;out.push(n);swaps.push([ln,n,at]);});
   return {lines:out,swaps:swaps};}
 // The data folder files the page reads and writes; `discern serve` serves these, and SETTINGS_FILE for reading, and no others.
-var FILES = { tasks: 'TASKS.md', inbox: 'INBOX.md', done: 'DONE.md', people: 'PEOPLE.md', projects: 'PROJECTS.md', systems: 'SYSTEMS.md', rels: 'RELATIONSHIPS.md', asks: 'ASK-AGENT.md', asklog: 'ASK-AGENT-LOG.md', ignored: 'IGNORED.md', dismissed: 'DISMISSED.md', settings: 'SOURCES.md', interactions: 'INTERACTIONS.md' };
-var WATCH = ['TASKS.md', 'INBOX.md', 'DONE.md', 'PEOPLE.md', 'PROJECTS.md', 'SYSTEMS.md', 'RELATIONSHIPS.md', 'ASK-AGENT.md', 'ASK-AGENT-LOG.md', 'SOURCES.md', 'DISCERNY.md', 'INTERACTIONS.md'];
+var FILES = { tasks: 'TASKS.md', inbox: 'INBOX.md', done: 'DONE.md', people: 'PEOPLE.md', projects: 'PROJECTS.md', systems: 'SYSTEMS.md', rels: 'RELATIONSHIPS.md', asks: 'ASK-AGENT.md', asklog: 'ASK-AGENT-LOG.md', ignored: 'IGNORED.md', dismissed: 'DISMISSED.md', settings: 'FEEDS.md', interactions: 'INTERACTIONS.md' };
+var WATCH = ['TASKS.md', 'INBOX.md', 'DONE.md', 'PEOPLE.md', 'PROJECTS.md', 'SYSTEMS.md', 'RELATIONSHIPS.md', 'ASK-AGENT.md', 'ASK-AGENT-LOG.md', 'FEEDS.md', 'DISCERNY.md', 'INTERACTIONS.md'];
 // The header the page writes when it creates a missing RELATIONSHIPS.md, DISMISSED.md or ASK-AGENT.md: the starter file's, word for word.
 var REL_HEAD = ['# Relationships',
   '<!-- One line per Relationship, stored once (shown on both):',
@@ -701,12 +701,12 @@ var REL_HEAD = ['# Relationships',
   '     Validate: both IDs exist, no duplicates, nothing related to itself.',
   '     `dependencies` on Items are separate. -->', ''];
 var DIS_HEAD = ['# Dismissed',
-  '<!-- One line per source key of a Proposal the user dismissed, kept until its source can no longer read',
-  '     the message again: `- <source key> {source: <source name>; received-datetime: YYYY-MM-DD HH:MM;',
+  '<!-- One line per feed key of a Proposal the user dismissed, kept until its feed can no longer read',
+  '     the message again: `- <feed key> {feed: <feed name>; received-datetime: YYYY-MM-DD HH:MM;',
   '     dismissed-date: YYYY-MM-DD; reason: not actionable}`, local time in `timezone`.',
-  '     A line from a horizon source has `event-date: YYYY-MM-DD` in place of `received-datetime`.',
+  '     A line from a horizon feed has `event-date: YYYY-MM-DD` in place of `received-datetime`.',
   '     Parse the braces from the final " {".',
-  '     tools/discern.mjs removes a line on commit once its source has moved past it. -->', ''];
+  '     tools/discern.mjs removes a line on commit once its feed has moved past it. -->', ''];
 var ASK_HEAD = ['# Ask agent queue',
   '<!-- The agent queue, written by discerny.html. One entry per agent request:',
   '     `- <ID> {requested-datetime: YYYY-MM-DD HH:MM}`, then the request on the lines below it, indented 4 spaces.',

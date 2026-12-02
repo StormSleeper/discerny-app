@@ -1,5 +1,5 @@
 # Inbox
-<!-- Proposals from the discern-* source skills, waiting for the user to clarify them.
+<!-- Proposals from the discern-* feed skills, waiting for the user to clarify them.
      New items come first: Accept moves an item to TASKS.md; Dismiss remembers its message in
      DISMISSED.md.
      IDs come from the next-id counter in TASKS.md.

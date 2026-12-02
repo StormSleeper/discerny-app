@@ -14,6 +14,7 @@ What's changed in Discerny, newest first. Each line is one build. A dated sectio
 - Nothing to notice: the UI's start-up now sits in its own file in `ui/`, which finishes the split, and the page opens as before, served or as a file.
 - Source skills now run each helper command on its own, with no temporary files or scripts of their own, so a Run sets off fewer permission prompts.
 - Once you've allowed the Discerny helper, a source skill no longer stops to ask your approval each time it hands the helper data, except in Windows PowerShell 5.1.
+- Sources are now called feeds: SOURCES.md becomes FEEDS.md, and each time or duration in it says which it is (read-till-utc in place of watermark, overlap-duration in place of overlap). The Upgrade renames everything in your data folder, including what's waiting in your Inbox.
 
 ## 0.4.0.11 (2026-11-04)
 
