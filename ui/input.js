@@ -34,7 +34,8 @@ async function poll() {
   } catch (e) { if (D.files.isMoved(e)) { S.moved = true; D.render.render(); } else if (D.files.isPermErr(e)) { S.lost = true; D.render.render(); } }
 }
 
-/* ===================== the All items filters ===================== */
+/* ===================== the Next actions and All items filters ===================== */
+function setNf(p) { Object.assign(S.nf, p); D.model.lsSet('discerny-next', JSON.stringify(S.nf)); D.render.render(); }
 function setWb(p) { for (var k in p) S.wb[k] = p[k]; D.model.lsSet('discerny-wb', JSON.stringify(S.wb)); D.render.render(); }
 
 /* ===================== acting on a Link ===================== */
@@ -594,7 +595,10 @@ var CH = {
   pgroup: function (el) { S.pgroup = el.value; D.model.lsSet('discerny-pgroup', S.pgroup); D.render.render(); },
   psort: function (el) { S.psort = el.value; D.render.render(); },
   'wb-sort': function (el) { setWb({ sort: el.value }); },
+  'wb-prj': function (el) { setWb({ prj: el.value }); },
   'wb-tag': function (el) { setWb({ tag: el.value }); },
+  'nf-prj': function (el) { setNf({ prj: el.value }); },
+  'nf-tag': function (el) { setNf({ tag: el.value }); },
   'qa-urg': function (el) { S.qaUrg = el.value; D.render.render(); },
   addType: function (el) { S.addType = el.value; }
 };

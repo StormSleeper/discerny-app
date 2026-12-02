@@ -23,12 +23,20 @@ function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* storag
 function lsJson(k, d) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }
 
 /* ===================== app state ===================== */
+// The All items settings this browser saved. Before the project filter, choosing any one of them saved them all, so an "urg" from
+// then is most likely the old default and not a choice: it gives way to the new one.
+function savedWb() {
+  var w = lsJson('discerny-wb', {}) || {};
+  if (w.prj === undefined) ['group', 'sort'].forEach(function (k) { if (w[k] === 'urg') delete w[k]; });
+  return w;
+}
 var S = {
   m: null, ver: 0, ready: false, lost: false, moved: false, lastSync: 0, fresh: new Set(), folder: '',
   folderPath: '', folderErr: '', folderSugs: [], folderBusy: false,
   view: 'today', entity: null, sel: null, panel: false, tab: 'details',
   group: lsGet('discerny-group', 'project'), pf: 'all', pq: '', psort: 'name', pgroup: lsGet('discerny-pgroup', 'none'),
-  wb: Object.assign({ group: 'urg', sort: 'urg', tag: '' }, lsJson('discerny-wb', {})), wq: '',
+  wb: Object.assign({ group: 'none', sort: 'id', prj: '', tag: '' }, savedWb()), wq: '',
+  nf: Object.assign({ prj: '', tag: '' }, lsJson('discerny-next', {})),
   qa: '', qaType: null, qaMore: false, qaUrg: '', qaDesc: '', palette: false, palQ: '', palI: 0, dialog: null,
   composer: {}, introOn: {}, subDraft: '', cmtDraft: '', cmtEdit: null, cmtEditText: '', tagDraft: '', newPrj: '', linkQ: '', linkMode: 'related', linkKind: 'All', linkDone: false, sysQ: '', suggestOn: {},
   dismissFor: null, dupFor: null, dupQ: '', mergeFor: null, mergeQ: '', snoozeFor: null, confirm: null, editAsk: null, editAskText: '', adding: null, addName: '', addGrp: '', addType: '',

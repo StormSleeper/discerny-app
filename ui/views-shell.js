@@ -34,6 +34,9 @@ var ICONS = {
   review: '<rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2M9 14l2 2 4-4"/>',
   done: '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
   claude: '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 16v4M17 18h4"/>',
+  task: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',
+  document: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/>',
+  process: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><path d="M6.5 10v5.5a2 2 0 0 0 2 2H14"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
   x: '<path d="M18 6 6 18M6 6l12 12"/>',
@@ -57,6 +60,12 @@ var ICONS = {
 // The Discerny icon in the header's tile, by a path relative to the page so it loads served and opened as a file.
 var LOGO = '<img src="icons/discerny-96.png" alt="" width="40" height="40">';
 function ic(n, cls) { return '<svg class="i' + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24" aria-hidden="true" focusable="false">' + (ICONS[n] || '') + '</svg>'; }
+// the icon before an Item's title for its type; a type it doesn't know is a Task, as elsewhere
+var TYPE_ICON = { task: 'task', meeting: 'upcoming', process: 'process', document: 'document', fyi: 'fyi' };
+function typeIc(i) {
+  var t = TYPE_NAME[i.meta.type] ? i.meta.type : 'task';
+  return '<span class="ty" role="img" aria-label="' + TYPE_NAME[t] + '" title="' + TYPE_NAME[t] + '">' + ic(TYPE_ICON[t]) + '</span>';
+}
 function linkA(l) {
   var u = D.model.safeUrl(l.url);
   return u ? '<a class="ext" href="' + esc(u) + '" target="_blank" rel="noopener noreferrer">' + esc(l.label) + ic('ext', 's') + '</a>' : '<span class="ctx">' + esc(l.label) + '</span>';
@@ -102,7 +111,7 @@ function vRow(i, o) {
   var sel = S.sel === i.id && S.panel;
   return '<div class="row' + (sel ? ' sel' : '') + (S.cur === i.id ? ' cur' : '') + (done ? ' done' : '') + '" data-k="r-' + i.id + '" data-row="' + i.id + '">' +
     '<div class="lead">' + lead + '</div>' +
-    '<div class="body"><button type="button" class="t" data-act="open" data-id="' + i.id + '"' + (sel ? ' aria-current="true"' : '') + '>' + (time ? '<span class="tm">' + time + '</span>' : '') + esc(title) + '</button>' +
+    '<div class="body"><button type="button" class="t" data-act="open" data-id="' + i.id + '"' + (sel ? ' aria-current="true"' : '') + '>' + typeIc(i) + (time ? '<span class="tm">' + time + '</span>' : '') + esc(title) + '</button>' +
     (meta.length ? '<div class="meta">' + esc(meta.join(' · ')) + '</div>' : '') +
     (D.model.firstLine(i) ? '<div class="sum">' + esc(D.model.clip(D.model.firstLine(i), 140)) + '</div>' : '') +
     (o.showTags && tagsOf(i).length ? '<div class="pills">' + tagsOf(i).map(function (t) { return '<button type="button" class="chipbtn" data-act="wb-tag" data-v="' + esc(t) + '"' + pressed(S.wb.tag === t) + ' title="Show only #' + esc(t) + '">#' + esc(t) + '</button>'; }).join('') + '</div>' : '') + (inbox ? D.views.vItemChanges(i.id) : '') + reasons + '</div>' +
@@ -304,7 +313,7 @@ function page() { return S.ready && S.m ? vApp() : vGate(); }
 
 D.views = {
   page: page, esc: esc, badge: badge, slug: slug, dv: dv, bt: bt, lk: lk, opts: opts, pressed: pressed, ic: ic,
-  linkA: linkA, vRow: vRow, doneBtn: doneBtn, vSnooze: vSnooze, vReasons: vReasons, vSec: vSec, rowsOf: rowsOf,
+  linkA: linkA, typeIc: typeIc, vRow: vRow, doneBtn: doneBtn, vSnooze: vSnooze, vReasons: vReasons, vSec: vSec, rowsOf: rowsOf,
   navName: navName, viewFor: viewFor
 };
 })();

@@ -132,6 +132,39 @@ test('a tag filter keeps only items carrying that exact tag', () => {
   assert.deepEqual(groups.map(ids), [['T-0001'], ['T-0003']]);
 });
 
+test('with no grouping, every item is in one list, and an empty list has no group', () => {
+  const list = items([
+    '- [ ] T-0001 Lab {type: document; tags: Lab, Audit; projects: PRJ-0001, PRJ-0002}',
+    '- [ ] T-0002 None {urgency: today}',
+  ].join('\n'));
+  const groups = C.workbench(list, { group: 'none', sort: 'id' });
+  assert.deepEqual(groups.map(g => [g.label, ids(g)]), [['Open items', ['T-0001', 'T-0002']]]);
+  assert.deepEqual(C.workbench([], { group: 'none', sort: 'id' }), []);
+});
+
+test('sorted by ID: lowest number first, past four digits too, whatever the urgency or due date', () => {
+  const list = items([
+    '- [ ] T-10000 Ten thousand {urgency: today}',
+    '- [ ] T-0020 Twenty {due-date: 2026-10-01}',
+    '- [ ] T-9999 Nearly {urgency: later}',
+    '- [ ] T-0003 Three {priority: low}',
+  ].join('\n'));
+  assert.deepEqual(ids(C.workbench(list, { group: 'none', sort: 'id' })[0]), ['T-0003', 'T-0020', 'T-9999', 'T-10000']);
+});
+
+test('a project filter keeps items in any of its projects, alongside the tag filter, and groups by those projects only', () => {
+  const list = items([
+    '- [ ] T-0001 Parent {projects: PRJ-0001; tags: Lab}',
+    '- [ ] T-0002 Child and other {projects: PRJ-0002, PRJ-0009}',
+    '- [ ] T-0003 Other {projects: PRJ-0009; tags: Lab}',
+    '- [ ] T-0004 None',
+  ].join('\n'));
+  const prjs = ['PRJ-0001', 'PRJ-0002'];
+  assert.deepEqual(C.workbench(list, { group: 'none', sort: 'id', prjs }).map(ids), [['T-0001', 'T-0002']]);
+  assert.deepEqual(C.workbench(list, { group: 'none', sort: 'id', prjs, tag: 'Lab' }).map(ids), [['T-0001']]);
+  assert.deepEqual(C.workbench(list, { group: 'project', sort: 'id', prjs }).map(g => [g.key, ids(g)]), [['PRJ-0001', ['T-0001']], ['PRJ-0002', ['T-0002']]]);
+});
+
 test('search: every word must start a word somewhere in the item, and says where it matched', () => {
   const [it] = items([
     '- [ ] T-0042 Order reagents {who: Ana Silva; tags: Lab; projects: PRJ-0003}',

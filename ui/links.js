@@ -18,11 +18,16 @@ var RECORD_VIEW = { P: 'person', PRJ: 'project', SYS: 'system' };
 function stateKey(get, set, def, vals) { return { get: get, set: set, def: def, vals: vals || null }; }
 var ENT_Q = stateKey(function () { return S.eq; }, function (v) { S.eq = v; D.model.forceClear('ent-q'); }, '');
 var LINK_STATE = {
-  next: { group: stateKey(function () { return S.group; }, function (v) { S.group = v; }, 'project', { project: 'project', kind: 'kind', 'one-list': 'none' }) },
+  next: {
+    group: stateKey(function () { return S.group; }, function (v) { S.group = v; }, 'project', { project: 'project', kind: 'kind', 'one-list': 'none' }),
+    project: stateKey(function () { return S.nf.prj; }, function (v) { S.nf.prj = v.toUpperCase(); }, ''),
+    tag: stateKey(function () { return S.nf.tag; }, function (v) { S.nf.tag = v; }, '')
+  },
   all: {
     q: stateKey(function () { return S.wq; }, function (v) { S.wq = v; D.model.forceClear('wb-q'); }, ''),
-    group: stateKey(function () { return S.wb.group; }, function (v) { S.wb.group = v; }, 'urg', { urgency: 'urg', type: 'type', person: 'person', project: 'project', tag: 'tag' }),
-    sort: stateKey(function () { return S.wb.sort; }, function (v) { S.wb.sort = v; }, 'urg', { urgency: 'urg', 'due-date': 'due', newest: 'new', oldest: 'old' }),
+    group: stateKey(function () { return S.wb.group; }, function (v) { S.wb.group = v; }, 'none', { none: 'none', urgency: 'urg', type: 'type', person: 'person', project: 'project', tag: 'tag' }),
+    sort: stateKey(function () { return S.wb.sort; }, function (v) { S.wb.sort = v; }, 'id', { id: 'id', urgency: 'urg', 'due-date': 'due', newest: 'new', oldest: 'old' }),
+    project: stateKey(function () { return S.wb.prj; }, function (v) { S.wb.prj = v.toUpperCase(); }, ''),
     tag: stateKey(function () { return S.wb.tag; }, function (v) { S.wb.tag = v; }, '')
   },
   people: {

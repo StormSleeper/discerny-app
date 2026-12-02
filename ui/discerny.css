@@ -194,6 +194,7 @@ input[type="checkbox"]{width:17px;height:17px;margin:0;accent-color:var(--btn);f
 .row .body{min-width:0}
 .t{display:block;width:100%;text-align:left;background:none;border:0;padding:0;margin:0;font-weight:600;font-size:15px;line-height:1.35;color:var(--ink);overflow-wrap:anywhere}
 .t:hover{text-decoration:underline;text-underline-offset:2px}
+.t .ty{display:inline-block;margin-right:7px;color:var(--muted);vertical-align:-3px;line-height:0}
 .t .tm{font-family:var(--mono);font-weight:500;color:var(--accent-ink);margin-right:8px}
 .row.done .t{color:var(--muted);text-decoration:line-through}
 .meta{font-size:13px;color:var(--muted);margin-top:2px;overflow-wrap:anywhere}
@@ -333,6 +334,7 @@ input[type="checkbox"]{width:17px;height:17px;margin:0;accent-color:var(--btn);f
 .grp-h{font-size:12.5px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--ink-3);padding:12px 14px 6px;border-top:1px solid var(--line)}
 .toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 14px}
 .toolbar .sp{margin-left:auto}
+.toolbar .prj{max-width:200px}
 .addform{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;background:var(--surface);border:1px dashed var(--field);border-radius:12px;padding:12px;margin:0 0 16px}
 .addform .fl{display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--muted)}
 
@@ -401,6 +403,8 @@ input[type="checkbox"]{width:17px;height:17px;margin:0;accent-color:var(--btn);f
 .f .ctl input[type="time"]{width:7.2em;padding-right:6px}
 .ent-note+.ent-note{margin-top:-4px}
 .head-tools .btn{min-height:32px}
+.head-tools .seg{flex-wrap:wrap;max-width:100%}
+.head-tools .seg button{white-space:nowrap}
 @media (max-height:700px){.pin{padding-top:12px;gap:11px}}
 @media (prefers-reduced-motion:no-preference){.toast{animation:tin .18s ease-out}@keyframes tin{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}}
 @media print{.side,.panel,.toasts,.qa{display:none}.app{display:block;height:auto}.main{overflow:visible}}

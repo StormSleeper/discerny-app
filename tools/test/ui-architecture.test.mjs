@@ -1110,6 +1110,25 @@ test('the Link now names the View or Record, the Item, and only state that diffe
   assert.equal(L.linkQuery('T-0001'), '?q=a%20%26%20b&group=type&sort=due-date&tab=relationships');
 });
 
+test('All items opens as one list by ID, and its Link names only what differs from that', () => {
+  const { L, S } = loadLinks();
+  assert.deepEqual({ ...S.wb }, { group: 'none', sort: 'id', prj: '', tag: '' });
+  S.view = 'all';
+  assert.equal(L.linkQuery(), '');
+  S.wb.group = 'urg'; S.wb.sort = 'urg'; S.wb.prj = 'PRJ-0001'; S.wb.tag = 'Lab work';
+  assert.equal(L.linkQuery(), '?group=urgency&sort=urgency&project=PRJ-0001&tag=Lab%20work');
+});
+
+test('a Next actions Link carries its project and tag filters', () => {
+  const { L, S } = loadLinks();
+  S.view = 'next';
+  assert.equal(L.linkQuery(), '');
+  S.nf.prj = 'PRJ-0001'; S.nf.tag = 'Lab';
+  assert.equal(L.linkQuery(), '?project=PRJ-0001&tag=Lab');
+  L.LINK_STATE.next.project.set('prj-0002');
+  assert.equal(S.nf.prj, 'PRJ-0002', 'an ID typed in lower case is read as the files have it');
+});
+
 test('a View state setter clears the field it fills', () => {
   const { D, L, S } = loadLinks();
   L.LINK_STATE.people.q.set('ann');
@@ -1251,6 +1270,87 @@ test('every View draws from state alone, and drawing changes nothing', () => {
     assert.match(V.page(), /class="panel/, id);
     assert.equal(stateNow(S), before, id);
   }
+});
+
+// The views over open Items in a project, a project under it, and one apart, to filter.
+function loadLists() {
+  const t = loadViews();
+  const { parse, eParse } = new Function(`${CORE}\n;return { parse, eParse };`)();
+  t.S.m.tasks = parse('# Tasks\n\n<!-- next-id: 9 -->\n' + [
+    '- [ ] T-0001 Order the widgets {type: task; urgency: later; projects: PRJ-0001; tags: Lab}',
+    '- [ ] T-0002 Read the widget spec {type: document; urgency: today; projects: PRJ-0002}',
+    '- [ ] T-0003 Run the fire drill {type: process; urgency: this week; projects: PRJ-0003; tags: Lab}',
+    '- [ ] T-0004 Meet the supplier {type: meeting; due-date: 2030-01-01}',
+    '- [ ] T-0005 Office closed {type: fyi; tags: Lab}',
+    '- [ ] T-0006 Paint the widgets {projects: PRJ-0001; tags: Lab; dependencies: T-0001}',
+  ].join('\n') + '\n');
+  t.S.m.projects = eParse('# Projects\n\n- Widgets {id: PRJ-0001; type: project; status: active}\n- Specs {id: PRJ-0002; type: workstream; status: active; parent: PRJ-0001}\n- Safety {id: PRJ-0003; type: project; status: active}\n');
+  t.S.ver++;
+  const body = (view) => { t.S.view = view; return t.V.viewFor().body; };
+  return { ...t, body, rows: (view) => [...body(view).matchAll(/data-row="(T-\d+)"/g)].map(m => m[1]) };
+}
+
+test('every row shows an icon for its Item\'s type before the title, labelled with the type\'s name', () => {
+  const { body } = loadLists();
+  const types = Object.fromEntries([...body('all').matchAll(/data-act="open" data-id="(T-\d+)"><span class="ty" role="img" aria-label="([^"]+)" title="([^"]+)"><svg/g)].map(m => [m[1], [m[2], m[3]]]));
+  const twice = (w) => [w, w];
+  assert.deepEqual(types, { 'T-0001': twice('Task'), 'T-0002': twice('Document'), 'T-0003': twice('Process'), 'T-0004': twice('Meeting'), 'T-0005': twice('FYI'), 'T-0006': twice('Task') });
+});
+
+test('each type has an icon of its own', () => {
+  const { body } = loadLists();
+  const icons = new Map([...body('all').matchAll(/class="ty" role="img" aria-label="([^"]+)"[^>]*>(<svg.*?<\/svg>)/g)].map(m => [m[1], m[2]]));
+  assert.equal(icons.size, 5);
+  assert.equal(new Set(icons.values()).size, 5);
+  for (const svg of icons.values()) assert.match(svg, /<(path|rect|circle)/);
+});
+
+test('a row under New comments shows its type too', () => {
+  const { V, S } = loadViews();
+  S.view = 'inbox';
+  assert.match(V.viewFor().body, /data-k="ack-T-0001".*?<span class="ty" role="img" aria-label="Task"/);
+});
+
+test('All items starts as one list, sorted by ID', () => {
+  const { body, rows } = loadLists();
+  assert.deepEqual(rows('all'), ['T-0001', 'T-0002', 'T-0003', 'T-0004', 'T-0005', 'T-0006']);
+  assert.equal(body('all').split('class="rows"').length - 1, 1);
+  assert.match(body('all'), /<option value="id" selected>Sort: ID<\/option>/);
+});
+
+test('All items filters by project, with the projects under it, and by tag, in a search of the Inbox and Done too', () => {
+  const { S, body, rows } = loadLists();
+  S.wb.prj = 'PRJ-0001';
+  assert.deepEqual(rows('all'), ['T-0001', 'T-0002', 'T-0006']);
+  assert.match(body('all'), /<option value="PRJ-0002">Widgets › Specs<\/option>/);
+  S.wb.tag = 'Lab';
+  assert.deepEqual(rows('all'), ['T-0001', 'T-0006']);
+  S.wb.tag = ''; S.wq = 'proposal';
+  assert.deepEqual(rows('all'), []);
+  S.wb.prj = '';
+  assert.deepEqual(rows('all'), ['T-0002'], 'the Proposal, in no project');
+});
+
+test('Next actions filters by project and tag, however it is grouped, blocked Items included', () => {
+  const { S, body, rows } = loadLists();
+  for (const g of ['project', 'kind', 'none']) {
+    S.group = g; S.nf.prj = ''; S.nf.tag = '';
+    assert.deepEqual(rows('next').sort(), ['T-0001', 'T-0002', 'T-0003', 'T-0006'], g);
+    S.nf.prj = 'PRJ-0001';
+    assert.deepEqual(rows('next').sort(), ['T-0001', 'T-0002', 'T-0006'], g);
+    S.nf.tag = 'Lab';
+    assert.deepEqual(rows('next').sort(), ['T-0001', 'T-0006'], g);
+    S.nf.prj = 'PRJ-0002';
+    assert.deepEqual(rows('next'), [], g);
+    assert.match(body('next'), /Nothing matches\./, g);
+  }
+});
+
+test('a filter for a project or tag the folder no longer has still shows, so it can be cleared', () => {
+  const { S, body } = loadLists();
+  S.nf.prj = 'PRJ-0099'; S.nf.tag = 'Gone';
+  assert.match(body('next'), /<option value="PRJ-0099" selected>PRJ-0099<\/option>/);
+  assert.match(body('next'), /<option value="Gone" selected>#Gone<\/option>/);
 });
 
 // ---------------------------------------------------------------- render as it runs
@@ -1595,6 +1695,37 @@ test('Dismiss as Duplicate only opens the search; Already handled accepts and co
   assert.equal(D.model.whereOf('T-0002'), 'inbox');
   I.dismiss('T-0002', 'Already handled');
   assert.equal(D.model.whereOf('T-0002'), 'done');
+});
+
+test('a Link sets the filters it names, and puts the rest back to their defaults', () => {
+  const { I, S, location } = loadInput();
+  S.wb.group = 'type'; S.wb.sort = 'due'; S.wb.tag = 'Lab';
+  location.hash = '#/all-items?project=PRJ-0001';
+  I.land();
+  assert.deepEqual({ ...S.wb }, { group: 'none', sort: 'id', prj: 'PRJ-0001', tag: '' });
+  S.nf.prj = 'PRJ-0001';
+  location.hash = '#/next-actions?tag=Lab&group=one-list';
+  I.land();
+  assert.deepEqual([{ ...S.nf }, S.group], [{ prj: '', tag: 'Lab' }, 'none']);
+});
+
+test('the Next actions filters are remembered, apart from those on All items', () => {
+  const { I, S, store } = loadInput();
+  I.CH['nf-prj'](elWith({}, { value: 'PRJ-0001' }));
+  I.CH['nf-tag'](elWith({}, { value: 'Lab' }));
+  assert.deepEqual([S.wb.prj, S.wb.tag], ['', '']);
+  assert.deepEqual({ ...loadModel(store).model.S.nf }, { prj: 'PRJ-0001', tag: 'Lab' });
+});
+
+test('All items keeps what the User chose, but not the old defaults that an earlier version saved beside it', () => {
+  const wb = (saved) => ({ ...loadModel({ 'discerny-wb': JSON.stringify(saved) }).model.S.wb });
+  assert.deepEqual(wb({ group: 'urg', sort: 'urg', tag: 'Lab' }), { group: 'none', sort: 'id', prj: '', tag: 'Lab' });
+  assert.deepEqual(wb({ group: 'type', sort: 'due', tag: '' }), { group: 'type', sort: 'due', prj: '', tag: '' });
+  const { I, store } = loadInput();
+  I.ACT['wb-group'](elWith({ 'data-v': 'urg' }));
+  I.CH['wb-sort'](elWith({}, { value: 'urg' }));
+  I.CH['wb-prj'](elWith({}, { value: 'PRJ-0001' }));
+  assert.deepEqual({ ...loadModel(store).model.S.wb }, { group: 'urg', sort: 'urg', prj: 'PRJ-0001', tag: '' }, 'chosen in this version');
 });
 
 test('the All items filters are remembered', () => {

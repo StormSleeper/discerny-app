@@ -3,7 +3,7 @@
 // tools/discern.mjs and the parser tests load this file by itself and pick out its top-level names, so they stay
 // globals, unwrapped, and other concerns may call them bare. It also creates the one global namespace, D.
 'use strict';
-var VERSION='0.5.0.1'; // the app's version; tools/discern.mjs reads it from here
+var VERSION='0.5.0.2'; // the app's version; tools/discern.mjs reads it from here
 var FORMAT='0.5.0.1'; // the Format version this app reads and writes: the newest folder in migrations/, next while one is unlanded, or 0.1.0.0 while there are none
 // An Item's field values as the files write them, and the words the page shows for them
 var URG={today:'Today','this week':'This week',soon:'Soon',later:'Later',fyi:'FYI'};
@@ -422,16 +422,19 @@ function versionCmp(a,b){if(a===b)return 0;if(a==='next')return 1;if(b==='next')
 function formatOf(text){var m=/<!--\s*format:\s*(\S+?)\s*-->/.exec(String(text||''));return m?m[1]:'0.1.0.0';}
 // how a folder's Format version stands against this app's: 'same', 'older' or 'newer'
 function formatIs(v){var c=versionCmp(v,FORMAT);return c?(c<0?'older':'newer'):'same';}
+// whether an item passes a list's filters: o.tag, one tag, and o.prjs, the IDs of a project and the projects under it
+function inFilter(i,o){
+  return (!o.tag||tagsOf(i).indexOf(o.tag)>=0)&&(!o.prjs||prjOf(i).some(function(p){return o.prjs.indexOf(p)>=0;}));}
 // the all-items workbench: items grouped and sorted as the User chooses -> [{key, label, items}]
 function workbench(items,o){
   var by=o.group,groups={},keys=[];
-  function keysOf(i){if(by==='tag')return tagsOf(i).length?tagsOf(i):[''];if(by==='type')return [i.meta.type||'task'];
-    if(by==='project')return prjOf(i).length?prjOf(i):[''];
+  function keysOf(i){if(by==='none')return ['all'];if(by==='tag')return tagsOf(i).length?tagsOf(i):[''];if(by==='type')return [i.meta.type||'task'];
+    if(by==='project'){var ps=prjOf(i).filter(function(p){return !o.prjs||o.prjs.indexOf(p)>=0;});return ps.length?ps:[''];}
     if(by==='person'){var w=i.meta.who||'';return [w==='Unassigned'?'':w];}return [i.meta.urgency||'later'];}
-  if(o.tag)items=items.filter(function(i){return tagsOf(i).indexOf(o.tag)>=0;});
+  items=items.filter(function(i){return inFilter(i,o);});
   if(o.q)items=items.filter(function(i){return itemMatch(i,o.q,o.prjName)!==null;});
   items.forEach(function(i){keysOf(i).forEach(function(k){if(!groups[k]){groups[k]=[];keys.push(k);}groups[k].push(i);});});
-  function label(k){if(by==='urg')return URG[k]||k;if(by==='type')return TYPE_LABEL[k]||k;
+  function label(k){if(by==='none')return 'Open items';if(by==='urg')return URG[k]||k;if(by==='type')return TYPE_LABEL[k]||k;
     if(by==='project')return k?(o.prjName&&o.prjName(k))||k:'Not in a project';return k||(by==='person'?'Unassigned':'Untagged');}
   var fixed=by==='urg'?URG_ORDER:by==='type'?TYPES:null;
   function rank(k){var n=fixed.indexOf(k);return n<0?fixed.length:n;}
@@ -443,7 +446,8 @@ function workbench(items,o){
   function byDue(a,b){return String(dueOf(a.meta)||'9999').localeCompare(String(dueOf(b.meta)||'9999'));}
   function first(x,y){return function(a,b){return x(a,b)||y(a,b);};}
   function byReceived(dir){return function(a,b){var x=receivedOf(a.meta),y=receivedOf(b.meta);return (!x)-(!y)||dir*x.localeCompare(y);};}
-  var lead=o.sort==='due'?first(byDue,byUrg):o.sort==='new'?byReceived(-1):o.sort==='old'?byReceived(1):first(byUrg,byDue);
+  function byId(a,b){return parseInt(a.id.slice(2),10)-parseInt(b.id.slice(2),10);}
+  var lead=o.sort==='id'?byId:o.sort==='due'?first(byDue,byUrg):o.sort==='new'?byReceived(-1):o.sort==='old'?byReceived(1):first(byUrg,byDue);
   function cmp(a,b){return lead(a,b)||(prioRank(a.meta.priority)-prioRank(b.meta.priority))||(a.id<b.id?-1:a.id>b.id?1:0);}
   return keys.map(function(k){return {key:k,label:label(k),items:groups[k].slice().sort(cmp)};});}
 // search: every word of the query must start a word in the item. Returns where it matched ('' for the ID, title, person
@@ -731,7 +735,7 @@ var D = { core: {
   eNextId: eNextId, eSetNextId: eSetNextId, ensureEIds: ensureEIds, REL_RE: REL_RE, rParse: rParse,
   kindOf: kindOf, relLine: relLine, setPriority: setPriority, priorityIds: priorityIds,
   priorityStatus: priorityStatus, versionCmp: versionCmp, formatOf: formatOf, formatIs: formatIs,
-  workbench: workbench, tokensOf: tokensOf, itemMatch: itemMatch, urgForDue: urgForDue, isOverdue: isOverdue,
+  inFilter: inFilter, workbench: workbench, tokensOf: tokensOf, itemMatch: itemMatch, urgForDue: urgForDue, isOverdue: isOverdue,
   snooze: snooze, quickItem: quickItem, tzOf: tzOf, stampIn: stampIn, byTime: byTime,
   INTERACTIONS_FILE: INTERACTIONS_FILE, INTER_HEAD: INTER_HEAD, INTER_KINDS: INTER_KINDS,
   PROPOSAL_INTERACTIONS: PROPOSAL_INTERACTIONS, realDay: realDay, interactionOf: interactionOf,

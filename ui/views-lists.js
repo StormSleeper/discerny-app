@@ -77,7 +77,7 @@ function vAckEntry(x) {
   if (done) acts += D.views.bt('Mark done', 'cmt-done', { id: id, cls: 'sm', attrs: ' aria-label="Mark done: ' + D.views.esc(D.model.clip(title, 60)) + '"' });
   return '<div class="row chg" data-k="ack-' + id + '"><div class="lead"><span class="pip" aria-hidden="true"></span></div><div class="body">' +
     (x.id ? '' : '<div class="meta">' + D.views.esc(D.model.KIND_WORD[kindOf(id)] || '') + '</div>') +
-    '<button type="button" class="t" data-act="open" data-id="' + id + '">' + D.views.esc(title) + '</button>' +
+    '<button type="button" class="t" data-act="open" data-id="' + id + '">' + (x.id ? D.views.typeIc(x) : '') + D.views.esc(title) + '</button>' +
     cs.map(function (c) {
       return '<div class="cmt"><div class="cmt-h"><span>' + D.views.esc(D.views.whenOf(c)) + ' · ' + D.views.esc(D.views.authorOf(c)) + '</span></div>' + D.views.vCmtText(c) +
         (fieldChange(c) && D.model.fromCalendar(x, c) ? '<div class="hint">Change it in your calendar.</div>' : '') + '</div>';
@@ -153,18 +153,30 @@ function viewInbox() {
     body: '<div class="list">' + body + '</div>'
   };
 }
+// the project and tag dropdowns over a list, f holding what is chosen. One the folder doesn't have is still offered, so it shows and can be cleared
+function vFilters(pre, f) {
+  var prjs = D.model.entsOf('PRJ').map(function (p) { return p.meta.id; }).filter(Boolean), tags = D.model.allTags();
+  if (f.prj && prjs.indexOf(f.prj) < 0) prjs.push(f.prj);
+  if (f.tag && tags.indexOf(f.tag) < 0) tags.push(f.tag);
+  var po = prjs.map(function (p) { return [p, D.model.prjName(p)]; }).sort(function (a, b) { return a[1].localeCompare(b[1]); });
+  return '<label class="sr" for="' + pre + '-prj">Show only one project</label><select id="' + pre + '-prj" class="in prj" data-ch="' + pre + '-prj">' + D.views.opts([['', 'All projects']].concat(po), f.prj) + '</select>' +
+    '<label class="sr" for="' + pre + '-tag">Show only one tag</label><select id="' + pre + '-tag" class="in" data-ch="' + pre + '-tag">' + D.views.opts([['', 'All tags']].concat(tags.map(function (t) { return [t, '#' + t]; })), f.tag) + '</select>';
+}
+// the chosen filters as core reads them: a project counts the projects under it, as its own page does
+function filterOf(f) { return { tag: f.tag, prjs: f.prj ? D.model.entDesc(f.prj) : null }; }
 function viewNext() {
-  var all = D.model.nextList();
+  var f = filterOf(S.nf), none = f.tag || f.prjs ? 'Nothing matches.' : 'Nothing to do. Enjoy it.';
+  var all = D.model.nextList().filter(function (i) { return inFilter(i, f); });
   var blocked = all.filter(function (i) { return D.model.openBlockers(i).length; });
   var ready = all.filter(function (i) { return !D.model.openBlockers(i).length; });
   var b = '';
   if (S.group === 'project') {
-    D.model.entsOf('PRJ').filter(function (p) { return p.meta.id; }).sort(function (a, c) { return D.model.entPath(a.meta.id).localeCompare(D.model.entPath(c.meta.id)); }).forEach(function (p) {
+    D.model.entsOf('PRJ').filter(function (p) { return p.meta.id && (!f.prjs || f.prjs.indexOf(p.meta.id) >= 0); }).sort(function (a, c) { return D.model.entPath(a.meta.id).localeCompare(D.model.entPath(c.meta.id)); }).forEach(function (p) {
       var rows = D.model.sortItems(ready.filter(function (i) { return prjOf(i).indexOf(p.meta.id) >= 0; }));
       if (rows.length) b += D.views.vSec('p-' + p.meta.id, D.model.entPath(p.meta.id), D.views.rowsOf(rows, { hideProject: true }), { link: D.views.lk('Open project', 'ent', { id: p.meta.id }) });
     });
-    var none = D.model.sortItems(ready.filter(function (i) { return !prjOf(i).some(function (p) { return D.model.entById(p); }); }));
-    if (none.length) b += D.views.vSec('noprj', 'Not in a project', D.views.rowsOf(none));
+    var loose = D.model.sortItems(ready.filter(function (i) { return !prjOf(i).some(function (p) { return D.model.entById(p); }); }));
+    if (loose.length) b += D.views.vSec('noprj', 'Not in a project', D.views.rowsOf(loose));
   } else if (S.group === 'kind') {
     [['task', 'Do'], ['document', 'Read or review'], ['process', 'Run a process']].forEach(function (k) {
       var rows = D.model.sortItems(ready.filter(function (i) { return (i.meta.type || 'task') === k[0]; }));
@@ -173,14 +185,14 @@ function viewNext() {
     var other = D.model.sortItems(ready.filter(function (i) { return ['task', 'document', 'process'].indexOf(i.meta.type || 'task') < 0; }));
     if (other.length) b += D.views.vSec('k-other', 'Other', D.views.rowsOf(other));
   } else {
-    b += D.views.vSec('all', 'All actions', D.views.rowsOf(D.model.sortItems(ready)), { empty: 'Nothing to do. Enjoy it.' });
+    b += D.views.vSec('all', 'All actions', D.views.rowsOf(D.model.sortItems(ready)), { empty: none });
   }
   if (blocked.length) b += D.views.vSec('blocked', 'Waiting on a dependency', D.views.rowsOf(D.model.sortItems(blocked)), { hint: 'each can start when its dependency is done' });
-  if (!b) b = D.views.vSec('all', 'All actions', [], { empty: 'Nothing to do. Enjoy it.' });
+  if (!b) b = D.views.vSec('all', 'All actions', [], { empty: none });
   var tools = '<div class="seg" role="group" aria-label="Group by">' + [['project', 'By project'], ['kind', 'By kind'], ['none', 'One list']].map(function (g) {
     return '<button type="button" data-act="group" data-v="' + g[0] + '"' + D.views.pressed(S.group === g[0]) + '>' + g[1] + '</button>';
   }).join('') + '</div>';
-  return { title: 'Next actions', sub: ready.length + ' you can do now · ' + blocked.length + ' waiting on a dependency', tools: tools, qa: true, body: '<div class="list">' + b + '</div>' };
+  return { title: 'Next actions', sub: ready.length + ' you can do now · ' + blocked.length + ' waiting on a dependency', tools: tools, qa: true, body: '<div class="toolbar" data-k="toolbar">' + vFilters('nf', S.nf) + '</div><div class="list">' + b + '</div>' };
 }
 function viewWaiting() {
   var list = D.model.openList().filter(D.model.isWaiting), by = {};
@@ -218,14 +230,14 @@ function viewFyi() {
   var l = D.model.sortItems(D.model.openList().filter(function (i) { return i.meta.type === 'fyi'; }));
   return { title: 'FYI', sub: D.model.plural(l.length, 'thing') + ' to know. Acknowledge them to file them away.', body: '<div class="list">' + D.views.vSec('fyi', 'To read and file', D.views.rowsOf(l), { empty: 'Nothing to file.' }) + '</div>' };
 }
-var WB_GROUPS = [['urg', 'Urgency'], ['type', 'Type'], ['person', 'Person'], ['project', 'Project'], ['tag', 'Tag']];
-var WB_SORTS = [['urg', 'Sort: urgency'], ['due', 'Sort: due date'], ['new', 'Sort: assigned, newest first'], ['old', 'Sort: assigned, oldest first']];
+var WB_GROUPS = [['none', 'No grouping'], ['urg', 'Urgency'], ['type', 'Type'], ['person', 'Person'], ['project', 'Project'], ['tag', 'Tag']];
+var WB_SORTS = [['id', 'Sort: ID'], ['urg', 'Sort: urgency'], ['due', 'Sort: due date'], ['new', 'Sort: assigned, newest first'], ['old', 'Sort: assigned, oldest first']];
 function viewAll() {
-  var o = { group: S.wb.group, sort: S.wb.sort, tag: S.wb.tag, q: S.wq.trim(), prjName: D.model.prjName };
+  var o = Object.assign(filterOf(S.wb), { group: S.wb.group, sort: S.wb.sort, q: S.wq.trim(), prjName: D.model.prjName }), narrowed = o.q || o.tag || o.prjs;
   var groups = workbench(D.model.openList(), o), ro = { showTags: true, hideProject: o.group === 'project', hidePerson: o.group === 'person' };
   var seen = {}, n = 0, extra = [], b = '';
   var also = function (key, title, list) {
-    var l = list.filter(function (i) { return (!o.tag || tagsOf(i).indexOf(o.tag) >= 0) && itemMatch(i, o.q, D.model.prjName) !== null; });
+    var l = list.filter(function (i) { return inFilter(i, o) && itemMatch(i, o.q, D.model.prjName) !== null; });
     if (l.length) extra.push(l.length + ' ' + (key === 'wb-inbox' ? 'in the inbox' : 'done'));
     return l.length ? D.views.vSec(key, title, D.views.rowsOf(l, { showTags: true })) : '';
   };
@@ -233,15 +245,13 @@ function viewAll() {
   if (o.q) b += also('wb-inbox', 'Inbox', D.model.inboxList());
   groups.forEach(function (g) { g.items.forEach(function (i) { if (!seen[i.id]) { seen[i.id] = 1; n++; } }); b += D.views.vSec('wb-' + g.key, g.label, D.views.rowsOf(g.items, ro)); });
   if (o.q) b += also('wb-done', 'Done', S.m.done.items.slice().reverse());
-  if (!b) b = '<div class="empty">' + (o.q || o.tag ? 'Nothing matches.' : 'No open items.') + '</div>';
-  var tags = D.model.allTags(); if (o.tag && tags.indexOf(o.tag) < 0) tags.push(o.tag);
+  if (!b) b = '<div class="empty">' + (narrowed ? 'Nothing matches.' : 'No open items.') + '</div>';
   var tools = '<div class="seg" role="group" aria-label="Group by">' + WB_GROUPS.map(function (g) {
     return '<button type="button" data-act="wb-group" data-v="' + g[0] + '"' + D.views.pressed(o.group === g[0]) + '>' + g[1] + '</button>';
   }).join('') + '</div>';
   var bar = '<div class="toolbar" data-k="toolbar"><label class="sr" for="wb-q">Search items</label><input id="wb-q" class="in" type="search" autocomplete="off" data-in="wq" value="' + D.views.esc(S.wq) + '" placeholder="Search items, descriptions, comments, people…" style="min-width:min(320px,100%)">' +
-    '<label class="sr" for="wb-sort">Sort within each group</label><select id="wb-sort" class="in" data-ch="wb-sort">' + D.views.opts(WB_SORTS, o.sort) + '</select>' +
-    '<label class="sr" for="wb-tag">Show only one tag</label><select id="wb-tag" class="in" data-ch="wb-tag">' + D.views.opts([['', 'All tags']].concat(tags.map(function (t) { return [t, '#' + t]; })), o.tag) + '</select></div>';
-  var sub = o.q || o.tag ? [D.model.plural(n, 'open item') + ' match' + (n === 1 ? 'es' : '')].concat(extra).join(' · ') : D.model.plural(n, 'open item');
+    '<label class="sr" for="wb-sort">Sort items</label><select id="wb-sort" class="in" data-ch="wb-sort">' + D.views.opts(WB_SORTS, o.sort) + '</select>' + vFilters('wb', S.wb) + '</div>';
+  var sub = narrowed ? [D.model.plural(n, 'open item') + ' match' + (n === 1 ? 'es' : '')].concat(extra).join(' · ') : D.model.plural(n, 'open item');
   return { title: 'All items', sub: sub, tools: tools, qa: true, body: bar + '<div class="list">' + b + '</div>' };
 }
 function viewDone() {

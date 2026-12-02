@@ -24,7 +24,7 @@ How the GTD steps map onto Discerny:
 | Clarify | You clarify each proposal in the UI's inbox: correct a new item if need be, then accept or dismiss it; answer Yes or No to a proposed relationship, person, email address or Priority person; acknowledge the news a skill added, or undo a change it made to a Due date, status or person |
 | Organise | Items carry a type, urgency, person, project and tags; people, projects and systems have their own records, with relationships between them |
 | Reflect | Weekly review page |
-| Engage | Today, Next actions, Waiting for and Upcoming views, and an All items page that groups, sorts and searches everything open |
+| Engage | Today, Next actions, Waiting for and Upcoming views, and an All items page that groups, sorts, filters and searches everything open |
 
 ## Works with any agent and any connector
 
@@ -92,7 +92,7 @@ Every view in the UI, and every item you open in the side panel, has a short Lin
 | `PRJ-0003`, `P-0007`, `SYS-0002` | That project's, person's or system's page |
 | `T-0142` | That item, on the view it belongs on |
 | `waiting-for/T-0142` | That item, on that view |
-| `next-actions?group=kind` | That view as you had set it up: its search or filter text, its grouping, and the side panel's tab |
+| `next-actions?group=kind` | That view as you had set it up: its search, filters, grouping and sorting, and the side panel's tab |
 
 **Copy link**, in the header of each view and of the side panel, copies the Link to where you are. It's the short Link, so you can paste it into a note, a chat or your agent.
 
