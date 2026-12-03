@@ -119,7 +119,7 @@ A Link's view and item keep working in later versions of the app. If the item ha
 | `ASK-AGENT.md`, `ASK-AGENT-LOG.md` | The agent queue: requests waiting for your agent, and a record of what it did with them |
 | `FEEDS.md`, `IGNORED.md`, `DISMISSED.md` | Bookkeeping for feed skills: shared settings such as your time zone, how far each feed has been read, what was ignored, so it's never proposed again, and what you dismissed, so the same message isn't proposed twice |
 | `INTERACTIONS.md` | A log of your dealings with people: what you let through the inbox, who you tied to what, and your decisions about Priority people. Discerny keeps it up to date, and it stays on your machine |
-| `SETTINGS.toml` | Settings you edit by hand: how long someone isn't proposed as a Priority person after you demote them or say No (`pause-days`), and how the Interaction score counts. A setting that's missing or invalid uses its default, `discern check` reports an invalid one, and the UI tells you which it ignored. Discerny never writes this file, and a change applies when you reload the page |
+| `SETTINGS.toml` | Settings you edit by hand: how long someone isn't proposed as a Priority person after you demote them or say No (`pause-days`), how the Interaction score counts, and your own types of project and system, added to the built-in ones (`project-types` and `system-types`). A setting that's missing or invalid uses its default, `discern check` reports an invalid one, and the UI tells you which it ignored. Discerny never writes this file, and a change applies when you reload the page |
 | `REFRESH-LOG.md` | A record of each feed-skill run, created on the first run |
 | `drafts/` | Messages your agent drafted for you. They are never sent |
 
@@ -138,6 +138,8 @@ A Link's view and item keep working in later versions of the app. If the item ha
 | `config.toml` | The app folder's settings, per computer. Settings for how your data is read are in `SETTINGS.toml`, in your data folder. `data_folder` says where your data folder is, so your agent and the skills can find it; `discern connect` and `discern new` write it, and leave the rest of the file as you wrote it |
 
 `discerny.html`, with `ui/`, is the UI: Today, Inbox, Next actions, Waiting for, Upcoming, FYI, All items, Projects, People, Systems, Weekly review, Done and an Agent page, with search (Ctrl K), undo and dark mode.
+
+When a task or a proposal turns out to need a series of tasks, open it and choose *Convert to Deliverable*. That makes a project of type deliverable, with the item's title, description, URLs and related systems, and the people on the item named in its description. The item stays as the deliverable's first task, to define its scope. Undo puts everything back.
 
 You choose your Priority people, whose messages feed skills always capture. Promote or Demote anyone on the People page or their record, and filter People to see who's on the list. Your manager always counts. Skills can propose adding someone, but never removing them, and they won't propose someone again for a while after you demote them or say No: 28 days, unless you change `pause-days` in `SETTINGS.toml`.
 

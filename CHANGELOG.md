@@ -16,6 +16,7 @@ What's changed in Discerny, newest first. Each line is one build. A dated sectio
 - Once you've allowed the Discerny helper, a source skill no longer stops to ask your approval each time it hands the helper data, except in Windows PowerShell 5.1.
 - Sources are now called feeds: SOURCES.md becomes FEEDS.md, and each time or duration in it says which it is (read-till-utc in place of watermark, overlap-duration in place of overlap). The Upgrade renames everything in your data folder, including what's waiting in your Inbox.
 - Every item in a list now shows an icon for its type. Next actions can be filtered by project and tag, and All items by project too. All items now opens as one list in ID order, and you can still group and sort it as before.
+- Convert to Deliverable turns an open item or a proposal into a project with that item as its first task, and you can add your own project and system types under `[lists]` in `SETTINGS.toml`.
 
 ## 0.4.0.11 (2026-11-04)
 

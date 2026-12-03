@@ -741,6 +741,15 @@ test('SET reads live, and only setSettings changes it', () => {
   assert.throws(() => { 'use strict'; M.SET = {}; }, TypeError);
 });
 
+test('a Record\'s types are the built-in ones, then the User\'s own from SETTINGS.toml', () => {
+  const D = loadModel(), M = D.model;
+  assert.deepEqual(M.typesOf('PRJ'), ['project', 'workstream', 'pod', 'deliverable']);
+  assert.deepEqual(M.typesOf('SYS'), ['platform', 'pipeline', 'registry', 'application', 'instrument', 'other']);
+  M.setSettings(D.core.readSettings('[lists]\nproject-types = "programme, Pod, case study"\nsystem-types = "database"\n'));
+  assert.deepEqual(M.typesOf('PRJ'), ['project', 'workstream', 'pod', 'deliverable', 'programme', 'case study'], 'a built-in one isn\'t offered twice');
+  assert.deepEqual(M.typesOf('SYS'), ['platform', 'pipeline', 'registry', 'application', 'instrument', 'other', 'database']);
+});
+
 test('layout is read from S.width, with no window to ask', () => {
   const { S, isRail, isDrawer, panelOpen } = loadModel().model;
   S.side = 'auto';
@@ -814,7 +823,7 @@ const STARTER = {
 
 // A fresh copy of ops over the concerns before it, in Node, on an in-memory folder, with nothing from the DOM. Each redraw and toast is recorded.
 function loadOps({ folder = { ...STARTER } } = {}) {
-  const events = [], timers = [], writes = [];
+  const events = [], timers = [], writes = [], refuse = new Set(); // refuse: the files that can't be written for now
   let mod = 1;
   const mods = {};
   const load = new Function('fetch', 'setTimeout', 'clearTimeout', 'console', 'localStorage',
@@ -827,13 +836,13 @@ function loadOps({ folder = { ...STARTER } } = {}) {
       if (!(n in folder) && !(o && o.create)) throw notThere();
       return {
         getFile: async () => ({ lastModified: mods[n] || 0, text: async () => folder[n] || '' }),
-        createWritable: async () => ({ write: async (t) => { folder[n] = t; mods[n] = ++mod; writes.push(n); events.push('wrote ' + n); }, close: async () => {}, abort: async () => {} }),
+        createWritable: async () => ({ write: async (t) => { if (refuse.has(n)) throw new Error('in use'); folder[n] = t; mods[n] = ++mod; writes.push(n); events.push('wrote ' + n); }, close: async () => {}, abort: async () => {} }),
       };
     },
     getDirectoryHandle: async () => { throw notThere(); },
   });
   D.files.install('redraw', () => { events.push('redraw'); });
-  return { D, O: D.ops, S: D.model.S, Q: D.files.Q, folder, events, timers, writes };
+  return { D, O: D.ops, S: D.model.S, Q: D.files.Q, folder, events, timers, writes, refuse };
 }
 // Waits for the queue to finish. With naps, it also runs the short timers a job is asleep on while it rereads a file.
 async function drained(t, { naps = false } = {}) {
@@ -1048,6 +1057,115 @@ test('the Side panel\'s extra operations change the Record and restore it', asyn
   assert.match(t.folder['PROJECTS.md'], /- Gadgets \{id: PRJ-0002/);
 });
 
+// A folder with an Item to convert: T-0042 in TASKS.md, or in INBOX.md as a Proposal
+const AUDIT = '- [ ] T-0042 Supplier audit pack {type: task; who: Bo Example; tags: audit; due-date: 2026-01-10; dependencies: T-0001; interaction: message}\n  - origin: an email\n  - description: What the auditors asked for\n    and when\n  - link: [Brief](https://example.com/brief)\n  - link: https://example.com/list\n  - feed-key: outlook|abc\n  - comment: {added-datetime: 2026-01-01 09:00; author: email}\n    They called again\n  - [ ] Find last year\'s\n';
+const toConvert = (inbox) => ({
+  ...STARTER,
+  'TASKS.md': STARTER['TASKS.md'].replace('next-id: 5', 'next-id: 43').replace('status: waiting; who: Bo Example', 'who: Bo Example; status: waiting') + (inbox ? '' : AUDIT),
+  'INBOX.md': inbox ? '# Inbox\n\n' + AUDIT + '\n## Changes\n' : STARTER['INBOX.md'],
+  'PROJECTS.md': '# Projects\n\n<!-- next-id: 9 -->\n\n- Widgets {id: PRJ-0001; type: project; status: active}\n',
+  'PEOPLE.md': '# People\n\n<!-- next-id: 4 -->\n## Us\n- Ann Example {id: P-0001}\n- Bo Example {id: P-0002}\n- Cy Example {id: P-0003}\n',
+  'SYSTEMS.md': '# Systems\n\n<!-- next-id: 3 -->\n- Press {id: SYS-0001; type: platform; status: live}\n- Store {id: SYS-0002; type: other; status: live}\n',
+  'RELATIONSHIPS.md': '# Relationships\n\n- T-0042 -> SYS-0002 {kind: concerns}\n- T-0001 ~ T-0042 {kind: related}\n- T-0042 -> P-0003 {kind: involves}\n- T-0001 -> SYS-0001 {kind: concerns}\n',
+});
+const convert = (t, id, relLines) => { const st = {}; t.O.commit(t.O.OPS.convert(id, relLines || [], '2026-01-05 10:00', st), { toast: 'Converted', undo: t.O.OPS.unconvert(id, relLines || [], st) }); return st; };
+const CONVERTED = '- [ ] T-0042 Define the scope of PRJ-0009 Supplier audit pack {type: task; who: Bo Example; projects: PRJ-0009; tags: audit; due-date: 2026-01-10; dependencies: T-0001; interaction: message}\n  - origin: an email\n  - feed-key: outlook|abc\n  - comment: {added-datetime: 2026-01-01 09:00; author: email}\n    They called again\n  - comment: {added-datetime: 2026-01-05 10:00; author: user}\n    Converted into PRJ-0009.\n  - [ ] Find last year\'s';
+const DELIVERABLE = '- Supplier audit pack {id: PRJ-0009; type: deliverable; status: active}\n  - description: What the auditors asked for\n    and when\n    \n    People: Bo Example, Cy Example\n  - link: [Brief](https://example.com/brief)\n  - link: https://example.com/list';
+const CONVERTED_RELS = '- PRJ-0009 -> SYS-0002 {kind: uses}\n- T-0001 ~ T-0042 {kind: related}\n- T-0042 -> P-0003 {kind: involves}\n- T-0001 -> SYS-0001 {kind: concerns}\n';
+const lf = (s) => s.replace(/\r\n/g, '\n');
+const noBlanks = (s) => lf(s).replace(/\n{2,}/g, '\n').trim(); // saving an Item drops the blank line above it
+// What Undo leaves: every file as it was, but for the number the Deliverable used up
+const sameAsBefore = (t, before) => {
+  for (const f of Object.keys(before)) assert.equal(noBlanks(t.folder[f]), noBlanks(f === 'PROJECTS.md' ? before[f].replace('next-id: 9', 'next-id: 10') : before[f]), f);
+};
+
+test('converting an open Task makes the Deliverable, and leaves the Task to define its scope', async () => {
+  const t = await opened({ folder: toConvert(false) });
+  convert(t, 'T-0042');
+  await drained(t);
+  assert.ok(lf(t.folder['TASKS.md']).includes(CONVERTED), t.folder['TASKS.md']);
+  assert.ok(lf(t.folder['PROJECTS.md']).includes(DELIVERABLE), t.folder['PROJECTS.md']);
+  assert.match(t.folder['PROJECTS.md'], /next-id: 10 /);
+  assert.ok(lf(t.folder['RELATIONSHIPS.md']).includes(CONVERTED_RELS), t.folder['RELATIONSHIPS.md']);
+  assert.equal(t.folder['INTERACTIONS.md'], STARTER['INTERACTIONS.md'], 'nothing new happened with anyone');
+});
+
+test('undoing a conversion puts the Task, the Record and the Relationships back', async () => {
+  const before = toConvert(false), t = await opened({ folder: { ...before } });
+  convert(t, 'T-0042');
+  await drained(t);
+  t.O.undoLast();
+  await drained(t);
+  sameAsBefore(t, before);
+});
+
+test('converting a Proposal accepts it too, and Undo puts it back in the Inbox', async () => {
+  const before = toConvert(true), t = await opened({ folder: { ...before } });
+  convert(t, 'T-0042', ['- T-0003 ~ T-0042 {kind: related}']);
+  await drained(t);
+  assert.ok(lf(t.folder['TASKS.md']).includes(CONVERTED), t.folder['TASKS.md']);
+  assert.doesNotMatch(t.folder['INBOX.md'], /T-0042/);
+  assert.ok(lf(t.folder['PROJECTS.md']).includes(DELIVERABLE));
+  assert.ok(lf(t.folder['RELATIONSHIPS.md']).includes(CONVERTED_RELS + '- T-0003 ~ T-0042 {kind: related}'), t.folder['RELATIONSHIPS.md']);
+  assert.match(t.folder['INTERACTIONS.md'], /P-0002 message[^\n]*T-0042/);
+  assert.match(t.folder['INTERACTIONS.md'], /P-0003 linked[^\n]*T-0042/);
+  t.O.undoLast();
+  await drained(t);
+  const log = t.folder['INTERACTIONS.md'];
+  assert.doesNotMatch(log, /T-0042/);
+  sameAsBefore(t, { ...before, 'INTERACTIONS.md': log });
+});
+
+test('a conversion keeps the Projects an Item has, makes it a Task, and never reuses a Record of the same name', async () => {
+  const folder = { ...STARTER, 'TASKS.md': '# Tasks\n\n<!-- next-id: 3 -->\n- [ ] T-0001 Widgets {type: fyi; urgency: fyi; projects: PRJ-0001}\n- [ ] T-0002 Stand-up {type: meeting}\n' };
+  const t = await opened({ folder });
+  convert(t, 'T-0001');
+  convert(t, 'T-0002');
+  await drained(t);
+  assert.match(t.folder['TASKS.md'], /T-0001 Define the scope of PRJ-0002 Widgets \{type: task; projects: PRJ-0001, PRJ-0002; urgency: this week\}/);
+  assert.match(t.folder['PROJECTS.md'], /- Widgets \{id: PRJ-0001; type: project; status: active\}\r?\n- Widgets \{id: PRJ-0002; type: deliverable; status: active\}/);
+  assert.doesNotMatch(t.folder['PROJECTS.md'], /description|Stand-up/);
+  assert.match(t.folder['TASKS.md'], /T-0002 Stand-up \{type: meeting\}/);
+});
+
+test('a conversion takes the next free number in the files when the one on screen has just been used', async () => {
+  const t = await opened({ folder: toConvert(false) });
+  t.folder['PROJECTS.md'] = t.folder['PROJECTS.md'].replace('next-id: 9', 'next-id: 10') + '- Other {id: PRJ-0009; type: project; status: active}\n';
+  convert(t, 'T-0042');
+  await drained(t);
+  assert.match(t.folder['PROJECTS.md'], /- Other \{id: PRJ-0009[^\n]*\n- Supplier audit pack \{id: PRJ-0010;/);
+  assert.match(t.folder['TASKS.md'], /T-0042 Define the scope of PRJ-0010 Supplier audit pack \{[^\n]*projects: PRJ-0010;/);
+  assert.match(t.folder['TASKS.md'], /Converted into PRJ-0010\./);
+  assert.match(t.folder['RELATIONSHIPS.md'], /- PRJ-0010 -> SYS-0002 \{kind: uses\}/);
+  t.O.undoLast();
+  await drained(t);
+  assert.match(t.folder['PROJECTS.md'], /- Other \{id: PRJ-0009/);
+  assert.doesNotMatch(t.folder['PROJECTS.md'], /Supplier audit pack/);
+  assert.match(t.folder['TASKS.md'], /T-0042 Supplier audit pack/);
+});
+
+for (const inbox of [false, true]) for (const fails of ['TASKS.md', 'RELATIONSHIPS.md'].concat(inbox ? ['INBOX.md', 'INTERACTIONS.md'] : [])) {
+  test('a conversion of ' + (inbox ? 'a Proposal' : 'an open Task') + ' that stops at ' + fails + ' is finished by Retry, and still undoes', async () => {
+    const before = toConvert(inbox), whole = await opened({ folder: { ...before } }), t = await opened({ folder: { ...before } });
+    convert(whole, 'T-0042');
+    await drained(whole);
+    t.refuse.add(fails);
+    convert(t, 'T-0042');
+    await drained(t);
+    assert.ok(t.Q.blocked);
+    assert.match(t.folder['PROJECTS.md'], /PRJ-0009/, 'some of it was saved');
+    t.refuse.clear();
+    t.Q.blocked = null;
+    t.D.files.kick();
+    await drained(t);
+    assert.deepEqual(t.folder, whole.folder);
+    t.O.undoLast();
+    await drained(t);
+    sameAsBefore(t, { ...before, 'INTERACTIONS.md': t.folder['INTERACTIONS.md'] });
+    assert.doesNotMatch(t.folder['INTERACTIONS.md'], /T-0042/);
+  });
+}
+
 // ---------------------------------------------------------------- links as it runs
 
 // A fresh copy of links over the concerns it may use, in Node, with a small model and an address of its own. ops isn't loaded: links has no need of it.
@@ -1242,6 +1360,44 @@ test('page() draws the app when the folder is read, and the gate when it isn\'t'
   S.ready = true;
   S.m = null;
   assert.match(V.page(), /data-k="gate"/);
+});
+
+test('the page offers the User\'s own types wherever it offers a type, and keeps one it doesn\'t know', () => {
+  const { D, V, S } = loadViews();
+  D.model.setSettings(D.core.readSettings('[lists]\nproject-types = "programme"\nsystem-types = "database"\n'));
+  S.m.systems = D.core.eParse('# Systems\n\n- Press {id: SYS-0009; type: platform; status: live}\n');
+  S.ver++;
+  const offered = (id) => {
+    const select = new RegExp('<select id="' + id + '"[^]*?</select>').exec(V.page());
+    assert.ok(select, id);
+    return [...select[0].matchAll(/<option value="([^"]*)"/g)].map(m => m[1]);
+  };
+  for (const [kind, view, rec, extra] of [['PRJ', 'projects', 'PRJ-0001', 'programme'], ['SYS', 'systems', 'SYS-0009', 'database']]) {
+    S.view = view; S.adding = kind; S.sel = null; S.panel = false;
+    assert.equal(offered('add-type').at(-1), extra, 'adding a ' + kind);
+    S.adding = null; S.sel = rec; S.panel = true; S.tab = 'details';
+    const e = D.model.entById(rec);
+    e.meta.type = extra;
+    assert.equal(offered('ef-type').at(-1), extra, rec);
+    e.meta.type = 'Something Else';
+    assert.deepEqual(offered('ef-type').slice(-2), [extra, 'Something Else'], rec);
+    assert.match(V.page(), /<option value="Something Else" selected/);
+  }
+});
+
+test('the Side panel offers Convert to Deliverable on an open Item and a Proposal, but not a Meeting or a done Item', () => {
+  const { D, V, S } = loadViews();
+  const offers = (id) => { S.sel = id; S.panel = true; S.tab = 'details'; const p = V.page(); assert.match(p, /id="f-title"/, id); return p.includes('data-act="convert" data-id="' + id + '"'); };
+  S.view = 'all';
+  assert.equal(offers('T-0001'), true);
+  assert.equal(offers('T-0002'), true);
+  D.model.item('T-0001').meta.type = 'meeting';
+  D.model.item('T-0002').meta.type = 'meeting';
+  assert.equal(offers('T-0001'), false);
+  assert.equal(offers('T-0002'), false);
+  S.m.done = D.core.parse('# Done\n\n- [x] T-0009 Sent {type: task; done-date: 2026-01-01}\n');
+  S.ver++;
+  assert.equal(offers('T-0009'), false);
 });
 
 test('every View draws from state alone, and drawing changes nothing', () => {
@@ -1686,6 +1842,29 @@ test('Done, Reopen and Accept move the Item and say so, and Accept moves on to t
   assert.equal(D.model.whereOf('T-0002'), 'open');
   assert.match(S.toasts.at(-1).text, /^Accepted T-0002 into /);
   assert.equal(S.sel, null, 'nothing left to clarify');
+});
+
+test('Convert to Deliverable says what it made, undoes, and moves on to the next Proposal', () => {
+  const { D, I, S } = loadInput();
+  const el = (id) => ({ getAttribute: (n) => (n === 'data-id' ? id : null) });
+  I.ACT.convert(el('T-0001'));
+  assert.equal(D.model.entById('PRJ-0002').meta.type, 'deliverable');
+  assert.equal(D.model.item('T-0001').title, 'Define the scope of PRJ-0002 Order the widgets');
+  assert.equal(S.toasts.at(-1).text, 'Made PRJ-0002. T-0001 is now its first task, to define its scope.');
+  D.ops.undoLast();
+  assert.equal(D.model.item('T-0001').title, 'Order the widgets');
+  S.view = 'inbox'; S.sel = 'T-0002'; S.panel = true; S.dismissFor = 'T-0002';
+  S.suggestOn['T-0002|T-0001'] = true;
+  I.ACT.convert(el('T-0002'));
+  assert.equal(D.model.whereOf('T-0002'), 'open');
+  assert.match(S.toasts.at(-1).text, /^Made PRJ-0003\. Accepted T-0002 as its first task, to define its scope\.$/);
+  assert.deepEqual([S.sel, S.dismissFor], [null, null], 'nothing left to clarify');
+  D.ops.undoLast();
+  assert.equal(D.model.whereOf('T-0002'), 'inbox');
+  D.model.item('T-0001').meta.type = 'meeting';
+  const toasts = S.toasts.length;
+  I.ACT.convert(el('T-0001'));
+  assert.equal(S.toasts.length, toasts, 'a Meeting can\'t be converted');
 });
 
 test('Dismiss as Duplicate only opens the search; Already handled accepts and completes', () => {

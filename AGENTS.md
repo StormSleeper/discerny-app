@@ -36,7 +36,7 @@ This file is the contract for any agent that reads or edits a Discerny data fold
 | `DONE.md` | Completed items | `feed-key:` lines, by feed skills; otherwise only when asked |
 | `INBOX.md` | Proposals from feed skills, waiting for the user to clarify them: new items, then changes under `## Changes` | during a run, and when the user asks about the inbox |
 | `PEOPLE.md` | One record per person: company, department, title, manager, Description, Comments, change history | when a person is involved |
-| `PROJECTS.md` | One record per project, workstream or pod (`PRJ-####`) | when an item has `projects` or a project is named |
+| `PROJECTS.md` | One record per project, workstream, pod or deliverable (`PRJ-####`) | when an item has `projects` or a project is named |
 | `SYSTEMS.md` | One record per system or platform (`SYS-####`) | when a system is involved |
 | `RELATIONSHIPS.md` | One line per relationship between items and records | search by ID |
 | `REFERENCE.md` | Web addresses, people's details and other things to look up, not act on | on demand |
@@ -48,7 +48,7 @@ This file is the contract for any agent that reads or edits a Discerny data fold
 | `REFRESH-LOG.md` | Reports of feed-skill runs, newest last (created on the first run) | append only; read when asked |
 | `drafts/` | Messages you drafted for the user (`<ID>-<slug>.md`). Never sent | when asked |
 | `INTERACTIONS.md` | The log of Interactions, the events the user has let through the inbox, and their decisions about Priority people. See "Interactions" | never to edit; `discern interaction` adds to it |
-| `SETTINGS.toml` | The user's settings for this folder: the Priority pause, and how the Interaction score counts. See "Settings" | when the user asks about a setting; the helper reads it for you |
+| `SETTINGS.toml` | The user's settings for this folder: the Priority pause, how the Interaction score counts, and the user's own project and system types. See "Settings" | when the user asks about a setting; the helper reads it for you |
 | `DISCERNY.md` | What the folder is, and its Format version as `<!-- format: <version> -->`. No file, or no comment, means 0.1.0.0. `discern check` reports it. Only an Upgrade changes it; never edit it | never; run `discern check` |
 
 ### In the app folder
@@ -137,7 +137,7 @@ Every item and record has at most one Description and any number of Comments.
 ## Projects and systems (PROJECTS.md, SYSTEMS.md)
 
 ```
-- Title {id: PRJ-0001; type: project|workstream|pod; parent: PRJ-0000; status: active|on hold|done}
+- Title {id: PRJ-0001; type: project|workstream|pod|deliverable; parent: PRJ-0000; status: active|on hold|done}
   - description: what the project is
   - link: [label](https://…)
   - comment: {added-datetime: YYYY-MM-DD HH:MM; author: agent}
@@ -148,6 +148,8 @@ Every item and record has at most one Description and any number of Comments.
 ```
 
 - Optional `## Group` headings.
+- `type` may also be one of the user's own, from `[lists]` in `SETTINGS.toml` (see "Settings"). Leave a type you don't know as it is written.
+- A **deliverable** is a project for one outcome that needs a series of related items. The user can convert an open item or a proposal, but not a meeting, into one in the UI, which accepts the proposal too. The deliverable is a new project with the item's title, and takes its Description, its `link:` lines and its relationships to systems, as `uses`. A project has no field for people and no relationship to them, so the item's `who` and the people it `involves` are copied to the end of the Description, as `People: Jo Example, Sam Example`. The item keeps its ID and everything else, and becomes the deliverable's first task, "Define the scope of PRJ-#### <its title>", with the deliverable in its `projects` and a Comment from `user`, "Converted into PRJ-####."
 - News about a system goes on the system in `SYSTEMS.md`, as a Comment, not on an item.
 - When a project's Description passes about ten lines, move it to `projects/<name>.md` and leave a `link:` to it on the project.
 
@@ -292,7 +294,7 @@ It takes a name, address, handle or P-ID, writes today's date, and refuses someo
 
 ## Settings (SETTINGS.toml)
 
-`SETTINGS.toml` holds the settings for how this data folder is read, in the same subset of TOML as `config.toml`: comments, `[table]` headings and `key = value`. It has no decimals, so every value is a whole number. It belongs to the data folder, so every computer that opens the folder uses the same settings. `config.toml` says which folder this app is connected to, and belongs to the app folder.
+`SETTINGS.toml` holds the settings for how this data folder is read, in the same subset of TOML as `config.toml`: comments, `[table]` headings and `key = value`. It has no decimals, so every value is a whole number, except in `[lists]`, where each is a string in quotes. It belongs to the data folder, so every computer that opens the folder uses the same settings. `config.toml` says which folder this app is connected to, and belongs to the app folder.
 
 ```toml
 [priority]
@@ -309,12 +311,17 @@ comment = 2
 linked = 2
 reply = 1
 done = 1
+
+[lists]               # the user's own types, such as "programme, study"
+project-types = ""
+system-types = ""
 ```
 
 - The values above are the built-in defaults. A missing file or key uses the default, with no notice and no `discern check` error.
 - An invalid value uses the default too. `discern check` reports its line as an error, and the UI shows a notice saying which setting it ignored. Only that line is ignored: the rest still count.
 - `discern check` warns about a key it doesn't know.
 - `pause-days` sets the Priority pause. `half-life-days` and `[weights]` set how the Interaction score counts (see "Interactions"). `high-percent` and `min-people` set the two review filters on the UI's People page. Scored people are those with at least one Interaction, leaving out the user and anyone marked as left. "High score, not Priority" is the top `high-percent` of them who aren't Priority people. "Priority, low score" is the Priority people below their median, including anyone with no Interactions and never the user's manager. With fewer than `min-people` scored people, both say there isn't enough history yet.
+- `[lists]` adds the user's own types to the built-in ones for projects and systems, and never replaces them. Each is one string of names with commas between, and a name can't contain `;`, `{` or `}`. The UI offers them wherever it offers a type. Item types and every status are fixed, because the UI depends on them. Taking a name out leaves the records that use it as they are.
 - The UI never writes this file, and reads it when it opens the folder, so a change applies on the next reload. The helper reads it on every command.
 - It's the user's to edit. Change it only when they ask you to, and never to get past a `discern check` error they haven't seen.
 

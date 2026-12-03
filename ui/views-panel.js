@@ -206,12 +206,12 @@ function panelTask(i) {
         var cid = 'sg-' + g.id, on = !!S.suggestOn[id + '|' + g.id];
         return '<div class="subrow"><input type="checkbox" id="' + cid + '" data-ch="suggest" data-id="' + id + '" data-v="' + g.id + '"' + (on ? ' checked' : '') + '><label for="' + cid + '"><span class="id">' + g.id + '</span> ' + D.views.esc(g.title) + ' <span class="hint">· ' + D.views.esc(g.why) + '</span></label></div>';
       }).join('') + '<div class="hint">Tick an item to relate it when you accept.</div></div>';
-      tail += '<div class="foot" data-k="foot-inbox">' + D.views.bt('Accept', 'accept', { id: id, cls: 'primary' }) + D.views.bt('Dismiss…', 'dismiss-open', { id: id, attrs: ' aria-expanded="' + (S.dismissFor === id) + '"' }) + (pos >= 0 ? '<span class="hint">' + (pos + 1) + ' of ' + il.length + ' in the inbox</span>' : '') + '</div>';
+      tail += '<div class="foot" data-k="foot-inbox">' + D.views.bt('Accept', 'accept', { id: id, cls: 'primary' }) + D.views.bt('Dismiss…', 'dismiss-open', { id: id, attrs: ' aria-expanded="' + (S.dismissFor === id) + '"' }) + (canConvert(i) ? D.views.bt('Convert to Deliverable', 'convert', { id: id }) : '') + (pos >= 0 ? '<span class="hint">' + (pos + 1) + ' of ' + il.length + ' in the inbox</span>' : '') + '</div>';
       if (S.dismissFor === id && S.dismissAt === 'panel') tail += D.views.vReasons(id);
     } else {
       var canM = i.meta.type !== 'meeting';
       if (!done || canM) tail += '<div class="foot" data-k="foot-del">' + (canM ? D.views.bt('Merge a duplicate into this…', 'merge-open', { id: id, cls: 'sm', attrs: ' aria-expanded="' + (S.mergeFor === id) + '"' }) : '') +
-        (done ? '' : D.views.bt('Delete task', 'del', { id: id, cls: 'danger sm' }) + '<span class="hint">You can undo for a few seconds.</span>') + '</div>';
+        (done ? '' : (canConvert(i) ? D.views.bt('Convert to Deliverable', 'convert', { id: id, cls: 'sm' }) : '') + D.views.bt('Delete task', 'del', { id: id, cls: 'danger sm' }) + '<span class="hint">You can undo for a few seconds.</span>') + '</div>';
       if (canM) tail += vMerge(id);
     }
     h += tabPanel('details', f + sb + ctx + tail);
@@ -250,7 +250,7 @@ function panelEnt(e) {
   if (S.tab === 'links') h += tabPanel('links', vLinked(id) + vLinkAdd(id, false));
   else if (S.tab === 'claude') h += tabPanel('claude', vClaudeTab(id));
   else {
-    var types = kindDef.types.slice(); if (e.meta.type && types.indexOf(e.meta.type) < 0) types.push(e.meta.type);
+    var types = D.model.typesOf(kind); if (e.meta.type && types.indexOf(e.meta.type) < 0) types.push(e.meta.type);
     var sts = kindDef.sts.slice(); if (e.meta.status && sts.indexOf(e.meta.status) < 0) sts.push(e.meta.status);
     var ex = D.model.entDesc(id);
     var parents = [['', kind === 'PRJ' ? '(no parent project)' : '(not part of another system)']].concat(D.model.entsOf(kind).filter(function (x) { return x.meta.id && ex.indexOf(x.meta.id) < 0; }).map(function (x) { return [x.meta.id, kind === 'PRJ' ? D.model.entPath(x.meta.id) : x.name]; }));

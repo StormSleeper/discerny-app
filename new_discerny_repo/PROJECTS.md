@@ -1,5 +1,5 @@
 # Projects
-<!-- One record per project, workstream or pod. IDs are permanent and never reused. -->
+<!-- One record per project, workstream, pod or deliverable. IDs are permanent and never reused. -->
 <!-- next-id: 2 -->
 
 - Discerny Setup {id: PRJ-0001; type: project; status: active}

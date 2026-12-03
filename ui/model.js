@@ -5,7 +5,7 @@
 
 /* ===================== constants ===================== */
 var EDEF = {
-  PRJ: { file: 'PROJECTS.md', key: 'projects', word: 'project', Word: 'Project', types: ['project', 'workstream', 'pod'], sts: ['active', 'on hold', 'done'], pk: 'parent' },
+  PRJ: { file: 'PROJECTS.md', key: 'projects', word: 'project', Word: 'Project', types: ['project', 'workstream', 'pod', 'deliverable'], sts: ['active', 'on hold', 'done'], pk: 'parent' },
   SYS: { file: 'SYSTEMS.md', key: 'systems', word: 'system', Word: 'System', types: ['platform', 'pipeline', 'registry', 'application', 'instrument', 'other'], sts: ['live', 'in build', 'delayed', 'retired'], pk: 'part-of' }
 };
 // a Record's type or status as the page shows it: the file's lowercase value with a capital first letter
@@ -49,6 +49,11 @@ var S = {
 var SET = readSettings('');
 function setSettings(s) { SET = s; }
 function pauseDays() { return SET.values.priority['pause-days']; }
+// the types a Record can be given: the built-in ones, then the User's own
+function typesOf(kind) {
+  var own = EDEF[kind].types;
+  return own.concat(SET.values.lists[EDEF[kind].word + '-types'].filter(function (t) { return own.indexOf(t.toLowerCase()) < 0; }));
+}
 
 /* ===================== finding an Item or Record, whichever files hold it ===================== */
 var ANY = ['tasks', 'inbox', 'done'];
@@ -619,7 +624,7 @@ D.model = {
   EDEF: EDEF, cap: cap,
   pad2: pad2, todayStr: todayStr, nowStamp: nowStamp, lsSet: lsSet, lsJson: lsJson,
   S: S,
-  get SET() { return SET; }, setSettings: setSettings, pauseDays: pauseDays,
+  get SET() { return SET; }, setSettings: setSettings, pauseDays: pauseDays, typesOf: typesOf,
   ANY: ANY, fItem: fItem, recIn: recIn, ALIAS: ALIAS, aliasNews: aliasNews, rid: rid, entIn: entIn, idNum: idNum,
   MONL: MONL, isDay: isDay, pd: pd, addDays: addDays, addWorkdays: addWorkdays, dd: dd, timeOf: timeOf, fmt: fmt,
   fmtY: fmtY, fmtLong: fmtLong, fmtDT: fmtDT, relDays: relDays, mondayOf: mondayOf, isoWeek: isoWeek, plural: plural,

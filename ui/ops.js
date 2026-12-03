@@ -83,6 +83,8 @@ function op(label, keys, fn) { return { label: label, keys: keys, fn: fn }; }
 var MERGE_KEYS = ['tasks', 'inbox', 'done', 'rels', 'asks', 'asklog', 'ignored', 'interactions'];
 // What an operation that writes to the Interaction log also needs: who can get credit, and the log.
 var LOG_KEYS = ['people', 'interactions'];
+// projects comes first, so a conversion that stopped part way can be told by its Project
+var CONVERT_KEYS = ['projects', 'tasks', 'inbox', 'done', 'rels'].concat(LOG_KEYS);
 function insertById(items, it) { for (var k = 0; k < items.length; k++) { if (items[k].id > it.id) { items.splice(k, 0, it); return; } } items.push(it); }
 function sortById(items) { items.sort(function (a, b) { return a.id < b.id ? -1 : (a.id > b.id ? 1 : 0); }); }
 function relRefresh(R) { R.rels = rParse(R.lines.join('\n')).rels; }
@@ -156,6 +158,37 @@ function maxTaskId(M) {
 function remapLine(line) { return String(line).replace(/\b(?:T|P|PRJ|SYS)-\d+\b/g, function (x) { return D.model.rid(x); }); }
 function noteAlias(from, to) { if (from && to && from !== to && D.model.rid(from) !== to) { D.model.ALIAS[from] = to; D.model.aliasNews.push([from, to]); } }
 function clash(id, a, b) { var e = new Error(id + ' is used by two different items (“' + a + '” and “' + b + '”). Give one of them a new number in the files, then try again'); e.name = 'IdClash'; return e; }
+// puts back the lines an operation changed, each [before, after or null for one it took out, where it was]
+function swapBack(lines, swaps) {
+  swaps.forEach(function (w) {
+    var k = w[1] === null ? -1 : lines.indexOf(w[1]);
+    if (k >= 0) lines[k] = w[0];
+    else if (lines.indexOf(w[0]) < 0) lines.splice(Math.min(w[2], lines.length && lines[lines.length - 1] === '' ? lines.length - 1 : lines.length), 0, w[0]);
+  });
+  return lines;
+}
+// The ID for a new Project: the one the screen gave it, or the next free one when the files have just used that
+function newPrjId(m, st) {
+  var want = st.want ? D.model.rid(st.want) : null, n = eNextId(m, 'PRJ');
+  if (want && D.model.idNum(want) >= n && !m.ents.some(function (e) { return e.meta.id === want; })) return want;
+  var id = fmtEId('PRJ', n);
+  if (want) noteAlias(want, id); else st.want = id;
+  return id;
+}
+// Takes a conversion back out: the Item as it was and where it was, its Relationships, and no Project
+function convertBack(M, id, relLines, st) {
+  M.rels.lines = swapBack(M.rels.lines, st.swaps);
+  relRefresh(M.rels);
+  OPS.deleteEnt('PRJ', st.id).fn(M);
+  var f = D.model.fItem(M, id);
+  if (f) {
+    M[f.k].items.splice(M[f.k].items.indexOf(f.it), 1);
+    // a save that stopped between TASKS.md and INBOX.md left it in both
+    M[st.was.k].items = M[st.was.k].items.filter(function (i) { return i.id !== f.it.id; });
+    insertById(M[st.was.k].items, parse(st.was.text).items[0]);
+  }
+  if (st.was.k === 'inbox') OPS.unaccept(id, relLines, st).fn(M);
+}
 function lastGroup(m) { return m.ents.length ? m.ents[m.ents.length - 1].grp : ''; }
 function ensureProject(m, name, wants) {
   var key = name.toLowerCase(), want = wants[key] ? D.model.rid(wants[key]) : null;
@@ -629,6 +662,49 @@ var OPS = {
       if (igLines.length) M.ignored.text = dropLines(M.ignored.text, igLines);
     });
   },
+  // Convert to Deliverable: a new Project takes the Item's name, Description, URLs and Relationships to Systems, and the Item, accepted
+  // first if it was a Proposal, becomes its first Task. A Project can't name or be related to a Person, so the people are named in its
+  // Description and stay on the Task. st keeps what changed, for the undo, and for finishing a save that stopped part way.
+  convert: function (id, relLines, at, st) {
+    var accept = OPS.accept(id, relLines, st);
+    return op('Convert ' + id + ' to a deliverable', CONVERT_KEYS, function (M) {
+      var made = st.made ? D.model.entIn(M, 'PRJ', st.id) : null, half = !!made && eSerItem(made) === st.made;
+      if (half) convertBack(M, id, relLines, st);
+      var f = D.model.fItem(M, id);
+      if (!f || f.k === 'done' || !canConvert(f.it)) return;
+      var it = f.it, x = it.id, name = D.model.cleanName(it.title), pid = half ? st.id : newPrjId(M.projects, st);
+      st.id = pid; st.was = { k: f.k, text: serItem(it) }; st.swaps = []; st.logged = [];
+      if (f.k === 'inbox') accept.fn(M);
+      var ent = { name: name, grp: lastGroup(M.projects), meta: { id: pid, type: 'deliverable', status: 'active' }, subs: [] };
+      var people = D.model.realWho(it) ? [it.meta.who] : [];
+      M.rels.rels.forEach(function (r) { var p = r.a === x && kindOf(r.b) === 'P' ? M.people.people.filter(function (y) { return y.meta.id === D.model.rid(r.b); })[0] : null; if (p) people.push(p.name); });
+      people = union(people, []);
+      setDesc(ent, [descOf(it), people.length ? 'People: ' + people.join(', ') : ''].filter(Boolean).join('\n\n'), ENT_RANK);
+      it.subs.filter(function (s) { return s.k === 'link'; }).forEach(function (s) { placeSub(ent, s, ENT_RANK); });
+      it.subs = it.subs.filter(function (s) { return s.k !== 'link'; });
+      setDesc(it, '', ITEM_RANK);
+      M.projects.ents.push(ent);
+      eSetNextId(M.projects, Math.max(eNextId(M.projects, 'PRJ'), D.model.idNum(pid) + 1));
+      st.made = eSerItem(ent);
+      var R = M.rels;
+      R.lines = R.lines.map(function (ln, at) {
+        var r = REL_RE.exec(ln);
+        if (!r || r[1] !== x || kindOf(r[3]) !== 'SYS') return ln;
+        var now = relLine(pid, r[3]).line;
+        st.swaps.push([ln, now, at]);
+        return now;
+      });
+      if (st.swaps.length) relRefresh(R);
+      it.title = 'Define the scope of ' + pid + ' ' + name;
+      if (it.meta.type) it.meta.type = 'task';
+      if (it.meta.urgency === 'fyi') it.meta.urgency = 'this week';
+      it.meta.projects = union(prjOf(it), [pid]).join(', ');
+      addComment(it, { at: at, author: 'user', text: 'Converted into ' + pid + '.' }, ITEM_RANK);
+    });
+  },
+  unconvert: function (id, relLines, st) {
+    return op('Undo convert ' + id, CONVERT_KEYS, function (M) { if (st.made) convertBack(M, id, relLines, st); });
+  },
   // Merge: duplicate did folded into sid (mergeItem), and every reference to did made one to sid. st keeps what changed, for the undo.
   merge: function (sid, did, at, st) {
     return op('Merge ' + did + ' into ' + sid, MERGE_KEYS, function (M) {
@@ -691,17 +767,9 @@ var OPS = {
       insertById(M[st.s.k].items, was);
       if (!D.model.fItem(M, dup.id)) insertById(M[st.d.k].items, dup);
       st.deps.forEach(function (x) { var f = D.model.fItem(M, x[0]); if (f && (f.it.meta.dependencies || '') === x[2]) { if (x[1]) f.it.meta.dependencies = x[1]; else delete f.it.meta.dependencies; } });
-      function back(lines, swaps) {
-        swaps.forEach(function (w) {
-          var k = w[1] === null ? -1 : lines.indexOf(w[1]);
-          if (k >= 0) lines[k] = w[0];
-          else if (lines.indexOf(w[0]) < 0) lines.splice(Math.min(w[2], lines.length && lines[lines.length - 1] === '' ? lines.length - 1 : lines.length), 0, w[0]);
-        });
-        return lines;
-      }
-      if (st.swaps.rels) { M.rels.lines = back(M.rels.lines, st.swaps.rels); relRefresh(M.rels); }
-      if (st.swaps.asks) { M.asks.lines = back(M.asks.lines, st.swaps.asks); askRefresh(M.asks); }
-      ['asklog', 'ignored', 'interactions'].forEach(function (k) { if (st.swaps[k] && M[k]) M[k].text = back(String(M[k].text || '').split('\n'), st.swaps[k]).join('\n'); });
+      if (st.swaps.rels) { M.rels.lines = swapBack(M.rels.lines, st.swaps.rels); relRefresh(M.rels); }
+      if (st.swaps.asks) { M.asks.lines = swapBack(M.asks.lines, st.swaps.asks); askRefresh(M.asks); }
+      ['asklog', 'ignored', 'interactions'].forEach(function (k) { if (st.swaps[k] && M[k]) M[k].text = swapBack(String(M[k].text || '').split('\n'), st.swaps[k]).join('\n'); });
       if (st.swaps.asklog && M.log) M.log = logParse(M.asklog.text);
       st.post.forEach(function (w) { var p = M.inbox.post || [], k = w[1] === null ? -1 : p.indexOf(w[1]); if (k >= 0) p[k] = w[0][0]; else putChange(M.inbox, w[0]); });
     });

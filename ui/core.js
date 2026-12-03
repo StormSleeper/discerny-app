@@ -3,7 +3,7 @@
 // tools/discern.mjs and the parser tests load this file by itself and pick out its top-level names, so they stay
 // globals, unwrapped, and other concerns may call them bare. It also creates the one global namespace, D.
 'use strict';
-var VERSION='0.5.0.2'; // the app's version; tools/discern.mjs reads it from here
+var VERSION='0.5.0.3'; // the app's version; tools/discern.mjs reads it from here
 var FORMAT='0.5.0.1'; // the Format version this app reads and writes: the newest folder in migrations/, next while one is unlanded, or 0.1.0.0 while there are none
 // An Item's field values as the files write them, and the words the page shows for them
 var URG={today:'Today','this week':'This week',soon:'Soon',later:'Later',fyi:'FYI'};
@@ -193,18 +193,25 @@ function parseToml(text,file,onError){
     try{oneLine(ln,i);}
     catch(e){if(!onError)throw e;onError({line:i+1,key:e.key,message:e.message});}});
   return {top:top,tables:tables,firstTable:firstTable,lines:lines,eol:eol};}
-// SETTINGS.toml in the data folder, which only the User edits, and what each setting may be: [default, lowest, highest]
+// SETTINGS.toml in the data folder, which only the User edits, and what each setting may be: [default, lowest, highest], or 'list' for
+// a string of names with commas between, none by default
 var SETTINGS_FILE='SETTINGS.toml';
-var SETTING_RULES={priority:{'pause-days':[28,1]},score:{'half-life-days':[30,1],'high-percent':[20,1,99],'min-people':[10,1]},weights:{message:[2,0],comment:[2,0],linked:[2,0],reply:[1,0],done:[1,0]}};
+var SETTING_RULES={priority:{'pause-days':[28,1]},score:{'half-life-days':[30,1],'high-percent':[20,1,99],'min-people':[10,1]},weights:{message:[2,0],comment:[2,0],linked:[2,0],reply:[1,0],done:[1,0]},
+  lists:{'project-types':'list','system-types':'list'}};
+// the names in a list setting, each once whatever its capitals, or null for a value a Record's {type: …} can't hold
+function listNames(v){if(typeof v!=='string'||/[;{}]/.test(v)||ol(v)!==v)return null;
+  var seen=Object.create(null);return csv(v).filter(function(n){var k=n.toLowerCase();return seen[k]?false:(seen[k]=true);});}
 function settingRule(table,key){var has=Object.prototype.hasOwnProperty,t=has.call(SETTING_RULES,table)?SETTING_RULES[table]:null;return t&&has.call(t,key)?t[key]:null;}
-// -> {values:{table:{key:number}},errors:[{line,message}],warnings:[{line,message}]}. A missing file (''), key or table is the default and
+// -> {values:{table:{key:number, or a list's names}},errors:[{line,message}],warnings:[{line,message}]}. A missing file (''), key or table is the default and
 // nothing to report. An invalid value is the default and an error, a key it doesn't know is a warning, and no line stops the others being read.
 function readSettings(text){
   var values={},errors=[],warnings=[],table='',unknownAt={};
-  Object.keys(SETTING_RULES).forEach(function(t){values[t]={};Object.keys(SETTING_RULES[t]).forEach(function(k){values[t][k]=SETTING_RULES[t][k][0];});});
+  Object.keys(SETTING_RULES).forEach(function(t){values[t]={};Object.keys(SETTING_RULES[t]).forEach(function(k){values[t][k]=SETTING_RULES[t][k]==='list'?[]:SETTING_RULES[t][k][0];});});
   function at(line){return SETTINGS_FILE+' line '+line+': ';}
   function unknown(line,t,k){if(unknownAt[line])return;unknownAt[line]=1;warnings.push({line:line,message:at(line)+(t?'['+t+'] ':'')+k+' is not a setting Discerny knows, so it does nothing'});}
-  function refuse(line,k,r,shown){var want=r[2]!==undefined?'a whole number from '+r[1]+' to '+r[2]:'a whole number of at least '+r[1];
+  function refuse(line,k,r,shown){
+    if(r==='list'){errors.push({line:line,message:at(line)+k+' must be names in quotes with commas between, such as "one, two", and none of ; { }, not '+ol(shown)+', so it adds none'});return;}
+    var want=r[2]!==undefined?'a whole number from '+r[1]+' to '+r[2]:'a whole number of at least '+r[1];
     errors.push({line:line,message:at(line)+k+' must be '+want+', not '+shown+', so it uses the default, '+r[0]});}
   // the table each line falls under, for an error raised before the line is stored
   var src=String(text||''),under=src.split(/\r?\n/).map(function(ln){var h=/^\s*\[\s*([A-Za-z0-9_-]+)\s*\]/.exec(ln);if(h)table=h[1];return table;});
@@ -217,6 +224,7 @@ function readSettings(text){
     var r=settingRule(t,k),e=kv[k],line=e.line+1;
     if(!r){unknown(line,t,k);return;}
     var v=e.value;
+    if(r==='list'){var names=listNames(v);if(names)values[t][k]=names;else refuse(line,k,r,typeof v==='string'?'"'+v+'"':String(v));return;}
     if(typeof v!=='number'||v<r[1]||(r[2]!==undefined&&v>r[2])){refuse(line,k,r,typeof v==='string'?'"'+v+'"':String(v));return;}
     values[t][k]=v;});}
   look('',cfg.top);
@@ -635,6 +643,8 @@ function doneEvents(it,people,date){var pid=creditByName(people,it.meta.who);ret
 function linkedEvents(pid,id,date){return pid?[{date:date,person:pid,kind:'linked',item:id}]:[];}
 // ---- Merge: a duplicate Item d folded into the Item s it duplicates, which keeps its ID. Meetings never merge.
 function canMerge(s,d){return !!s&&!!d&&s.id!==d.id&&s.meta.type!=='meeting'&&d.meta.type!=='meeting';}
+// an Item that can become a Deliverable's first Task: any but a Meeting
+function canConvert(i){return !!i&&i.meta.type!=='meeting';}
 // due a before due b: the earlier day, and on the same day a time before none or a later one
 function dueBefore(a,b){var x=String(a).slice(0,10),y=String(b).slice(0,10);if(x!==y)return x<y;
   var ta=String(a).slice(11),tb=String(b).slice(11);return !!ta&&(!tb||ta<tb);}
@@ -746,6 +756,6 @@ var D = { core: {
   scoreExplanation: scoreExplanation, scoreable: scoreable, reviewLists: reviewLists, tenths: tenths,
   decisionLine: decisionLine, creditById: creditById, creditByName: creditByName, whoByUser: whoByUser,
   acceptEvents: acceptEvents, ackEvents: ackEvents, doneEvents: doneEvents, linkedEvents: linkedEvents,
-  canMerge: canMerge, union: union, mergeItem: mergeItem, mergeRefs: mergeRefs, FILES: FILES, WATCH: WATCH,
+  canMerge: canMerge, canConvert: canConvert, union: union, mergeItem: mergeItem, mergeRefs: mergeRefs, FILES: FILES, WATCH: WATCH,
   REL_HEAD: REL_HEAD, DIS_HEAD: DIS_HEAD, ASK_HEAD: ASK_HEAD
 } };

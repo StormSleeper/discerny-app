@@ -165,7 +165,7 @@ function treeOrder(kind, q) {
 function vAddForm(kind) {
   var kindDef = D.model.EDEF[kind];
   return '<form class="addform" data-sub="add-ent" data-v="' + kind + '" data-k="addform"><label class="fl" for="add-name">Name<input id="add-name" class="in" type="text" autocomplete="off" data-in="addName" value="' + D.views.esc(S.addName) + '" required></label>' +
-    '<label class="fl" for="add-type">Type<select id="add-type" class="in" data-ch="addType">' + D.views.opts(kindDef.types, S.addType || kindDef.types[0]) + '</select></label>' +
+    '<label class="fl" for="add-type">Type<select id="add-type" class="in" data-ch="addType">' + D.views.opts(D.model.typesOf(kind), S.addType || kindDef.types[0]) + '</select></label>' +
     '<button type="submit" class="btn primary">Add ' + kindDef.word + '</button>' + D.views.bt('Cancel', 'add-cancel', { cls: 'quiet' }) + '</form>';
 }
 function entToolbar(kind) {

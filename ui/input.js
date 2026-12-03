@@ -195,16 +195,31 @@ function afterTriage(id, nextSel) {
   }
   D.render.render();
 }
+// the Relationships to make with a Proposal, for the Items ticked under Looks related
+function tickedLines(i) {
+  var rl = [];
+  D.model.suggestions(i).forEach(function (g) { if (S.suggestOn[i.id + '|' + g.id]) { var r = relLine(i.id, g.id); if (r.line) rl.push(r.line); } });
+  return rl;
+}
 function accept(id) {
   var i = D.model.item(id);
   if (!i || D.model.whereOf(id) !== 'inbox') return;
-  var rl = [];
-  D.model.suggestions(i).forEach(function (g) { if (S.suggestOn[id + '|' + g.id]) { var r = relLine(id, g.id); if (r.line) rl.push(r.line); } });
+  var rl = tickedLines(i);
   var nx = nextInbox(id), st = {};
   S.dismissFor = null;
   D.ops.commit(D.ops.OPS.accept(id, rl, st));
   D.ops.toastShow('Accepted ' + id + ' into ' + D.model.listName(D.model.item(id)) + (rl.length ? ', related to ' + rl.length + ' item' + (rl.length > 1 ? 's' : '') : '') + '.', D.ops.OPS.unaccept(id, rl, st));
   afterTriage(id, nx);
+}
+// An open Item, or a Proposal, which this accepts too, becomes the first Task of a new Deliverable.
+function convert(id) {
+  var i = D.model.item(id), w = D.model.whereOf(id);
+  if ((w !== 'open' && w !== 'inbox') || !canConvert(i)) return;
+  var inbox = w === 'inbox', rl = inbox ? tickedLines(i) : [], nx = inbox ? nextInbox(id) : null, st = {};
+  S.dismissFor = null;
+  D.ops.commit(D.ops.OPS.convert(id, rl, D.model.nowStamp(), st));
+  D.ops.toastShow('Made ' + st.id + '. ' + (inbox ? 'Accepted ' + id + ' as' : id + ' is now') + ' its first task, to define its scope.', D.ops.OPS.unconvert(id, rl, st));
+  if (inbox) afterTriage(id, nx);
 }
 // a Proposal done in two minutes: accepted and marked done in one step, keeping its ID
 function acceptDone(id) {
@@ -395,6 +410,7 @@ var ACT = {
   },
   status: function (el) { D.ops.patch(did(el), { status: dvv(el) || '' }); },
   accept: function (el) { accept(did(el)); },
+  convert: function (el) { convert(did(el)); },
   'done-now': function (el) { doneNow(did(el)); },
   snooze: function (el) { D.ops.snoozeItem(did(el), +dvv(el)); },
   'snooze-open': function (el) { var id = did(el); S.snoozeFor = S.snoozeFor === id ? null : id; if (S.snoozeFor) D.render.focusLater('.main [data-row="' + id + '"] .reasons button'); else D.render.render(); },

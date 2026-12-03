@@ -723,7 +723,7 @@ test('the Agent log reads each entry\'s ID, its times, the request and the resul
 });
 
 // ---------------------------------------------------------------- SETTINGS.toml and the parser it shares with config.toml
-const DEFAULTS = { priority: { 'pause-days': 28 }, score: { 'half-life-days': 30, 'high-percent': 20, 'min-people': 10 }, weights: { message: 2, comment: 2, linked: 2, reply: 1, done: 1 } };
+const DEFAULTS = { priority: { 'pause-days': 28 }, score: { 'half-life-days': 30, 'high-percent': 20, 'min-people': 10 }, weights: { message: 2, comment: 2, linked: 2, reply: 1, done: 1 }, lists: { 'project-types': [], 'system-types': [] } };
 
 test('the TOML parser in the core reads its subset: comments, tables, strings, whole numbers and booleans', () => {
   const t = C.parseToml(`# a comment\r\ntop = 'C:\\x' # after\r\n\r\n[one]\r\nn = -1_000\r\nyes = true\r\ns = "a\\tb"\r\n`, 'any.toml');
@@ -757,8 +757,8 @@ test('readSettings: no file, an empty one, or a missing key gives the built-in d
 });
 
 test('readSettings: every setting can be changed, and a weight may be 0', () => {
-  const s = C.readSettings('[priority]\npause-days = 14\n[score]\nhalf-life-days = 7\nhigh-percent = 99\nmin-people = 1\n[weights]\nmessage = 0\ncomment = 3\nlinked = 4\nreply = 5\ndone = 6\n');
-  assert.deepEqual(s.values, { priority: { 'pause-days': 14 }, score: { 'half-life-days': 7, 'high-percent': 99, 'min-people': 1 }, weights: { message: 0, comment: 3, linked: 4, reply: 5, done: 6 } });
+  const s = C.readSettings('[priority]\npause-days = 14\n[score]\nhalf-life-days = 7\nhigh-percent = 99\nmin-people = 1\n[weights]\nmessage = 0\ncomment = 3\nlinked = 4\nreply = 5\ndone = 6\n[lists]\nproject-types = "programme"\nsystem-types = "database"\n');
+  assert.deepEqual(s.values, { priority: { 'pause-days': 14 }, score: { 'half-life-days': 7, 'high-percent': 99, 'min-people': 1 }, weights: { message: 0, comment: 3, linked: 4, reply: 5, done: 6 }, lists: { 'project-types': ['programme'], 'system-types': ['database'] } });
   assert.deepEqual(s.errors, []);
 });
 
@@ -779,6 +779,24 @@ test('readSettings: an invalid value uses that default, names its line and setti
     assert.equal(s.errors[0].line, 3);
     assert.match(s.errors[0].message, new RegExp(`^SETTINGS\\.toml line 3: ${key} must be .*${says}.*, so it uses the default, ${DEFAULTS[table][key]}`), s.errors[0].message);
     assert.ok(s.errors[0].message.includes(value), s.errors[0].message);
+  }
+});
+
+test('readSettings: a list is one quoted string of names with commas between, and an empty one adds none', () => {
+  const list = (v) => { const s = C.readSettings('[lists]\nproject-types = ' + v + ' # mine\n'); assert.deepEqual([s.errors, s.warnings], [[], []], v); return s.values.lists['project-types']; };
+  assert.deepEqual(list('"programme, case study"'), ['programme', 'case study']);
+  assert.deepEqual(list("'programme,study,'"), ['programme', 'study']);
+  assert.deepEqual(list('"study, Study, study"'), ['study'], 'the same name once');
+  assert.deepEqual(list('""'), []);
+});
+
+test('readSettings: an invalid list adds none, names its line, and leaves the other list alone', () => {
+  for (const value of ['7', 'true', '["programme"]', 'programme', '"study; status: done"', '"{study}"', '"stu\\ndy"']) {
+    const s = C.readSettings('[lists]\nproject-types = ' + value + '\nsystem-types = "database"\n');
+    assert.deepEqual(s.values.lists, { 'project-types': [], 'system-types': ['database'] }, value);
+    assert.deepEqual(s.errors.map(e => e.line), [2], value);
+    assert.match(s.errors[0].message, /^SETTINGS\.toml line 2: project-types must be names in quotes with commas between, such as "one, two".*, so it adds none$/, value);
+    assert.doesNotMatch(s.errors[0].message, /\n/);
   }
 });
 

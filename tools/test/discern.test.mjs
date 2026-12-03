@@ -2538,6 +2538,19 @@ test('check rejects each value a setting can\'t have, naming the line and the se
   }
 });
 
+test('check passes lists of the User\'s own types, and rejects one it can\'t read, naming the line', () => {
+  const good = run(withSettings(folder(), '[lists]\nproject-types = "programme, study"\nsystem-types = "database"\n'), ['check']);
+  assert.equal(good.code, 0, good.out);
+  assert.deepEqual(settingProblems(good.json.warnings), []);
+  for (const [key, value] of [['project-types', '3'], ['system-types', '["database"]'], ['system-types', '"a; b"']]) {
+    const c = run(withSettings(folder(), '[lists]\n' + key + ' = ' + value + '\n'), ['check']);
+    assert.equal(c.code, 1, c.out);
+    const said = settingProblems(c.json.errors);
+    assert.equal(said.length, 1, c.out);
+    assert.ok(said[0].startsWith('SETTINGS.toml line 2: ' + key + ' must be names in quotes'), said[0]);
+  }
+});
+
 test('check passes a weight of 0 and the ends of high-percent\'s range', () => {
   for (const text of ['[weights]\nmessage = 0\n', '[score]\nhigh-percent = 1\n', '[score]\nhigh-percent = 99\n']) {
     const c = run(withSettings(folder(), text), ['check']);
@@ -2589,6 +2602,7 @@ test('new creates SETTINGS.toml with every setting spelled out at its default, a
     const body = text.split(`[${table}]`)[1].split(/^\[/m)[0];
     for (const [k, v] of Object.entries(keys)) assert.match(body, new RegExp(`^${k} = ${v}\\b`, 'm'), `[${table}] ${k}`);
   }
+  assert.match(text, /^\[lists\].*\r?\nproject-types = "".*\r?\nsystem-types = ""/m);
   const c = runApp(a, ['check']);
   assert.equal(c.code, 0, c.out);
   assert.deepEqual(settingProblems(c.json.warnings), []);
