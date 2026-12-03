@@ -84,7 +84,7 @@ When you point the user at an item or record, give its ID, or `View/ID` if the v
 ## Item format (TASKS.md, INBOX.md, DONE.md)
 
 ```
-- [ ] T-0012 Title text {type: task; who: Person Name; projects: PRJ-0001; tags: tag one, tag two; urgency: today|this week|soon|later|fyi; priority: high|medium|low; due-date: YYYY-MM-DD; due-time: HH:MM; status: waiting|in progress; dependencies: T-0003; received-datetime: YYYY-MM-DD HH:MM; interaction: message|reply|linked|none}
+- [ ] T-0012 Title text {type: task; raised-by: Person Name, Other Name; people-involved: Person Name; waiting-on: Person Name; projects: PRJ-0001; tags: tag one, tag two; urgency: today|this week|soon|later|fyi; priority: high|medium|low; due-date: YYYY-MM-DD; due-time: HH:MM; status: waiting|in progress; dependencies: T-0003; received-datetime: YYYY-MM-DD HH:MM; interaction: message|reply|linked|none}
   - origin: where it came from
   - description: what the item is
     further lines of it, indented 4 spaces
@@ -97,15 +97,17 @@ When you point the user at an item or record, give its ID, or `View/ID` if the v
 
 - The sub-lines come in that order: `origin`, the description, `link`, `feed-key`, the Comments oldest first, then sub-tasks.
 - `type`: task, meeting, process, document or fyi.
-- `who`: the person the item is with or waiting on. Must match a name in `PEOPLE.md` exactly; if no record matches, leave `who` out and name the person in the description.
+- `raised-by`: the people who asked for the item or brought it to the user. `people-involved`: the other people it concerns. Each holds any number of names, with commas between, and nobody needs to be in both. The user needs no mention: every item is theirs.
+- `waiting-on`: the one person who owes the answer. Required while `status: waiting`, and left as it is when the status changes. `Unassigned` means nobody knows who yet.
+- Every name in those three must match a name in `PEOPLE.md` exactly. If no record matches, leave the name out, or put `Unassigned` in a required `waiting-on`, and name the person in the description.
 - `urgency`: today, this week, soon, later or fyi. `priority`: high, medium or low.
 - `due-date`: `YYYY-MM-DD`. `due-time`: `HH:MM`, beside a `due-date`, when a time is known. Every `type: meeting` with a known date and time must carry the time.
-- `status`: optional. `waiting` means the user is waiting on someone else; `in progress` means started. No status means to do.
+- `status`: optional. `waiting` means the user is waiting on someone else, named in `waiting-on`; `in progress` means started. No status means to do.
 - `dependencies`: optional, comma-separated IDs of this item's **dependencies**: the items that must be done before this one can start. The reverse, the items that depend on this one, is worked out by the UI and never stored. A dependency that is done or gone counts as resolved; leave the field in place unless asked.
 - `projects`: optional, comma-separated `PRJ-####` IDs. `tags`: optional, comma-separated free-text tags; the tag list is whatever the data uses.
 - `received-datetime`: when the item reached the user (message timestamp; `received-date: YYYY-MM-DD` in its place if only the date is known). For an item a skill derives rather than receives, such as a prep item for a meeting, the time it was derived. Set it on every item a feed skill creates.
 - `interaction`: on an item a feed skill proposes, what it counts as in the Interaction log when the user accepts it: `message`, `reply`, `linked` or `none`. `discern add` requires it, and it stays on the item. An item without it counts for nothing when accepted. See "Interactions".
-- `who-proposed`: on a proposal with `interaction: none`, the `who` the skill wrote (`-` if it wrote none), from when the user changes `who` in the inbox until they change it back. It stays on the item. The UI writes it and `discern change` keeps it in step: never write it yourself.
+- `raised-by-proposed`: on a proposal with `interaction: none`, the `raised-by` the skill wrote (`-` if it wrote none), from when the user changes `raised-by` in the inbox until they change it back. It stays on the item. The UI writes it: never write it yourself.
 - `feed-key`: the item's **feed key**, a hidden key that ties it to the feed thread, message or event it came from, so the same thing is never proposed twice: a scheme, then keys joined by `|`. The UI never shows or edits it, and renaming the item does not affect it. An item may carry several; a meeting with a date also carries a `cal|date|subject` feed key so every feed recognises it. A feed key ending in `|*` stands for a whole chat or thread: on an item it means "related", never "already seen" (the older bare form `teams|chat-prefix` means the same). `FEED-SKILLS.md` lists the schemes and how they match.
 - `note:` and `my:` lines are retired: the Description and Comments replaced them. Never write one; `discern check` warns about any left.
 - Field names are whole words. The short codes of older Formats (`ty`, `urg`, `st` and the rest) are not read: an Upgrade renames them, and `discern check` reports any left as an error. Never write one.
@@ -127,7 +129,7 @@ Every item and record has at most one Description and any number of Comments.
 
   New Comments go after the others, so they stay oldest first. Add one without asking whenever new information turns up, with `discern comment <id> --author <word> "<text>"` (`node tools/discern.mjs` from the app folder), which stamps the time and puts it in place. `--sender <person>` says who news is from, and `--reply-to <person>` who the user replied to; each takes a name, address, handle or P-ID, and someone not in `PEOPLE.md` is left off rather than refused. Never change or delete a Comment, the user's or anyone else's: the user can edit their own and delete any, in the UI.
 - **A Comment to acknowledge** brings news from someone else that the user should see: a reply received, a Meeting moved or cancelled, new information about an item. `discern comment` with `--to-acknowledge` writes `acknowledged: no`, and the UI's Inbox shows the Comment until the user acknowledges it, which deletes the field. A Comment recording something the user did, such as a reply they sent, needs no acknowledging.
-- **A field change** is news that changes a field: a new Due date or status, an item handed to someone else, a person's new job title. A feed skill makes the change itself and tells the user with a Comment to acknowledge, through `discern change <id> --author <word> --field <field> --to <value> "<why>"`, which also adds a person's `history` line. It takes `--sender <person>` too, for a change to any field but `who`. It changes only an item's `due-date`, `due-time`, `status` (`waiting`, `in progress`, or cleared) and `who`, and a person's `title`, `company`, `department` and `manager`. The rest (`urgency`, `priority`, `projects`, `tags`, `dependencies`, `type`) are the user's own judgement, and closing an item is always the user's: news that one is finished is `discern comment <id> --to-acknowledge --suggests done "<text>"`. The newest news wins, even over a value the user set, and the same change is applied once. In the Inbox the user can Undo the latest change to a field, which puts back the value from before its first unacknowledged change, or Mark done an item that suggests it. A Meeting the calendar mirrors has no Undo: the calendar is its record.
+- **A field change** is news that changes a field: a new Due date or status, an answer now owed by someone else, a person who has joined in, a new job title. A feed skill makes the change itself and tells the user with a Comment to acknowledge, through `discern change <id> --author <word> --field <field> --to <value> "<why>"`, which also adds a person's `history` line. It takes `--sender <person>` too, for a change to any field but `waiting-on` and `people-involved`. It changes only an item's `due-date`, `due-time`, `status` (`waiting`, `in progress`, or cleared), `waiting-on` and `people-involved`, which it only adds to, and a person's `title`, `company`, `department` and `manager`. The rest (`raised-by`, `urgency`, `priority`, `projects`, `tags`, `dependencies`, `type`) are the user's own judgement, and closing an item is always the user's: news that one is finished is `discern comment <id> --to-acknowledge --suggests done "<text>"`. The newest news wins, even over a value the user set, and the same change is applied once. In the Inbox the user can Undo the latest change to a field, which puts back the value from before its first unacknowledged change (for `people-involved`, it takes off only the people those changes added), or Mark done an item that suggests it. A Meeting the calendar mirrors has no Undo: the calendar is its record.
 
   ```
     - comment: {added-datetime: 2026-10-25 09:14; author: email; acknowledged: no; changed: due-date; from: 2026-10-30; to: 2026-11-06}
@@ -149,7 +151,7 @@ Every item and record has at most one Description and any number of Comments.
 
 - Optional `## Group` headings.
 - `type` may also be one of the user's own, from `[lists]` in `SETTINGS.toml` (see "Settings"). Leave a type you don't know as it is written.
-- A **deliverable** is a project for one outcome that needs a series of related items. The user can convert an open item or a proposal, but not a meeting, into one in the UI, which accepts the proposal too. The deliverable is a new project with the item's title, and takes its Description, its `link:` lines and its relationships to systems, as `uses`. A project has no field for people and no relationship to them, so the item's `who` and the people it `involves` are copied to the end of the Description, as `People: Jo Example, Sam Example`. The item keeps its ID and everything else, and becomes the deliverable's first task, "Define the scope of PRJ-#### <its title>", with the deliverable in its `projects` and a Comment from `user`, "Converted into PRJ-####."
+- A **deliverable** is a project for one outcome that needs a series of related items. The user can convert an open item or a proposal, but not a meeting, into one in the UI, which accepts the proposal too. The deliverable is a new project with the item's title, and takes its Description, its `link:` lines and its relationships to systems, as `uses`. A project has no field for people and no relationship to them, so everyone in the item's `raised-by`, `people-involved` and `waiting-on` is copied to the end of the Description, as `People: Jo Example, Sam Example`. The item keeps its ID and everything else, and becomes the deliverable's first task, "Define the scope of PRJ-#### <its title>", with the deliverable in its `projects` and a Comment from `user`, "Converted into PRJ-####."
 - News about a system goes on the system in `SYSTEMS.md`, as a Comment, not on an item.
 - When a project's Description passes about ten lines, move it to `projects/<name>.md` and leave a `link:` to it on the project.
 
@@ -166,7 +168,7 @@ Every item and record has at most one Description and any number of Comments.
 ```
 
 - `P-0001` is the user. Never give it to anyone else, and never add a record for the user under another ID.
-- The name must match `who` on items, `owner` on systems and `manager` on people. The UI never renames people; if you rename someone, update every one of those references in the same piece of work.
+- The name must match `raised-by`, `people-involved` and `waiting-on` on items, `owner` on systems and `manager` on people. The UI never renames people; if you rename someone, update every one of those references in the same piece of work.
 - `id` (`P-####`) never changes, even when the name is corrected. Use it when referring to a person in chat.
 - Blank `company`, `department`, `title` or `manager` counts as missing and shows on the UI's People page. `checked-date` is the date the record was last checked; set it when you change a field.
 - `external: yes` marks a person outside the user's organisation. `status: left` hides someone who has left.
@@ -175,17 +177,16 @@ Every item and record has at most one Description and any number of Comments.
 
 ## Relationships (RELATIONSHIPS.md)
 
-A relationship is a stored connection between two items or records, of one kind: related, concerns, involves, owns or uses. One line per relationship, stored once and shown on both:
+A relationship is a stored connection between two items or records, of one kind: related, concerns, owns or uses. One line per relationship, stored once and shown on both:
 
 ```
 - T-0007 ~ T-0032 {kind: related}
 - T-#### -> SYS-#### {kind: concerns}
-- T-#### -> P-#### {kind: involves}
 - P-#### -> SYS-#### {kind: owns}
 - PRJ-#### -> SYS-#### {kind: uses}
 ```
 
-Both IDs must exist; no duplicates; nothing related to itself. `dependencies` stays on the item and is not a relationship. A `link:` line on an item or record holds a URL, not a relationship.
+Both IDs must exist; no duplicates; nothing related to itself. `dependencies` stays on the item and is not a relationship, and neither are the people on an item: they go in its `raised-by`, `people-involved` and `waiting-on`. A `link:` line on an item or record holds a URL, not a relationship.
 
 ## Changes in the inbox (INBOX.md)
 
@@ -199,6 +200,8 @@ Below the new items, `INBOX.md` may hold a `## Changes` heading: proposed change
   - why: Signs the mail as buyer at Acme.
 - Add email jo.b@acme.com to Jo Bloggs (P-0012) {feed: outlook-mail; received-datetime: 2026-10-22 09:14}
   - why: Writes from a second address.
+- Add Jo Bloggs (P-0012) to the people involved in T-0007 {feed: outlook-mail; received-datetime: 2026-10-22 09:14}
+  - why: Offers to run the second trial.
 - Make Jo Bloggs (P-0012) a Priority person {feed: teams; received-datetime: 2026-10-22 09:14}
   - why: Sent four actionable messages this week.
 ```
@@ -206,7 +209,8 @@ Below the new items, `INBOX.md` may hold a `## Changes` heading: proposed change
 The user answers each in the UI, Yes or No, and the UI removes the line:
 
 - **Relationship**: Yes writes the line to `RELATIONSHIPS.md`, with the kind its two ends allow. While either end is a new item still in the inbox, the question is asked on that item, and dismissing the item drops it.
-- **New person**: Add makes the record (a new `P-####`, `emails`, `company` and `title` as proposed) and sets `who` on the listed items that have none; Add as Priority person also adds the ID to `priority-people`. Either can also add an open Task to set up an introduction meeting, related to those items.
+- **Person involved**: Yes adds the person to the item's `people-involved`. While the item is still in the inbox, the question is asked on it, and dismissing the item drops it.
+- **New person**: Add makes the record (a new `P-####`, `emails`, `company` and `title` as proposed) and sets `raised-by` on the listed items that have none and don't name the person already; Add as Priority person also adds the ID to `priority-people`. Either can also add an open Task to set up an introduction meeting, related to those items.
 - **New email**: Yes adds the address to the person's `emails`, with a `history` line.
 - **Priority person**: Yes adds the ID to `priority-people` in `FEEDS.md`. Each answer, and a Promote or Demote, logs a decision in `INTERACTIONS.md`. Only additions are proposed, never removals, and never someone who is one already. The user can also promote and demote someone by hand, on the UI's People page or the person's record: a Promote answers any Proposal waiting for that person, and a Demote logs the same line as a No, so it pauses them too. The user's manager always counts, so the UI doesn't let them be demoted. Removing someone is only ever the user's choice: skills still never propose it.
 - **No** logs the change in `IGNORED.md` (see below), and the helper never proposes it again; a No to a Priority person only pauses them, for the Priority pause (see "Settings") from the date it logs.
@@ -267,27 +271,30 @@ The ID is the item or record the request is about. A request with only a date ha
 
 | Kind | What it is | When it's written | Date | Credited to |
 |---|---|---|---|---|
-| `message` | An item from a message someone sent the user | On Accept or Already handled | `received-datetime` | The item's `who` then |
-| `reply` | An item from the user's sent mail, ask or commitment | On Accept or Already handled | `received-datetime` | The item's `who` then |
-| `reply` | A "You replied" or "Chased" Comment | When `discern comment` writes it | Today | `--reply-to`, else the item's `who` |
-| `comment` | News in a Comment to acknowledge on an item | When acknowledged | `added-datetime` | Its `sender`, else the item's `who` |
-| `linked` | A transcript's action item | On Accept or Already handled | `received-datetime` | The item's `who` then |
-| `linked` | A change of `who` a skill made | When acknowledged | `added-datetime` | The new `who` |
-| `linked` | An `interaction: none` item whose `who` the user changed while it waited in the inbox, shown by `who-proposed` | On Accept or Already handled | Today | The item's `who` then |
-| `linked` | The user tying a person to an item by hand: adding an item with a `who`, setting `who`, adding or saying Yes to an `involves` Relationship, adding a proposed new person whose items get `who`, or adding someone to People from the item that names them | When it happens | Today | That person |
-| `done` | An item with a `who` completed | When completed | Today | The item's `who` |
+| `message` | An item from a message someone sent the user | On Accept or Already handled | `received-datetime` | The item's contacts then (see below) |
+| `reply` | An item from the user's sent mail, ask or commitment | On Accept or Already handled | `received-datetime` | The item's contacts then |
+| `reply` | A "You replied" or "Chased" Comment | When `discern comment` writes it | Today | `--reply-to`, else the item's contacts |
+| `comment` | News in a Comment to acknowledge on an item | When acknowledged | `added-datetime` | Its `sender`, else the item's contacts |
+| `linked` | A transcript's action item | On Accept or Already handled | `received-datetime` | The item's contacts then |
+| `linked` | Anyone else in the `people-involved` or `waiting-on` of a proposal | On Accept or Already handled | Today | Each of them |
+| `linked` | A skill's change to `waiting-on` or `people-involved` | When acknowledged | `added-datetime` | The new `waiting-on`, or each person it added who is still there |
+| `linked` | An `interaction: none` item whose `raised-by` the user changed while it waited in the inbox, shown by `raised-by-proposed` | On Accept or Already handled | Today | Each person the user added |
+| `linked` | The user tying a person to an item by hand: adding an item that names them, adding them to its `raised-by`, `people-involved` or `waiting-on`, saying Yes to a person involved, adding a proposed new person who is on an item, or adding someone to People from the item that names them | When it happens | Today | That person |
+| `done` | An item with people on it completed | When completed | Today | Everyone in its `raised-by`, `people-involved` and `waiting-on` |
+
+An item's **contacts** are everyone in its `raised-by`. If that's empty it's the person in `waiting-on`, and if that's empty too, everyone in `people-involved`. Each of them gets the event.
 
 - There's at most one `message`, one `linked` and one `done` for each person on each item. `comment` and `reply` can repeat.
-- Nothing counts while it waits in the inbox, or once dismissed. A Meeting a horizon feed mirrors counts for nothing, nor does a Comment from `calendar`, `user` or `agent`, a Comment on a record, or a field change the user takes back with Undo. The user, `Unassigned` and a `who` not in `PEOPLE.md` never get an event.
+- Nothing counts while it waits in the inbox, or once dismissed. A Meeting a horizon feed mirrors counts for nothing, nor does a Comment from `calendar`, `user` or `agent`, a Comment on a record, or a field change the user takes back with Undo. The user, `Unassigned` and a name not in `PEOPLE.md` never get an event.
 - `{inferred: yes}` marks a line an Upgrade inferred from older data. It weighs the same.
-- An event stays when its item or Comment is deleted, when `who` changes (the new person gets `linked`), and when someone is marked as left. Reopening an item removes its `done`, a merge moves events to the survivor, and deleting a person removes theirs.
+- An event stays when its item or Comment is deleted, when someone is taken off the item, and when someone is marked as left. Reopening an item removes its `done`, a merge moves events to the survivor, and deleting a person removes theirs.
 - A `decision` line records the user's answer about a Priority person, with the score and breakdown at that moment: `yes`, `no`, `promote` or `demote`, or `start` for someone already one when the log began. Decisions don't affect a score.
 
-**Agents:** the UI and the helper write this file; never edit it by hand. When the user asks you to set `who` on an item or to complete one, record it as the UI would:
+**Agents:** the UI and the helper write this file; never edit it by hand. When the user asks you to name someone on an item or to complete one, record it as the UI would:
 
 ```
-discern interaction <T-id> --kind linked --person <person>    when you set who, for the new who
-discern interaction <T-id> --kind done --person <person>      when you complete an item with a who
+discern interaction <T-id> --kind linked --person <person>    when you add someone to raised-by, people-involved or waiting-on, for each
+discern interaction <T-id> --kind done --person <person>      when you complete an item, for each person in those three
 ```
 
 It takes a name, address, handle or P-ID, writes today's date, and refuses someone not in `PEOPLE.md` and an item still in the inbox. A second `linked` or `done` for the same person and item, and any for the user, records nothing and says why. A feed skill's writes don't need it: `discern add`, `comment` and `change` take care of those.
@@ -333,7 +340,7 @@ A feed is anything outside Discerny that a feed skill reads: a mailbox, Teams ch
 
 1. A `discern-<feed>` skill reads the shared `## defaults` block and its own `## <feed-name>` block in `FEEDS.md`. For a stream feed, such as a mailbox or Teams chat, it asks its connector only for messages after its Read-till less its overlap (`read-till-utc` less `overlap-duration`), in day-long windows. A horizon feed, such as a calendar, re-reads a window ahead of now on every run instead.
 2. Each thing it finds is a candidate, which the skill assesses. A candidate whose feed key already appears in `TASKS.md`, `INBOX.md`, `DONE.md`, `IGNORED.md` or `DISMISSED.md` is already tracked: it is skipped, becomes a Comment on the existing item when it brings news that changes no field, or becomes a field change the skill makes itself, with a Comment for the user to acknowledge (see "Descriptions and Comments").
-3. The rest are ignored as noise, or written to `INBOX.md` as proposals for new items, with new IDs (shared counter), `origin`, `feed-key`, `received-datetime` and `feed`, the name of the feed's block in `FEEDS.md`. Relationships, new people, new email addresses and Priority people the run found go under `## Changes` in `INBOX.md` too (see "Changes in the inbox"). Then the Read-till moves past the last window fully processed. A run reads at most `page-cap` pages a pass, so after a gap a stream feed takes several runs to catch up: its report ends by saying whether it is caught up, and a refresh runs it again while it isn't. Meetings come from the calendar: a horizon feed writes each Meeting in its window straight into `TASKS.md` as an open `type: meeting` item and keeps it in step with the calendar, but never marks one done; the mail skill leaves invitations to it.
+3. The rest are ignored as noise, or written to `INBOX.md` as proposals for new items, with new IDs (shared counter), `origin`, `feed-key`, `received-datetime` and `feed`, the name of the feed's block in `FEEDS.md`. Relationships, people involved, new people, new email addresses and Priority people the run found go under `## Changes` in `INBOX.md` too (see "Changes in the inbox"). Then the Read-till moves past the last window fully processed. A run reads at most `page-cap` pages a pass, so after a gap a stream feed takes several runs to catch up: its report ends by saying whether it is caught up, and a refresh runs it again while it isn't. Meetings come from the calendar: a horizon feed writes each Meeting in its window straight into `TASKS.md` as an open `type: meeting` item and keeps it in step with the calendar, but never marks one done; the mail skill leaves invitations to it.
 4. The user clarifies each proposal in the UI's inbox. Accept moves the item to `TASKS.md`. Already handled accepts it and marks it done at once, so it goes to `DONE.md`. Dismiss, as Not actionable or Not mine, remembers only that message, in `DISMISSED.md`: later messages on the same thread can be proposed again. Dismiss as Duplicate merges the proposal into the item it duplicates (see "Item format"), which takes its feed keys. `discern commit` removes the line once the feed can no longer read the message again. A change is answered Yes, which makes it, or No, which is for good, except for a Priority person. A field change waits under New comments until the user acknowledges it or undoes it.
 
 `FEEDS.md` starts with `## defaults`, then one block per feed; each skill adds keys of its own:
@@ -365,7 +372,7 @@ Keys are written with hyphens. A key that holds a time ends in `-utc`, its value
 - mail|Toy fair preview {ignored-date: 2026-10-25; reason: not actionable}
 ```
 
-A No to a proposed change is kept as `rel|<id>|<id>` for a Relationship, matching the pair in either order and whatever its kind, `person|<address>` for a new person or email address, or `priority|<P-id>` for a Priority person, which pauses that person for the Priority pause from its `ignored-date`. A Demote writes that same line. A person can have several, and the pause runs from the newest.
+A No to a proposed change is kept as `rel|<id>|<id>` for a Relationship or a person involved, matching the pair in either order and whatever its kind, `person|<address>` for a new person or email address, or `priority|<P-id>` for a Priority person, which pauses that person for the Priority pause from its `ignored-date`. A Demote writes that same line. A person can have several, and the pause runs from the newest.
 
 `DISMISSED.md` lines follow the field names in `FEED-SKILLS.md`, with the feed key as the line's text and the braces parsed from the final ` {`:
 
@@ -409,6 +416,6 @@ Every `discern-*` skill, whoever writes it, must:
 - Read this file when it runs (and `FEED-SKILLS.md`, for a feed skill), rather than copying the formats into the skill, so the skill keeps working when the formats change. Find the data folder as "Start here" says; never hard-code its path.
 - Follow "Rules for every edit" above.
 - Be read-only towards outside systems. Anything that would act outside the data folder becomes a draft in `drafts/`.
-- If it sets `who` or completes an item at the user's request: record it (see "Interactions").
+- If it names someone on an item or completes an item at the user's request: record it (see "Interactions").
 - If it is a feed skill: follow `FEED-SKILLS.md`. New items go only to `INBOX.md`, never straight to `TASKS.md`, except a horizon feed's Meetings, which `discern meetings` writes there; its other writes are the bookkeeping that file lists, made through `tools/discern.mjs`.
 - End with a one-line result in the style of `last-result` (what was read, skipped and proposed), and record it in `FEEDS.md` if it is a feed skill.

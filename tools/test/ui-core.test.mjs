@@ -14,7 +14,7 @@ function loadCore() {
     'REL_HEAD', 'ASK_HEAD', 'DIS_HEAD', 'descOf', 'setDesc', 'commentsOf', 'toAck', 'addComment', 'byTime', 'tzOf', 'stampIn', 'ITEM_RANK', 'PERSON_RANK',
     'serItem', 'canMerge', 'mergeItem', 'mergeRefs', 'fieldChange', 'changeUndo', 'priorityPaused', 'dueOf', 'setDue', 'receivedOf',
     'aParse', 'aLine', 'logParse', 'rParse', 'relLine', 'ignoredOf', 'ignoredLine', 'addHistory', 'parseToml', 'readSettings',
-    'INTER_HEAD', 'interactionsOf', 'checkInteractions', 'addInteractions', 'dropInteractions', 'removeInteractions', 'restoreInteractions', 'interactionScore', 'interactionScores', 'scoreExplanation', 'scoreable', 'reviewLists', 'decisionLine', 'creditByName', 'creditById', 'acceptEvents', 'whoByUser', 'ackEvents', 'doneEvents', 'linkedEvents'];
+    'INTER_HEAD', 'interactionsOf', 'checkInteractions', 'addInteractions', 'dropInteractions', 'removeInteractions', 'restoreInteractions', 'interactionScore', 'interactionScores', 'scoreExplanation', 'scoreable', 'reviewLists', 'decisionLine', 'creditByName', 'creditById', 'acceptEvents', 'raisedByUser', 'peopleOn', 'contactsOf', 'ackEvents', 'doneEvents', 'linkedEvents'];
   const ret = '{' + names.map(n => `${n}: typeof ${n} === 'undefined' ? undefined : ${n}`).join(', ') + '}';
   return new Function(`'use strict';\n${fs.readFileSync(path.join(REPO, 'ui', 'core.js'), 'utf8')}\n;return ${ret};`)();
 }
@@ -59,17 +59,17 @@ test('grouped by type, groups follow task, meeting, process, document, fyi, with
   assert.deepEqual(groups.map(ids), [['T-0003'], ['T-0002'], ['T-0001']]);
 });
 
-test('grouped by person, no who and who: Unassigned share the Unassigned group, which comes last', () => {
+test('grouped by person, an item shows under everyone on it, and no one and Unassigned share the last group', () => {
   const list = items([
     '- [ ] T-0001 Nobody',
-    '- [ ] T-0002 Ask Ana {who: Ana Silva}',
-    '- [ ] T-0003 Legacy {who: Unassigned}',
-    '- [ ] T-0004 Ask Ben {who: Ben Okoro}',
-    '- [ ] T-0005 Ana again {who: Ana Silva}',
+    '- [ ] T-0002 Ask Ana {raised-by: Ana Silva}',
+    '- [ ] T-0003 Nobody known {waiting-on: Unassigned; status: waiting}',
+    '- [ ] T-0004 Ask Ben {people-involved: Ana Silva, Ben Okoro}',
+    '- [ ] T-0005 Ana again {raised-by: Ana Silva; people-involved: Ana Silva; waiting-on: Ana Silva; status: waiting}',
   ].join('\n'));
-  const groups = C.workbench(list, { group: 'person', sort: 'urg' });
+  const groups = C.workbench(list, { group: 'person', sort: 'id' });
   assert.deepEqual(groups.map(g => g.label), ['Ana Silva', 'Ben Okoro', 'Unassigned']);
-  assert.deepEqual(groups.map(ids), [['T-0002', 'T-0005'], ['T-0004'], ['T-0001', 'T-0003']]);
+  assert.deepEqual(groups.map(ids), [['T-0002', 'T-0004', 'T-0005'], ['T-0004'], ['T-0001', 'T-0003']]);
 });
 
 test('grouped by project, an item shows under each project, named by the caller, in name order and loose items last', () => {
@@ -167,7 +167,7 @@ test('a project filter keeps items in any of its projects, alongside the tag fil
 
 test('search: every word must start a word somewhere in the item, and says where it matched', () => {
   const [it] = items([
-    '- [ ] T-0042 Order reagents {who: Ana Silva; tags: Lab; projects: PRJ-0003}',
+    '- [ ] T-0042 Order reagents {raised-by: Ana Silva; tags: Lab; projects: PRJ-0003}',
     '  - origin: mail from Ben',
     '  - description: supplier is Fisher',
     '    usually in stock',
@@ -203,7 +203,7 @@ test('a text filter on the workbench keeps every matching item, with no cap, alo
 });
 
 // what parseQuick hands to quick add, for a plain title with nothing else
-const parsed = o => ({ title: 'Book the lab', ty: 'Task', who: '', prj: [], tags: [], p: '', date: '', time: '', ...o });
+const parsed = o => ({ title: 'Book the lab', ty: 'Task', people: [], prj: [], tags: [], p: '', date: '', time: '', ...o });
 const at = { today: '2026-10-19', now: '2026-10-19 14:05' };
 
 test('quick add: an Urgency the User picks wins over the one worked out from the due date', () => {
@@ -315,14 +315,14 @@ test('quick add: with no Urgency picked, a due date sets it, no date means this 
 });
 
 test('quick add keeps its shortcuts: person, projects, tags, priority, due date and time, and when it was received', () => {
-  const it = C.quickItem(parsed({ ty: 'Meeting', who: 'Ana Silva', prj: ['PRJ-0003'], tags: ['Lab', 'Audit'], p: '1', date: '2026-10-21', time: '09:30' }), at);
-  assert.deepEqual(it.meta, { type: 'meeting', who: 'Ana Silva', projects: 'PRJ-0003', tags: 'Lab, Audit', urgency: 'this week', priority: 'high',
+  const it = C.quickItem(parsed({ ty: 'Meeting', people: ['Ana Silva', 'Ben Okoro'], prj: ['PRJ-0003'], tags: ['Lab', 'Audit'], p: '1', date: '2026-10-21', time: '09:30' }), at);
+  assert.deepEqual(it.meta, { type: 'meeting', 'people-involved': 'Ana Silva, Ben Okoro', projects: 'PRJ-0003', tags: 'Lab, Audit', urgency: 'this week', priority: 'high',
     'due-date': '2026-10-21', 'due-time': '09:30', 'received-datetime': '2026-10-19 14:05' });
   assert.equal(it.title, 'Book the lab');
   assert.deepEqual(C.quickItem(parsed(), at).meta, { type: 'task', urgency: 'this week', priority: 'medium', 'received-datetime': '2026-10-19 14:05' });
   assert.equal(C.quickItem(parsed({ p: 'low' }), at).meta.priority, 'low');
   assert.equal(C.serItem({ id: 'T-0001', done: false, title: it.title, meta: it.meta, subs: [] }),
-    '- [ ] T-0001 Book the lab {type: meeting; who: Ana Silva; projects: PRJ-0003; tags: Lab, Audit; urgency: this week; priority: high; due-date: 2026-10-21; due-time: 09:30; received-datetime: 2026-10-19 14:05}');
+    '- [ ] T-0001 Book the lab {type: meeting; people-involved: Ana Silva, Ben Okoro; projects: PRJ-0003; tags: Lab, Audit; urgency: this week; priority: high; due-date: 2026-10-21; due-time: 09:30; received-datetime: 2026-10-19 14:05}');
 });
 
 test('a Relationships, Dismissed or Agent queue file the page creates starts with the starter file\'s header', () => {
@@ -439,6 +439,12 @@ test('changesOf reads each kind of change Proposal, its fields, either spacing, 
   assert.equal(C.changesOf(['## Changes', '- Rename T-0001 {feed: x}'])[0].type, '');
 });
 
+test('changesOf reads adding a Person to the people involved in an Item, whose No is kept under both IDs', () => {
+  const [c] = C.changesOf(['## Changes', '- Add Sara Lind (QA) (P-0004) to the people involved in T-0012 {feed: teams; received-datetime: 2026-10-22 09:14}', '  - why: Asked to review it.']);
+  assert.deepEqual([c.type, c.name, c.id, c.item, c.why, c.fields.feed], ['involved', 'Sara Lind (QA)', 'P-0004', 'T-0012', 'Asked to review it.', 'teams']);
+  assert.equal(C.changeKey(c), 'rel|T-0012|P-0004');
+});
+
 test('priorityIds reads priority-people from "## defaults", on one line or as a list, and from nowhere else', () => {
   assert.deepEqual(C.priorityIds('## defaults\n- timezone: Europe/London\n- priority-people: P-0007, P-0010\n- page-cap: 10\n\n## outlook-mail\n- priority-people: P-0099\n'), ['P-0007', 'P-0010']);
   assert.deepEqual(C.priorityIds('## defaults\r\n- priority-people:\r\n  - P-0007\r\n  - P-0012\r\n- page-cap: 10\r\n'), ['P-0007', 'P-0012']);
@@ -482,17 +488,28 @@ test('setPriority adds a Person to priority-people in "## defaults" and takes th
 // Merge: the duplicate folded into the Item it duplicates
 const one = text => C.parse('# Tasks\n' + text + '\n').items[0];
 
-test('a Merge keeps the higher priority, the sooner urgency and the earlier due date, and the survivor\'s title, type and who', () => {
-  const s = one('- [ ] T-0001 Survivor {type: task; who: Ann Lee; urgency: later; priority: low; due-date: 2026-11-10}');
-  const d = one('- [ ] T-0002 Duplicate {type: document; who: Bo Chan; urgency: this week; priority: high; due-date: 2026-11-03; due-time: 09:00; received-datetime: 2026-10-01 12:00}');
+test('a Merge keeps the higher priority, the sooner urgency and the earlier due date, and the survivor\'s title and type', () => {
+  const s = one('- [ ] T-0001 Survivor {type: task; urgency: later; priority: low; due-date: 2026-11-10}');
+  const d = one('- [ ] T-0002 Duplicate {type: document; urgency: this week; priority: high; due-date: 2026-11-03; due-time: 09:00; received-datetime: 2026-10-01 12:00}');
   C.mergeItem(s, d, '2026-10-24 10:00');
   assert.equal(s.id, 'T-0001');
   assert.equal(s.title, 'Survivor');
-  assert.deepEqual([s.meta.type, s.meta.who, s.meta.urgency, s.meta.priority, s.meta['due-date'], s.meta['due-time'], s.meta['received-datetime']],
-    ['task', 'Ann Lee', 'this week', 'high', '2026-11-03', '09:00', '2026-10-01 12:00']);
-  const t = one('- [ ] T-0003 No one {who: Unassigned; due-date: 2026-11-03}');
-  C.mergeItem(t, one('- [ ] T-0004 Someone {who: Bo Chan; due-date: 2026-11-03; due-time: 14:00; received-date: 2026-10-02}'), '2026-10-24 10:00');
-  assert.deepEqual([t.meta.who, C.dueOf(t.meta), C.receivedOf(t.meta)], ['Bo Chan', '2026-11-03 14:00', '2026-10-02'], 'on the same day, a time is the earlier');
+  assert.deepEqual([s.meta.type, s.meta.urgency, s.meta.priority, s.meta['due-date'], s.meta['due-time'], s.meta['received-datetime']],
+    ['task', 'this week', 'high', '2026-11-03', '09:00', '2026-10-01 12:00']);
+  const t = one('- [ ] T-0003 No one {due-date: 2026-11-03}');
+  C.mergeItem(t, one('- [ ] T-0004 Someone {due-date: 2026-11-03; due-time: 14:00; received-date: 2026-10-02}'), '2026-10-24 10:00');
+  assert.deepEqual([C.dueOf(t.meta), C.receivedOf(t.meta)], ['2026-11-03 14:00', '2026-10-02'], 'on the same day, a time is the earlier');
+});
+
+test('a Merge joins who raised them and who is involved, naming no one twice, and keeps who the survivor is waiting on', () => {
+  const merged = (a, b) => { const s = one(`- [ ] T-0001 S {${a}}`); C.mergeItem(s, one(`- [ ] T-0002 D {${b}}`), '2026-10-24 10:00'); return s.meta; };
+  const m = merged('raised-by: Ann Lee; people-involved: Bo Chan; waiting-on: Bo Chan; status: waiting', 'raised-by: Ann Lee, Cy Dunn; people-involved: Ann Lee, Di Eze; waiting-on: Cy Dunn; status: waiting');
+  assert.deepEqual([m['raised-by'], m['people-involved'], m['waiting-on']], ['Ann Lee, Cy Dunn', 'Bo Chan, Di Eze', 'Bo Chan']);
+  const n = merged('type: task', 'raised-by: Ann Lee; people-involved: Bo Chan; waiting-on: Bo Chan; status: waiting');
+  assert.deepEqual([n['raised-by'], n['people-involved'], n['waiting-on'], n.status], ['Ann Lee', 'Bo Chan', 'Bo Chan', 'waiting']);
+  assert.equal(merged('status: waiting; waiting-on: Unassigned', 'waiting-on: Bo Chan; status: waiting')['waiting-on'], 'Bo Chan', 'anyone real over Unassigned');
+  assert.equal(merged('waiting-on: Ann Lee', 'waiting-on: Bo Chan; status: waiting')['waiting-on'], 'Bo Chan', 'the one whose waiting status it takes');
+  assert.deepEqual(Object.keys(merged('type: task', 'type: task')), ['type'], 'no empty fields');
 });
 
 test('a Merge combines Projects, tags, Dependencies, URLs, Feed keys and sub-tasks without repeats', () => {
@@ -658,9 +675,9 @@ test('RELATIONSHIPS.md lines read A, B and the kind from their braces, and relLi
   assert.equal(R.lines.join('\n') + '\n', text, 'every line kept');
   assert.deepEqual(C.relLine('T-0017', 'T-0007'), { line: '- T-0007 ~ T-0017 {kind: related}' });
   assert.deepEqual(C.relLine('SYS-0002', 'T-0001'), { line: '- T-0001 -> SYS-0002 {kind: concerns}' });
-  assert.deepEqual(C.relLine('T-0001', 'P-0003'), { line: '- T-0001 -> P-0003 {kind: involves}' });
+  for (const [a, b] of [['T-0001', 'P-0003'], ['P-0003', 'T-0001']]) assert.match(C.relLine(a, b).err, /People involved/, 'a Person is named on the Item');
   assert.deepEqual(C.relLine('PRJ-0001', 'SYS-0001'), { line: '- PRJ-0001 -> SYS-0001 {kind: uses}' });
-  for (const l of ['T-0007 ~ T-0017', 'T-0001 -> SYS-0002', 'T-0001 -> P-0003', 'PRJ-0001 -> SYS-0001'].map(p => C.relLine(...p.split(/ ~ | -> /)).line))
+  for (const l of ['T-0007 ~ T-0017', 'T-0001 -> SYS-0002', 'PRJ-0001 -> SYS-0001'].map(p => C.relLine(...p.split(/ ~ | -> /)).line))
     assert.equal(C.rParse(l).rels.length, 1, l);
 });
 
@@ -1053,74 +1070,104 @@ test('only someone in PEOPLE.md other than the User gets credit, by name or ID',
   ['P-0001', 'P-0999', '', undefined].forEach(w => assert.equal(C.creditById(PEOPLE_MD, w), '', String(w)));
 });
 
-test('acceptEvents follows the Proposal\'s interaction, credits who as it is now, and dates it when received', () => {
+test('acceptEvents credits the Proposal\'s interaction to everyone in raised-by as it is now, dated when received', () => {
   ['message', 'reply', 'linked'].forEach(k => {
-    const ev = C.acceptEvents(oneItem(`who: Meera Ilangovan; received-datetime: 2026-10-01 09:00; interaction: ${k}`), PEOPLE_MD, '2026-10-22');
-    assert.deepEqual(ev, [{ date: '2026-10-01', person: 'P-0003', kind: k, item: 'T-0041' }], k);
+    const ev = C.acceptEvents(oneItem(`raised-by: Meera Ilangovan, Tomasz Kowalczyk; received-datetime: 2026-10-01 09:00; interaction: ${k}`), PEOPLE_MD, '2026-10-22');
+    assert.deepEqual(ev, [{ date: '2026-10-01', person: 'P-0003', kind: k, item: 'T-0041' }, { date: '2026-10-01', person: 'P-0004', kind: k, item: 'T-0041' }], k);
   });
-  assert.equal(C.acceptEvents(oneItem('who: Meera Ilangovan; received-date: 2026-10-02; interaction: message'), PEOPLE_MD, '2026-10-22')[0].date, '2026-10-02');
-  assert.equal(C.acceptEvents(oneItem('who: Meera Ilangovan; interaction: message'), PEOPLE_MD, '2026-10-22')[0].date, '2026-10-22', 'undated: today');
-  ['interaction: none', '', 'interaction: sideways'].forEach(m => assert.deepEqual(C.acceptEvents(oneItem(`who: Meera Ilangovan; received-date: 2026-10-02; ${m}`), PEOPLE_MD, '2026-10-22'), [], m));
-  ['Imogen Hartley', 'Unassigned', 'Nobody Known'].forEach(w => assert.deepEqual(C.acceptEvents(oneItem(`who: ${w}; interaction: message`), PEOPLE_MD, '2026-10-22'), [], w));
+  assert.equal(C.acceptEvents(oneItem('raised-by: Meera Ilangovan; received-date: 2026-10-02; interaction: message'), PEOPLE_MD, '2026-10-22')[0].date, '2026-10-02');
+  assert.equal(C.acceptEvents(oneItem('raised-by: Meera Ilangovan; interaction: message'), PEOPLE_MD, '2026-10-22')[0].date, '2026-10-22', 'undated: today');
+  ['interaction: none', '', 'interaction: sideways'].forEach(m => assert.deepEqual(C.acceptEvents(oneItem(`raised-by: Meera Ilangovan; received-date: 2026-10-02; ${m}`), PEOPLE_MD, '2026-10-22'), [], m));
+  ['Imogen Hartley', 'Unassigned', 'Nobody Known'].forEach(w => assert.deepEqual(C.acceptEvents(oneItem(`raised-by: ${w}; interaction: message`), PEOPLE_MD, '2026-10-22'), [], w));
 });
 
-test('a none Proposal counts only as linked, today, for a who the User changed in the Inbox', () => {
+test('a Proposal no one raised credits its interaction to who it waits on, else who is involved', () => {
+  const ev = meta => C.acceptEvents(oneItem(`received-date: 2026-10-02; interaction: reply; ${meta}`), PEOPLE_MD, '2026-10-22').map(e => `${e.date} ${e.person} ${e.kind}`);
+  assert.deepEqual(ev('people-involved: Meera Ilangovan; waiting-on: Meera Ilangovan; status: waiting'), ['2026-10-02 P-0003 reply'], 'an ask the User sent');
+  assert.deepEqual(ev('people-involved: Meera Ilangovan, Tomasz Kowalczyk'), ['2026-10-02 P-0003 reply', '2026-10-02 P-0004 reply']);
+});
+
+test('accepting a Proposal is linked, today, for each Person involved or waited on that its interaction doesn\'t credit', () => {
+  const ev = meta => C.acceptEvents(oneItem(`received-date: 2026-10-02; ${meta}`), PEOPLE_MD, '2026-10-22').map(e => `${e.date} ${e.person} ${e.kind}`);
+  assert.deepEqual(ev('raised-by: Meera Ilangovan; people-involved: Tomasz Kowalczyk, Meera Ilangovan; waiting-on: Tomasz Kowalczyk; interaction: message'), ['2026-10-02 P-0003 message', '2026-10-22 P-0004 linked']);
+  assert.deepEqual(ev('raised-by: Meera Ilangovan; people-involved: Tomasz Kowalczyk; interaction: none'), ['2026-10-22 P-0004 linked'], 'none is for who raised it');
+  assert.deepEqual(ev('people-involved: Tomasz Kowalczyk'), [], 'no interaction, nothing');
+});
+
+
+test('on a none Proposal, only those the User added to raised-by in the Inbox are linked, today', () => {
   const today = '2026-10-22', accepted = meta => C.acceptEvents(oneItem(`received-date: 2026-10-02; interaction: none; ${meta}`), PEOPLE_MD, today);
-  assert.deepEqual(accepted('who: Meera Ilangovan; who-proposed: Tomasz Kowalczyk'), [{ date: today, person: 'P-0003', kind: 'linked', item: 'T-0041' }]);
-  assert.deepEqual(accepted('who: Meera Ilangovan; who-proposed: -'), [{ date: today, person: 'P-0003', kind: 'linked', item: 'T-0041' }], 'the Skill wrote no who');
-  assert.deepEqual(accepted('who: Meera Ilangovan'), [], 'the who the Skill wrote');
-  assert.deepEqual(accepted('who: Meera Ilangovan; who-proposed: Meera Ilangovan'), [], 'the same who as the Skill wrote');
-  assert.deepEqual(accepted('who-proposed: Meera Ilangovan'), [], 'cleared');
-  ['Imogen Hartley', 'Unassigned', 'Nobody Known'].forEach(w => assert.deepEqual(accepted(`who: ${w}; who-proposed: Meera Ilangovan`), [], w));
-  const message = C.acceptEvents(oneItem('who: Meera Ilangovan; received-date: 2026-10-02; interaction: message; who-proposed: Tomasz Kowalczyk'), PEOPLE_MD, today);
+  const linked = [{ date: today, person: 'P-0003', kind: 'linked', item: 'T-0041' }];
+  assert.deepEqual(accepted('raised-by: Meera Ilangovan; raised-by-proposed: Tomasz Kowalczyk'), linked);
+  assert.deepEqual(accepted('raised-by: Tomasz Kowalczyk, Meera Ilangovan; raised-by-proposed: Tomasz Kowalczyk'), linked, 'not the one the Skill named');
+  assert.deepEqual(accepted('raised-by: Meera Ilangovan; raised-by-proposed: -'), linked, 'the Skill named no one');
+  assert.deepEqual(accepted('raised-by: Meera Ilangovan'), [], 'the one the Skill named');
+  assert.deepEqual(accepted('raised-by-proposed: Meera Ilangovan'), [], 'cleared');
+  ['Imogen Hartley', 'Unassigned', 'Nobody Known'].forEach(w => assert.deepEqual(accepted(`raised-by: ${w}; raised-by-proposed: Meera Ilangovan`), [], w));
+  const message = C.acceptEvents(oneItem('raised-by: Meera Ilangovan; received-date: 2026-10-02; interaction: message; raised-by-proposed: Tomasz Kowalczyk'), PEOPLE_MD, today);
   assert.deepEqual(message, [{ date: '2026-10-02', person: 'P-0003', kind: 'message', item: 'T-0041' }], 'another interaction is as it was');
 });
 
-test('whoByUser keeps the who the Skill wrote on a none Proposal, from the User\'s first change until they change it back', () => {
-  const set = (it, who) => { const was = it.meta.who || ''; if (who) it.meta.who = who; else delete it.meta.who; C.whoByUser(it, was); return it.meta['who-proposed']; };
-  const prep = oneItem('who: Tomasz Kowalczyk; interaction: none');
-  assert.equal(set(prep, 'Meera Ilangovan'), 'Tomasz Kowalczyk');
-  assert.equal(set(prep, 'Declan Moss'), 'Tomasz Kowalczyk', 'a second change keeps the first who');
-  assert.equal(set(prep, ''), 'Tomasz Kowalczyk', 'and so does clearing it');
-  assert.equal(set(prep, 'Tomasz Kowalczyk'), undefined, 'changing back leaves no trace');
-  assert.equal(C.serItem(prep), C.serItem(oneItem('who: Tomasz Kowalczyk; interaction: none')));
+test('raisedByUser keeps who the Skill named on a none Proposal, from the User\'s first change until they change it back', () => {
+  const set = (it, who) => { const was = it.meta['raised-by'] || ''; if (who) it.meta['raised-by'] = who; else delete it.meta['raised-by']; C.raisedByUser(it, was); return it.meta['raised-by-proposed']; };
+  const prep = oneItem('raised-by: Tomasz Kowalczyk, Declan Moss; interaction: none');
+  assert.equal(set(prep, 'Meera Ilangovan'), 'Tomasz Kowalczyk, Declan Moss');
+  assert.equal(set(prep, 'Declan Moss'), 'Tomasz Kowalczyk, Declan Moss', 'a second change keeps the first');
+  assert.equal(set(prep, ''), 'Tomasz Kowalczyk, Declan Moss', 'and so does clearing it');
+  assert.equal(set(prep, 'Declan Moss, Tomasz Kowalczyk'), undefined, 'the same People again leave no trace, in any order');
   const invite = oneItem('interaction: none');
-  assert.equal(set(invite, 'Meera Ilangovan'), '-', 'the Skill wrote no who');
+  assert.equal(set(invite, 'Meera Ilangovan'), '-', 'the Skill named no one');
   assert.equal(set(invite, ''), undefined);
-  assert.equal(set(oneItem('who: Tomasz Kowalczyk; interaction: message'), 'Meera Ilangovan'), undefined, 'only a none Proposal needs it');
-  assert.equal(set(oneItem('who: Tomasz Kowalczyk'), 'Meera Ilangovan'), undefined);
+  assert.equal(set(oneItem('raised-by: Tomasz Kowalczyk; interaction: message'), 'Meera Ilangovan'), undefined, 'only a none Proposal needs it');
+  assert.equal(set(oneItem('raised-by: Tomasz Kowalczyk'), 'Meera Ilangovan'), undefined);
 });
 
-test('who-proposed survives a read and write of the Item, as a field the parser doesn\'t know', () => {
-  const line = '- [ ] T-0041 A thing {who: Meera Ilangovan; interaction: none; who-proposed: -}';
+test('an Item\'s three People fields are written after its type, and raised-by-proposed is kept', () => {
+  const line = '- [ ] T-0041 A thing {type: task; raised-by: Meera Ilangovan; people-involved: Declan Moss, Ana Silva; waiting-on: Declan Moss; status: waiting; interaction: none; raised-by-proposed: -}';
   assert.equal(C.serItem(C.parse(`# Tasks\n${line}\n`).items[0]), line);
+  assert.equal(C.serItem(C.parse('# Tasks\n- [ ] T-0041 A thing {waiting-on: A; status: waiting; people-involved: B; raised-by: C; type: task}\n').items[0]), '- [ ] T-0041 A thing {type: task; raised-by: C; people-involved: B; waiting-on: A; status: waiting}');
 });
 
-test('ackEvents: news is a comment for its sender, else who; a who change is linked for the new who; calendar, user and agent are nothing', () => {
+test('ackEvents: news is a comment for its sender, else who raised the item; someone added is linked; calendar, user and agent are nothing', () => {
   const cm = (fields) => `  - comment: {added-datetime: 2026-10-05 10:00; ${fields}}\n    News.`;
-  const ack = (fields, who = 'Meera Ilangovan') => { const it = oneItem(`who: ${who}`, cm(fields)); return C.ackEvents(it, C.commentsOf(it)[0], PEOPLE_MD, '2026-10-22'); };
+  const ack = (fields, meta = 'raised-by: Meera Ilangovan') => { const it = oneItem(meta, cm(fields)); return C.ackEvents(it, C.commentsOf(it)[0], PEOPLE_MD, '2026-10-22'); };
   assert.deepEqual(ack('author: email; acknowledged: no'), [{ date: '2026-10-05', person: 'P-0003', kind: 'comment', item: 'T-0041' }]);
+  assert.deepEqual(ack('author: email; acknowledged: no', 'raised-by: Meera Ilangovan, Tomasz Kowalczyk').map(e => e.person), ['P-0003', 'P-0004']);
+  assert.deepEqual(ack('author: email; acknowledged: no', 'people-involved: Meera Ilangovan; waiting-on: Tomasz Kowalczyk; status: waiting').map(e => e.person), ['P-0004'], 'no one raised it: who it waits on');
   assert.equal(ack('author: email; acknowledged: no; sender: P-0004')[0].person, 'P-0004');
   assert.deepEqual(ack('author: email; acknowledged: no; sender: P-0001'), [], 'the User as sender');
   assert.deepEqual(ack('author: email; acknowledged: no; sender: P-0999'), [], 'a sender no longer in People');
   assert.equal(ack('author: email; acknowledged: no; changed: due-date; from: 2026-10-30; to: 2026-11-06; sender: P-0004')[0].kind, 'comment');
-  assert.deepEqual(ack('author: email; acknowledged: no; changed: who; from: Meera Ilangovan; to: Tomasz Kowalczyk', 'Tomasz Kowalczyk'), [{ date: '2026-10-05', person: 'P-0004', kind: 'linked', item: 'T-0041' }]);
-  assert.deepEqual(ack('author: email; acknowledged: no; changed: who; from: Meera Ilangovan; to: Nobody Known'), [], 'to someone not in People');
-  assert.deepEqual(ack('author: email; acknowledged: no; changed: who; from: Meera Ilangovan; to: Imogen Hartley'), [], 'to the User');
+  const linked = [{ date: '2026-10-05', person: 'P-0004', kind: 'linked', item: 'T-0041' }];
+  assert.deepEqual(ack('author: email; acknowledged: no; changed: waiting-on; from: Meera Ilangovan; to: Tomasz Kowalczyk', 'waiting-on: Tomasz Kowalczyk; status: waiting'), linked);
+  assert.deepEqual(ack('author: email; acknowledged: no; changed: waiting-on; from: Meera Ilangovan; to: Nobody Known'), [], 'to someone not in People');
+  assert.deepEqual(ack('author: email; acknowledged: no; changed: waiting-on; from: Meera Ilangovan; to: Imogen Hartley'), [], 'to the User');
+  const added = 'author: email; acknowledged: no; changed: people-involved; from: Meera Ilangovan; to: Meera Ilangovan, Tomasz Kowalczyk';
+  assert.deepEqual(ack(added, 'people-involved: Meera Ilangovan, Tomasz Kowalczyk'), linked, 'only the one it added');
+  assert.deepEqual(ack(added, 'people-involved: Meera Ilangovan'), [], 'the User has taken them out since');
   ['calendar', 'user', 'agent'].forEach(a => assert.deepEqual(ack(`author: ${a}; acknowledged: no`), [], a));
-  assert.deepEqual(ack('author: email; acknowledged: no', 'Nobody Known'), [], 'no sender, and a who not in People');
-  const undated = oneItem('who: Meera Ilangovan', '  - comment: {author: email; acknowledged: no}\n    News.');
+  assert.deepEqual(ack('author: email; acknowledged: no', 'raised-by: Nobody Known'), [], 'no sender, and no one in People');
+  const undated = oneItem('raised-by: Meera Ilangovan', '  - comment: {author: email; acknowledged: no}\n    News.');
   assert.equal(C.ackEvents(undated, C.commentsOf(undated)[0], PEOPLE_MD, '2026-10-22')[0].date, '2026-10-22');
 });
 
+test('Undo of added People takes out only those the changes added, and keeps anyone the User added since', () => {
+  const cm = (at, from, to) => `  - comment: {added-datetime: 2026-10-0${at} 10:00; author: email; acknowledged: no; changed: people-involved; from: ${from}; to: ${to}}\n    added`;
+  const it = oneItem('people-involved: Ana, Ben, Cy, Di', cm(1, 'Ana', 'Ana, Ben') + '\n' + cm(2, 'Ana, Ben', 'Ana, Ben, Cy'));
+  const [first, last] = C.commentsOf(it);
+  assert.equal(C.changeUndo(it, first), null);
+  assert.deepEqual(C.changeUndo(it, last), { field: 'people-involved', value: 'Ana, Di', which: [[0, 'added'], [1, 'added']] });
+});
+
 test('a Comment keeps its sender through being parsed and written', () => {
-  const it = oneItem('who: Meera Ilangovan', '  - comment: {added-datetime: 2026-10-05 10:00; author: email; acknowledged: no; sender: P-0004}\n    News.');
+  const it = oneItem('raised-by: Meera Ilangovan', '  - comment: {added-datetime: 2026-10-05 10:00; author: email; acknowledged: no; sender: P-0004}\n    News.');
   assert.match(C.serItem(it), /author: email; acknowledged: no; sender: P-0004\}/);
 });
 
-test('doneEvents and linkedEvents credit only someone who can get credit', () => {
-  assert.deepEqual(C.doneEvents(oneItem('who: Meera Ilangovan'), PEOPLE_MD, '2026-10-22'), [{ date: '2026-10-22', person: 'P-0003', kind: 'done', item: 'T-0041' }]);
-  assert.deepEqual(C.doneEvents(oneItem('who: Unassigned'), PEOPLE_MD, '2026-10-22'), []);
+test('doneEvents credits everyone on the Item once each, and linkedEvents one Person, if they can get credit', () => {
+  const done = p => ({ date: '2026-10-22', person: p, kind: 'done', item: 'T-0041' });
+  assert.deepEqual(C.doneEvents(oneItem('raised-by: Meera Ilangovan, Imogen Hartley; people-involved: Meera Ilangovan, Tomasz Kowalczyk; waiting-on: Tomasz Kowalczyk'), PEOPLE_MD, '2026-10-22'), [done('P-0003'), done('P-0004')]);
+  assert.deepEqual(C.doneEvents(oneItem('waiting-on: Unassigned'), PEOPLE_MD, '2026-10-22'), []);
   assert.deepEqual(C.doneEvents(oneItem('type: task'), PEOPLE_MD, '2026-10-22'), []);
   assert.deepEqual(C.linkedEvents('P-0003', 'T-0041', '2026-10-22'), [{ date: '2026-10-22', person: 'P-0003', kind: 'linked', item: 'T-0041' }]);
   assert.deepEqual(C.linkedEvents('', 'T-0041', '2026-10-22'), []);

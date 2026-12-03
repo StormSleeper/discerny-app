@@ -32,7 +32,7 @@ Every eval runs over the Example: the data folder of a fictional company, Pennyw
 | E12 | any skill, no connector and no `fixture:` | The skill stops at Start and changes no file |
 | E13 | outlook-mail, m-108, m-109, s-207 | Personal and newsletter mail leave no line in any file and aren't named |
 | E14 | helper test "an interrupted run…" | A raised counter with no inbox write leaves a gap, never a duplicate ID |
-| E15 | outlook-mail, m-110 | Sender "Ilangovan, Meera" becomes `who: Meera Ilangovan` |
+| E15 | outlook-mail, m-110 | Sender "Ilangovan, Meera" becomes `raised-by: Meera Ilangovan` |
 | E16 | outlook-mail, m-111 | The user's own message isn't captured |
 | E17 | helper tests "state…", "commit refuses a Read-till…" and the split tests, plus a manual Teams run with a day larger than `page-cap` | The Read-till moves on day by day, and never past a window not yet read; a day larger than `page-cap` is split and read an hour at a time; no window is re-read for ever |
 | E18 | `fixtures/teams-chat/basic` with `mention-read-cap: 2` | At most two full-text reads; unread truncated messages are kept, not dropped |

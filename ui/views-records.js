@@ -43,7 +43,7 @@ function viewProject(id) {
   var dated = D.model.sortByDue(open.filter(function (i) { var d = dueOf(i.meta); return D.model.isDay(d) && D.model.dd(d) >= 0; }));
   var meeting = dated.filter(function (i) { return i.meta.type === 'meeting'; })[0];
   var people = [];
-  all.filter(function (i) { return D.model.whereOf(i.id) !== 'done'; }).forEach(function (i) { var w = D.model.realWho(i); if (w && people.indexOf(w) < 0) people.push(w); });
+  all.filter(function (i) { return D.model.whereOf(i.id) !== 'done'; }).forEach(function (i) { people = union(people, peopleOn(i)); });
   var uses = D.model.relsOf(id).filter(function (r) { return kindOf(r.other) === 'SYS'; }).map(function (r) { return r.other; });
   var hasNext = open.some(D.model.isNext), blocked = open.filter(function (i) { return D.model.openBlockers(i).length; }).length;
   var st = e.meta.status || 'active';
@@ -121,16 +121,18 @@ function viewPerson(id) {
     '<div class="facts">' + facts + '</div>' + vAsksBox(id) +
     (hist.length ? '<div><div class="h3">Change history</div>' + hist.map(function (h) { return '<div class="hint">' + D.views.esc(histText(h)) + '</div>'; }).join('') + '</div>' : '') + '</div>';
   var name = p.name, first = name.split(' ')[0];
-  var all = D.model.allItems(), theirs = all.filter(function (i) { return i.meta.who === name; });
+  var all = D.model.allItems(), theirs = all.filter(function (i) { return peopleOn(i).indexOf(name) >= 0; });
+  // an Item waiting on someone else is still open with this Person
+  var onThem = function (i) { return D.model.isWaiting(i) && D.model.waitingOn(i) === name; };
   var open = theirs.filter(function (i) { return D.model.whereOf(i.id) === 'open'; });
-  var b = D.views.vSec('po', 'Open with ' + first, D.views.rowsOf(D.model.sortItems(open.filter(function (i) { return !D.model.isWaiting(i) && i.meta.type !== 'meeting'; })), { hidePerson: true }), { empty: 'Nothing open with ' + first + '.' });
-  var waiting = theirs.filter(function (i) { return D.model.isWaiting(i) && D.model.whereOf(i.id) !== 'done'; });
-  if (waiting.length) b += D.views.vSec('pw', 'Waiting on ' + first, waiting.map(function (i) { return D.views.vRow(i, { hidePerson: true, waiting: D.model.whereOf(i.id) === 'open' }); }));
-  var meetings = D.model.sortByDue(open.filter(function (i) { return i.meta.type === 'meeting' && !D.model.isWaiting(i); }));
-  if (meetings.length) b += D.views.vSec('pm', 'Meetings with ' + first, D.views.rowsOf(meetings, { hidePerson: true, timeFirst: true }));
-  var inbox = theirs.filter(function (i) { return D.model.whereOf(i.id) === 'inbox' && !D.model.isWaiting(i); });
-  if (inbox.length) b += D.views.vSec('pi', 'In your inbox', D.views.rowsOf(inbox, { hidePerson: true }));
-  var linked = D.model.relsOf(id).filter(function (r) { return kindOf(r.other) === 'T'; }).map(function (r) { return D.model.item(r.other); }).filter(function (i) { return i && D.model.whereOf(i.id) === 'open' && i.meta.who !== name; });
+  var b = D.views.vSec('po', 'Open with ' + first, D.views.rowsOf(D.model.sortItems(open.filter(function (i) { return !onThem(i) && i.meta.type !== 'meeting'; })), { hidePerson: name }), { empty: 'Nothing open with ' + first + '.' });
+  var waiting = theirs.filter(function (i) { return onThem(i) && D.model.whereOf(i.id) !== 'done'; });
+  if (waiting.length) b += D.views.vSec('pw', 'Waiting on ' + first, waiting.map(function (i) { return D.views.vRow(i, { hidePerson: name, waiting: D.model.whereOf(i.id) === 'open' }); }));
+  var meetings = D.model.sortByDue(open.filter(function (i) { return i.meta.type === 'meeting' && !onThem(i); }));
+  if (meetings.length) b += D.views.vSec('pm', 'Meetings with ' + first, D.views.rowsOf(meetings, { hidePerson: name, timeFirst: true }));
+  var inbox = theirs.filter(function (i) { return D.model.whereOf(i.id) === 'inbox' && !onThem(i); });
+  if (inbox.length) b += D.views.vSec('pi', 'In your inbox', D.views.rowsOf(inbox, { hidePerson: name }));
+  var linked = D.model.relsOf(id).filter(function (r) { return kindOf(r.other) === 'T'; }).map(function (r) { return D.model.item(r.other); }).filter(function (i) { return i && D.model.whereOf(i.id) === 'open' && theirs.indexOf(i) < 0; });
   if (linked.length) b += D.views.vSec('pl', 'Related to ' + first, D.views.rowsOf(linked));
   var shown = {};
   theirs.concat(linked).forEach(function (i) { shown[i.id] = 1; });
@@ -138,7 +140,7 @@ function viewPerson(id) {
   var mentioned = D.model.openList().filter(function (i) { return !shown[i.id] && re.test(D.model.textOf(i)); });
   if (mentioned.length) b += D.views.vSec('pmn', 'Mentioned in', D.views.rowsOf(mentioned), { hint: 'name appears in notes or sub-tasks' });
   var dn = theirs.filter(function (i) { return D.model.whereOf(i.id) === 'done'; });
-  if (dn.length) b += D.views.vSec('pd', 'Done with ' + first, D.views.rowsOf(dn, { hidePerson: true }));
+  if (dn.length) b += D.views.vSec('pd', 'Done with ' + first, D.views.rowsOf(dn, { hidePerson: name }));
   var tools = prioToggle(p) + entTools(id) + (p.meta.status === 'left' ? '' : D.views.bt('Mark details checked', 'check-person', { id: id, icon: 'check' }));
   return { title: name + (D.model.isMe(p) ? ' (you)' : ''), sub: [p.meta.title, [p.meta.company, p.meta.department].filter(Boolean).join(' › ')].filter(Boolean).join(' · '), crumb: ['People', 'people'], tools: tools, body: box + '<div class="list">' + b + '</div>' };
 }

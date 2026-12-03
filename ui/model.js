@@ -38,7 +38,7 @@ var S = {
   wb: Object.assign({ group: 'none', sort: 'id', prj: '', tag: '' }, savedWb()), wq: '',
   nf: Object.assign({ prj: '', tag: '' }, lsJson('discerny-next', {})),
   qa: '', qaType: null, qaMore: false, qaUrg: '', qaDesc: '', palette: false, palQ: '', palI: 0, dialog: null,
-  composer: {}, introOn: {}, subDraft: '', cmtDraft: '', cmtEdit: null, cmtEditText: '', tagDraft: '', newPrj: '', linkQ: '', linkMode: 'related', linkKind: 'All', linkDone: false, sysQ: '', suggestOn: {},
+  composer: {}, introOn: {}, subDraft: '', cmtDraft: '', cmtEdit: null, cmtEditText: '', tagDraft: '', waitFor: null, newPrj: '', linkQ: '', linkMode: 'related', linkKind: 'All', linkDone: false, sysQ: '', suggestOn: {},
   dismissFor: null, dupFor: null, dupQ: '', mergeFor: null, mergeQ: '', snoozeFor: null, confirm: null, editAsk: null, editAskText: '', adding: null, addName: '', addGrp: '', addType: '',
   linkLabel: '', linkUrl: '', toasts: [], doneLimit: 60, copied: null, width: 0,
   gate: { mode: 'pick', msg: '' }, side: lsGet('discerny-side', 'auto'), theme: lsGet('discerny-theme', 'system')
@@ -215,7 +215,7 @@ function srcKind(i) {
 function reEsc(s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
 function waitTitle(i) {
   var t = i.title.replace(/^Waiting:\s*/i, '');
-  if (i.meta.who) t = t.replace(new RegExp('\\s+from\\s+' + reEsc(i.meta.who) + '$', 'i'), '');
+  if (waitingOn(i)) t = t.replace(new RegExp('\\s+from\\s+' + reEsc(waitingOn(i)) + '$', 'i'), '');
   return t;
 }
 function short(name, n) {
@@ -226,8 +226,8 @@ function short(name, n) {
 }
 function clip(t, n) { t = String(t || ''); if (t.length <= n) return t; var cut = t.lastIndexOf(' ', n); return t.slice(0, cut > n - 30 ? cut : n) + '…'; }
 function allTags() { var o = {}; allItems().forEach(function (i) { tagsOf(i).forEach(function (t) { o[t] = 1; }); }); return Object.keys(o).sort(function (a, b) { return a.localeCompare(b); }); }
-function whoLabel(i) { return isWaiting(i) ? 'Waiting on' : (i.meta.type === 'meeting' ? 'With' : 'Person'); }
-function realWho(i) { var w = i.meta.who || ''; return w === 'Unassigned' ? '' : w; }
+// who an Item waits on, by name, or '' for no one yet. It's kept when the Item stops waiting, but means nothing then.
+function waitingOn(i) { return namesIn(i, 'waiting-on')[0] || ''; }
 /* "When" is worked out from the due date; urgency only matters when there is none. */
 var URGW = { today: ['Today, no date', 'warn', 1], 'this week': ['This week', 'soft', 2], soon: ['Soon', 'soft', 3], later: ['Later', 'soft', 5], fyi: ['FYI', 'soft', 6] };
 function when(i) {
@@ -316,19 +316,18 @@ function systemsOwnedBy(p) {
 }
 function personOpenCount(p) {
   var ids = {};
-  S.m.tasks.items.concat(S.m.inbox.items).forEach(function (i) { if (i.meta.who === p.name) ids[i.id] = 1; });
+  S.m.tasks.items.concat(S.m.inbox.items).forEach(function (i) { if (peopleOn(i).indexOf(p.name) >= 0) ids[i.id] = 1; });
   if (p.meta.id) relsOf(p.meta.id).forEach(function (r) { if (whereOf(r.other) === 'open') ids[r.other] = 1; });
   return Object.keys(ids).length;
 }
 var ST_TONE = { active: 'ok', live: 'ok', 'on hold': 'warn', delayed: 'warn', 'in build': 'info', done: '', retired: '' };
-var REL_WORDS = { concerns: ['Concerns', 'Concerned by'], involves: ['Involves', 'Involved in'], owns: ['Owns', 'Owned by'], uses: ['Uses', 'Used by'] };
+var REL_WORDS = { concerns: ['Concerns', 'Concerned by'], owns: ['Owns', 'Owned by'], uses: ['Uses', 'Used by'] };
 function relWord(r) { if (r.type === 'related') return 'Related'; var m = REL_WORDS[r.type]; return m ? m[r.from ? 0 : 1] : r.type; }
 function unknownWhos() {
   var known = {}, out = {}, hid = lsJson('discerny-hide-who', []);
   S.m.people.people.forEach(function (p) { known[p.name.toLowerCase()] = 1; });
   S.m.tasks.items.concat(S.m.inbox.items).forEach(function (i) {
-    var w = realWho(i);
-    if (w && !known[w.toLowerCase()] && hid.indexOf(w) < 0) out[w] = (out[w] || 0) + 1;
+    peopleOn(i).forEach(function (w) { if (!known[w.toLowerCase()] && hid.indexOf(w) < 0) out[w] = (out[w] || 0) + 1; });
   });
   return Object.keys(out).sort().map(function (w) { return { name: w, n: out[w] }; });
 }
@@ -398,9 +397,11 @@ function suggestions(i) {
 /* ===================== quick add: one line, tokens resolved against what exists ===================== */
 function cleanTitle(t) { return String(t || '').replace(/\s*[\r\n\u2028\u2029\u0085]\s*/g, ' ').replace(/[{}]/g, function (c) { return c === '{' ? '(' : ')'; }).trim(); }
 function cleanName(t) { return String(t || '').replace(/[{};\r\n\u2028\u2029\u0085]/g, ' ').replace(/^\s*-\s+/, '').replace(/\s+/g, ' ').trim(); }
+// a Person's name: lists of People have commas between them, so a name has none
+function personName(t) { return cleanName(String(t || '').replace(/,/g, ' ')); }
 function parseQuick(text, typeOverride) {
   var toks = String(text).trim().split(/\s+/).filter(Boolean);
-  var out = { words: [], who: '', whoNew: false, prj: [], prjNew: [], tags: [], p: '', date: '', time: '', ty: 'task' };
+  var out = { words: [], people: [], peopleNew: [], prj: [], prjNew: [], tags: [], p: '', date: '', time: '', ty: 'task' };
   var dows = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
   var mons = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
   var tags = allTags(), active = activePeople(), today = todayStr();
@@ -412,13 +413,15 @@ function parseQuick(text, typeOverride) {
       var p = two ? active.filter(function (x) { return x.name.toLowerCase() === two; })[0] : null;
       if (p) k++;
       else p = active.filter(function (x) { return x.name.toLowerCase().split(' ').indexOf(b) >= 0; })[0] || active.filter(function (x) { return x.name.toLowerCase().indexOf(b) === 0; })[0] || null;
-      if (p) { out.who = p.name; out.words.push(p.name.split(' ')[0]); } else { out.who = cleanName(base); out.whoNew = true; out.words.push(base); }
+      var nm = p ? p.name : personName(base);
+      out.words.push(p ? p.name.split(' ')[0] : base);
+      if (nm && out.people.indexOf(nm) < 0) { out.people.push(nm); if (!p) out.peopleNew.push(nm); }
       continue;
     }
     if (t.charAt(0) === '+' && t.length > 1) {
       var q = t.slice(1).toLowerCase();
       var e = entsOf('PRJ').filter(function (x) { return x.name.toLowerCase().split(/[\s–-]+/).some(function (w) { return w.indexOf(q) === 0; }); })[0] || entsOf('PRJ').filter(function (x) { return x.name.toLowerCase().indexOf(q) >= 0; })[0];
-      if (e && e.meta.id) { if (out.prj.indexOf(e.meta.id) < 0) out.prj.push(e.meta.id); } else { var nm = cleanName(t.slice(1).replace(/_/g, ' ')); if (nm && out.prjNew.indexOf(nm) < 0) out.prjNew.push(nm); }
+      if (e && e.meta.id) { if (out.prj.indexOf(e.meta.id) < 0) out.prj.push(e.meta.id); } else { nm = cleanName(t.slice(1).replace(/_/g, ' ')); if (nm && out.prjNew.indexOf(nm) < 0) out.prjNew.push(nm); }
       continue;
     }
     if (t.charAt(0) === '#' && t.length > 1) {
@@ -511,9 +514,9 @@ function reviewSteps() {
 }
 
 /* ===================== change Proposals =====================
-   A Relationship with an end still in the Inbox is asked on that Item; every other change has a card of its own. */
+   A Relationship with an end still in the Inbox, or someone involved in an Item there, is asked on that Item; every other change has a card of its own. */
 function inboxChanges() { return changesOf(S.m.inbox.post).filter(function (c) { return c.type; }); }
-function onInboxItem(c) { return c.type === 'relationship' && (whereOf(c.a) === 'inbox' || whereOf(c.b) === 'inbox'); }
+function onInboxItem(c) { return c.type === 'involved' ? whereOf(c.item) === 'inbox' : c.type === 'relationship' && (whereOf(c.a) === 'inbox' || whereOf(c.b) === 'inbox'); }
 function changeCards() { return inboxChanges().filter(function (c) { return !onInboxItem(c); }); }
 function inboxCount() { return S.m.inbox.items.length + changeCards().length + ackItems().length; }
 // the Items and Records with Comments to acknowledge: news a Skill added, waiting in the Inbox under New comments until the User acknowledges it
@@ -533,7 +536,7 @@ function changeByLine(line) { return inboxChanges().filter(function (c) { return
 // the line Yes writes to RELATIONSHIPS.md, with its ends in the order it stores them
 function relOf(c) { var r = relLine(c.a, c.b), m = r.line ? REL_RE.exec(r.line) : null; return m ? { line: r.line, from: m[1], to: m[3], type: m[4] } : null; }
 // a Comment's text, under the field change it made, if it made one: "Due date: 30 Oct → 6 Nov"
-var CHANGE_WORD = { 'due-date': 'Due date', 'due-time': 'Due time', status: 'Status', who: 'Person', title: 'Job title', company: 'Company', department: 'Department', manager: 'Reports to' };
+var CHANGE_WORD = { 'due-date': 'Due date', 'due-time': 'Due time', status: 'Status', 'waiting-on': 'Waiting on', 'people-involved': 'People involved', title: 'Job title', company: 'Company', department: 'Department', manager: 'Reports to' };
 function changeVal(field, v) {
   if (field === 'status') return STATUS_LABEL[v || ''] || v;
   if (!v) return 'none';
@@ -541,8 +544,8 @@ function changeVal(field, v) {
   var d = pd(v); return d.getDate() + ' ' + MON[d.getMonth()] + yearTail(d) + (timeOf(v) ? ' ' + timeOf(v) : '');
 }
 
-// The Relationship Proposals with an end on this Item, which go when the Item is dismissed.
-function changesOn(m, id) { return changesOf(m.post).filter(function (c) { return c.type === 'relationship' && (c.a === id || c.b === id); }); }
+// The change Proposals with an end on this Item, which go when the Item is dismissed.
+function changesOn(m, id) { return changesOf(m.post).filter(function (c) { return c.type === 'involved' ? c.item === id : c.type === 'relationship' && (c.a === id || c.b === id); }); }
 
 /* ===================== helpers for an Item or Record on screen ===================== */
 function canSnooze(i) { return whereOf(i.id) === 'open' && isDay(dueOf(i.meta)) && i.meta.type !== 'meeting'; }
@@ -635,7 +638,7 @@ D.model = {
   allItems: allItems, openList: openList, isWaiting: isWaiting, isNext: isNext, nextList: nextList,
   inboxList: inboxList, openBlockers: openBlockers, dependsOn: dependsOn, age: age, listName: listName,
   homeView: homeView, srcKind: srcKind, reEsc: reEsc, waitTitle: waitTitle, short: short, clip: clip, allTags: allTags,
-  whoLabel: whoLabel, realWho: realWho, when: when, urgFor: urgFor, sortItems: sortItems, sortByDue: sortByDue,
+  waitingOn: waitingOn, personName: personName, when: when, urgFor: urgFor, sortItems: sortItems, sortByDue: sortByDue,
   isExt: isExt, isMe: isMe, prioOf: prioOf, isPrio: isPrio, scored: scored, scoreOf: scoreOf, scoreText: scoreText,
   gaps: gaps, GAP_LABEL: GAP_LABEL, activePeople: activePeople, entsOf: entsOf, entDesc: entDesc, entPath: entPath,
   resolvePrj: resolvePrj, prjItems: prjItems, sysItems: sysItems, systemsOwnedBy: systemsOwnedBy,

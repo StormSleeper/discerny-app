@@ -216,25 +216,47 @@ function logDecision(M, st, pid, decision, today) {
   M.interactions.text = interactionAdd(interactionText(M.interactions.text), line);
   st.logged = (st.logged || []).concat([line]);
 }
-// A new involves Relationship is the User tying a Person to an Item, once the Item is past the Inbox.
-function involvesLine(line) { var m = REL_RE.exec(line); return !!m && m[4].trim() === 'involves'; }
-function logInvolves(M, st, line, today) {
-  var m = REL_RE.exec(remapLine(line));
-  if (!m || m[4].trim() !== 'involves') return;
-  var f = D.model.fItem(M, m[1]);
-  if (f && f.k !== 'inbox') logEvents(M, st, linkedEvents(creditById(M.people.people, m[3]), f.it.id, today));
+// The User naming someone on an Item, in any of its three fields, links them once the Item is past the Inbox. A Proposal counts when it's
+// accepted, and there a change to who raised it is remembered. was is the Item's meta before the change.
+function logNamed(M, st, f, was, today) {
+  if (f.k === 'inbox') { if ((f.it.meta['raised-by'] || '') !== (was['raised-by'] || '')) raisedByUser(f.it, was['raised-by'] || ''); return; }
+  var old = { meta: was }, names = ITEM_PEOPLE.reduce(function (a, k) { return a.concat(namesIn(f.it, k).filter(function (n) { return namesIn(old, k).indexOf(n) < 0; })); }, []);
+  union(names, []).forEach(function (n) { logEvents(M, st, linkedEvents(creditByName(M.people.people, n), f.it.id, today)); });
 }
 var OPS = {
   meta: function (id, patch) {
-    var who = patch.who !== undefined, day = who ? D.model.todayStr() : '';
-    return op('Edit ' + id, who ? D.model.ANY.concat(LOG_KEYS) : D.model.ANY, function (M) {
+    var named = ITEM_PEOPLE.some(function (k) { return patch[k] !== undefined; }), day = named ? D.model.todayStr() : '';
+    return op('Edit ' + id, named ? D.model.ANY.concat(LOG_KEYS) : D.model.ANY, function (M) {
       var f = D.model.fItem(M, id);
       if (!f) return;
-      var was = f.it.meta.who || '';
+      var was = Object.assign({}, f.it.meta);
       Object.keys(patch).forEach(function (k) { var v = patch[k] == null ? '' : String(patch[k]).replace(/[{}]/g, '').trim(); if (v === '') delete f.it.meta[k]; else f.it.meta[k] = v; });
-      // The User setting or changing who is linked for the new one, and the old one keeps their events. A Proposal counts when it's accepted.
-      if (who && f.k === 'inbox') whoByUser(f.it, was);
-      else if (who && (f.it.meta.who || '') !== was) logEvents(M, null, linkedEvents(creditByName(M.people.people, f.it.meta.who), f.it.id, day));
+      // Whoever the User takes off keeps their events
+      if (named) logNamed(M, null, f, was, day);
+    });
+  },
+  // A Person added to raised-by or people-involved, by name. Given st, this is the User adding them; without it, the undo of taking them
+  // off, which logs nothing.
+  addName: function (id, field, name, st) {
+    var day = D.model.todayStr();
+    return op('Add ' + name + ' to ' + id, D.model.ANY.concat(LOG_KEYS), function (M) {
+      var f = D.model.fItem(M, id);
+      if (st) st.logged = [];
+      if (!f) return;
+      var was = Object.assign({}, f.it.meta);
+      setNames(f.it.meta, field, union(namesIn(f.it, field), [name]));
+      if (st || f.k === 'inbox') logNamed(M, st, f, was, day);
+    });
+  },
+  // st, the add this undoes, takes back what that logged
+  removeName: function (id, field, name, st) {
+    return op('Take ' + name + ' off ' + id, D.model.ANY.concat(LOG_KEYS), function (M) {
+      var f = D.model.fItem(M, id);
+      logBack(M, st);
+      if (!f) return;
+      var was = Object.assign({}, f.it.meta);
+      setNames(f.it.meta, field, namesIn(f.it, field).filter(function (n) { return n !== name; }));
+      if (f.k === 'inbox') logNamed(M, null, f, was, '');
     });
   },
   title: function (id, t) { return op('Rename ' + id, D.model.ANY, function (M) { var f = D.model.fItem(M, id); if (f && t) f.it.title = t; }); },
@@ -470,7 +492,7 @@ var OPS = {
       insertById(M.tasks.items, it);
     });
   },
-  // st keeps the lines it logged, for unaccept. Getting past the Inbox is when the Proposal's interaction, and any involves Relationship it has, count.
+  // st keeps the lines it logged, for unaccept. Getting past the Inbox is when the Proposal's interaction, and everyone it names, count.
   accept: function (id, relLines, st) {
     var day = D.model.todayStr();
     st = st || {};
@@ -490,9 +512,7 @@ var OPS = {
       var R = M.rels, added = false;
       relLines.map(remapLine).forEach(function (l) { if (R.lines.indexOf(l) < 0) { if (!R.lines.length) R.lines = REL_HEAD.slice(); R.lines.push(l); added = true; } });
       if (added) relRefresh(R);
-      if (!came) return;
-      logEvents(M, st, acceptEvents(came, M.people.people, day));
-      R.rels.filter(function (r) { return r.a === id; }).forEach(function (r) { logInvolves(M, st, r.raw, day); });
+      if (came) logEvents(M, st, acceptEvents(came, M.people.people, day));
     });
   },
   unaccept: function (id, relLines, st) {
@@ -531,21 +551,37 @@ var OPS = {
     });
   },
   /* change Proposals: each answer drops the Proposal from the Inbox and makes the change, or logs a No in IGNORED.md */
-  relYes: function (c, line, st) {
-    var day = D.model.todayStr(), logs = involvesLine(line);
-    return op('Relate ' + c.a + ' and ' + c.b, logs ? ['inbox', 'rels', 'tasks', 'done'].concat(LOG_KEYS) : ['inbox', 'rels'], function (M) {
-      st.logged = [];
+  relYes: function (c, line) {
+    return op('Relate ' + c.a + ' and ' + c.b, ['inbox', 'rels'], function (M) {
       if (!dropChange(M.inbox, c.line)) return;
       var R = M.rels, l = remapLine(line);
-      if (R.lines.indexOf(l) < 0) { if (!R.lines.length) R.lines = REL_HEAD.slice(); R.lines.push(l); relRefresh(R); if (logs) logInvolves(M, st, l, day); }
+      if (R.lines.indexOf(l) < 0) { if (!R.lines.length) R.lines = REL_HEAD.slice(); R.lines.push(l); relRefresh(R); }
     });
   },
-  relUnyes: function (c, line, st) {
-    return op('Undo relate', involvesLine(line) ? ['inbox', 'rels', 'interactions'] : ['inbox', 'rels'], function (M) {
+  relUnyes: function (c, line) {
+    return op('Undo relate', ['inbox', 'rels'], function (M) {
       putChange(M.inbox, c.lines);
       var R = M.rels, k = R.lines.indexOf(remapLine(line));
       if (k >= 0) { R.lines.splice(k, 1); relRefresh(R); }
-      logBack(M, st);
+    });
+  },
+  // Yes to a Person being involved in an Item: they're added to its people-involved, unless it already says they raised it or are
+  // involved, which st.name staying unset tells the undo
+  involvedYes: function (c, st) {
+    var day = D.model.todayStr();
+    return op('Add ' + c.name + ' to ' + c.item, D.model.ANY.concat(LOG_KEYS), function (M) {
+      var f = D.model.fItem(M, c.item), p = M.people.people.filter(function (x) { return x.meta.id === D.model.rid(c.id); })[0];
+      st.logged = [];
+      if (!f || !p || !dropChange(M.inbox, c.line)) return;
+      if (namesIn(f.it, 'raised-by').concat(namesIn(f.it, 'people-involved')).indexOf(p.name) >= 0) return;
+      st.name = p.name;
+      OPS.addName(c.item, 'people-involved', p.name, st).fn(M);
+    });
+  },
+  involvedUnyes: function (c, st) {
+    return op('Undo add ' + c.name, D.model.ANY.concat(LOG_KEYS), function (M) {
+      putChange(M.inbox, c.lines);
+      if (st.name) OPS.removeName(c.item, 'people-involved', st.name, st).fn(M);
     });
   },
   // A No to a Priority person is a decision, logged with the score at this moment
@@ -583,19 +619,19 @@ var OPS = {
       if (st.old.chk) p.meta['checked-date'] = st.old.chk; else delete p.meta['checked-date'];
     });
   },
-  // Add, or Add as Priority person: a new Person record, who on the Items that named them only in their Description, and an introduction Task if asked
+  // Add, or Add as Priority person: a new Person record, raised-by on the Items that named them only in their Description, and an introduction Task if asked
   personAdd: function (c, o, st) {
-    var ap = OPS.addPerson(c.name, 'Other'), spec = null, task = {};
-    if (o.intro) spec = { title: 'Set up an introduction meeting with ' + c.name, meta: { type: 'task', who: c.name, urgency: 'this week', priority: 'medium', 'received-datetime': o.now }, description: '', newProjects: [], date: o.date };
+    var name = D.model.personName(c.name), ap = OPS.addPerson(name, 'Other'), spec = null, task = {};
+    if (o.intro) spec = { title: 'Set up an introduction meeting with ' + name, meta: { type: 'task', 'people-involved': name, urgency: 'this week', priority: 'medium', 'received-datetime': o.now }, description: '', newProjects: [], date: o.date };
     var at = spec ? OPS.addTask(spec, task) : null, items = csv(c.fields.items);
-    st.whos = []; st.rels = [];
+    st.raised = []; st.rels = [];
     var keys = ['inbox', 'people', 'tasks', 'done', 'rels', 'interactions'].concat(o.priority ? ['settings'] : []);
     return op('Add ' + c.name, keys, function (M) {
       st.logged = [];
       if (!dropChange(M.inbox, c.line)) return;
-      var had = M.people.people.some(function (x) { return x.name.toLowerCase() === c.name.toLowerCase(); });
+      var had = M.people.people.some(function (x) { return x.name.toLowerCase() === name.toLowerCase(); });
       ap.fn(M);
-      var p = M.people.people.filter(function (x) { return x.name.toLowerCase() === c.name.toLowerCase(); })[0];
+      var p = M.people.people.filter(function (x) { return x.name.toLowerCase() === name.toLowerCase(); })[0];
       if (!p) return;
       if (!had) st.created = true;
       st.pid = p.meta.id;
@@ -606,13 +642,16 @@ var OPS = {
       if (o.priority) logDecision(M, st, p.meta.id, 'yes', o.date);
       items.forEach(function (x) {
         var f = D.model.fItem(M, x);
-        if (!f || f.k === 'done' || D.model.realWho(f.it)) return;
-        var was = f.it.meta.who || '';
-        f.it.meta.who = p.name;
-        if (st.whos.indexOf(f.it.id) < 0) st.whos.push(f.it.id);
+        if (!f || f.k === 'done') return;
+        var on = peopleOn(f.it).indexOf(p.name) >= 0;
+        if (!on && namesIn(f.it, 'raised-by').length) return;
+        if (!on) {
+          f.it.meta['raised-by'] = p.name;
+          if (st.raised.indexOf(f.it.id) < 0) st.raised.push(f.it.id);
+          if (f.k === 'inbox') raisedByUser(f.it, '');
+        }
         // One still in the Inbox counts when it's accepted
-        if (f.k === 'inbox') whoByUser(f.it, was);
-        else logEvents(M, st, linkedEvents(creditById(M.people.people, p.meta.id), f.it.id, o.date));
+        if (f.k !== 'inbox') logEvents(M, st, linkedEvents(creditById(M.people.people, p.meta.id), f.it.id, o.date));
       });
       if (o.priority) M.settings.text = setPriority(M.settings.text, p.meta.id, true);
       if (!at) return;
@@ -635,7 +674,7 @@ var OPS = {
         M.people.people = M.people.people.filter(function (x) { return x !== p; });
         pSetNextId(M.people, hw);
       } else if (p) withEmail(p, c.email, false);
-      st.whos.forEach(function (x) { var f = D.model.fItem(M, x); if (f && p && f.it.meta.who === p.name) { delete f.it.meta.who; if (f.k === 'inbox') whoByUser(f.it, p.name); } });
+      st.raised.forEach(function (x) { if (p) OPS.removeName(x, 'raised-by', p.name).fn(M); });
       if (o.priority && pid) M.settings.text = setPriority(M.settings.text, pid, false);
       if (st.task) { var t = D.model.rid(st.task); M.tasks.items = M.tasks.items.filter(function (i) { return !(i.id === t && getSub(i, 'origin').some(function (b) { return /^Added /.test(b.v); })); }); }
       var R = M.rels, n = R.lines.length, drop = st.rels.map(remapLine);
@@ -676,9 +715,7 @@ var OPS = {
       st.id = pid; st.was = { k: f.k, text: serItem(it) }; st.swaps = []; st.logged = [];
       if (f.k === 'inbox') accept.fn(M);
       var ent = { name: name, grp: lastGroup(M.projects), meta: { id: pid, type: 'deliverable', status: 'active' }, subs: [] };
-      var people = D.model.realWho(it) ? [it.meta.who] : [];
-      M.rels.rels.forEach(function (r) { var p = r.a === x && kindOf(r.b) === 'P' ? M.people.people.filter(function (y) { return y.meta.id === D.model.rid(r.b); })[0] : null; if (p) people.push(p.name); });
-      people = union(people, []);
+      var people = peopleOn(it);
       setDesc(ent, [descOf(it), people.length ? 'People: ' + people.join(', ') : ''].filter(Boolean).join('\n\n'), ENT_RANK);
       it.subs.filter(function (s) { return s.k === 'link'; }).forEach(function (s) { placeSub(ent, s, ENT_RANK); });
       it.subs = it.subs.filter(function (s) { return s.k !== 'link'; });
@@ -748,11 +785,11 @@ var OPS = {
         var r = mergeRefs(p[1], String(T.text || '').split('\n'), dx, sx);
         if (r.swaps.length) { T.text = r.lines.join('\n'); st.swaps[p[0]] = r.swaps; if (p[0] === 'asklog' && M.log) M.log = logParse(T.text); }
       });
-      // change Proposals in the Inbox naming did: a Relationship to sid itself goes
+      // change Proposals in the Inbox naming did: a Relationship to sid itself goes, and so does a Person sid already has
       changesOf(M.inbox.post).forEach(function (c) {
-        if ((c.type !== 'relationship' && c.type !== 'person') || c.line.indexOf(dx) < 0) return;
+        if (['relationship', 'person', 'involved'].indexOf(c.type) < 0 || c.line.indexOf(dx) < 0) return;
         var line = c.line.replace(new RegExp('\\b' + dx + '\\b', 'g'), sx);
-        if (c.type === 'relationship' && (c.a === dx ? c.b : c.a) === sx) { dropChange(M.inbox, c.line); st.post.push([c.lines, null]); return; }
+        if (c.type === 'relationship' ? (c.a === dx ? c.b : c.a) === sx : c.type === 'involved' && peopleOn(s.it).indexOf(c.name) >= 0) { dropChange(M.inbox, c.line); st.post.push([c.lines, null]); return; }
         M.inbox.post[M.inbox.post.indexOf(c.line)] = line;
         st.post.push([c.lines, line]);
       });
@@ -774,9 +811,9 @@ var OPS = {
       st.post.forEach(function (w) { var p = M.inbox.post || [], k = w[1] === null ? -1 : p.indexOf(w[1]); if (k >= 0) p[k] = w[0][0]; else putChange(M.inbox, w[0]); });
     });
   },
-  // An Item added by hand with a who ties that Person to it; out keeps the Item's ID, and the lines logged for removeAdded.
+  // An Item added by hand ties the People it names to it; out keeps the Item's ID, and the lines logged for removeAdded.
   addTask: function (spec, out) {
-    var keys = (spec.newProjects.length ? ['projects', 'tasks', 'inbox', 'done'] : ['tasks', 'inbox', 'done']).concat(spec.meta.who ? LOG_KEYS : []);
+    var keys = (spec.newProjects.length ? ['projects', 'tasks', 'inbox', 'done'] : ['tasks', 'inbox', 'done']).concat(peopleOn(spec).length ? LOG_KEYS : []);
     spec.prjWant = spec.prjWant || {};
     return op('Add task', keys, function (M) {
       if (out) out.logged = [];
@@ -794,7 +831,7 @@ var OPS = {
       M.tasks.items.push(it);
       setNextId(M.tasks, Math.max(n, D.model.idNum(id) + 1));
       if (out) out.id = id;
-      if (meta.who) logEvents(M, out, linkedEvents(creditByName(M.people.people, meta.who), id, spec.date));
+      peopleOn(it).forEach(function (n) { logEvents(M, out, linkedEvents(creditByName(M.people.people, n), id, spec.date)); });
     });
   },
   removeAdded: function (id, out) {
@@ -804,21 +841,17 @@ var OPS = {
       logBack(M, out);
     });
   },
-  // Given st, this is the User adding a Relationship, which an involves one logs; without it, the undo of taking one out, which logs nothing.
-  addRel: function (line, st) {
-    var logs = !!st && involvesLine(line), day = logs ? D.model.todayStr() : '';
-    return op('Relate', logs ? ['rels'].concat(D.model.ANY, LOG_KEYS) : ['rels'], function (M) {
-      if (st) st.logged = [];
+  addRel: function (line) {
+    return op('Relate', ['rels'], function (M) {
       var R = M.rels, l = remapLine(line);
       if (R.lines.indexOf(l) >= 0) return;
       if (!R.lines.length) R.lines = REL_HEAD.slice();
       R.lines.push(l);
       relRefresh(R);
-      if (logs) logInvolves(M, st, l, day);
     });
   },
-  removeRel: function (line, st) {
-    return op('Unlink', st ? ['rels', 'interactions'] : ['rels'], function (M) { var R = M.rels, k = R.lines.indexOf(remapLine(line)); if (k >= 0) { R.lines.splice(k, 1); relRefresh(R); } if (st) logBack(M, st); });
+  removeRel: function (line) {
+    return op('Unlink', ['rels'], function (M) { var R = M.rels, k = R.lines.indexOf(remapLine(line)); if (k >= 0) { R.lines.splice(k, 1); relRefresh(R); } });
   },
   addAsk: function (line) {
     return op('Queue for the agent', ['asks'], function (M) { var A = M.asks, l = remapLine(line); if (A.lines.indexOf(l) >= 0) return; if (!A.lines.length) A.lines = ASK_HEAD.slice(); A.lines.push(l); askRefresh(A); });
@@ -865,7 +898,7 @@ var OPS = {
     return op('Add ' + name, D.model.ANY.concat(LOG_KEYS), function (M) {
       ap.fn(M);
       var f = D.model.fItem(M, id);
-      if (f && f.k !== 'inbox' && f.it.meta.who === name) logEvents(M, null, linkedEvents(creditByName(M.people.people, name), f.it.id, today));
+      if (f && f.k !== 'inbox' && peopleOn(f.it).indexOf(name) >= 0) logEvents(M, null, linkedEvents(creditByName(M.people.people, name), f.it.id, today));
     });
   },
   // Deleting a Person takes their lines out of the log, which st keeps for restorePerson
@@ -1119,13 +1152,17 @@ function snoozeItem(id, days) {
 function relYes(line) {
   var c = D.model.changeByLine(line), r = c && D.model.relOf(c);
   if (!r || !D.model.exists(c.a) || !D.model.exists(c.b)) return;
-  var st = {};
-  commit(OPS.relYes(c, r.line, st), { toast: 'Related ' + c.a + ' and ' + c.b + '.', undo: OPS.relUnyes(c, r.line, st) });
+  commit(OPS.relYes(c, r.line), { toast: 'Related ' + c.a + ' and ' + c.b + '.', undo: OPS.relUnyes(c, r.line) });
+}
+function involvedYes(line) {
+  var c = D.model.changeByLine(line), st = {};
+  if (!c || c.type !== 'involved' || !D.model.exists(c.item) || !D.model.personById(c.id)) return;
+  commit(OPS.involvedYes(c, st), { toast: 'Added ' + c.name + ' to ' + c.item + '.', undo: OPS.involvedUnyes(c, st) });
 }
 function changeNo(line) {
   var c = D.model.changeByLine(line);
   if (!c) return;
-  var what = c.type === 'relationship' ? c.a + ' and ' + c.b + ' won’t be proposed as related again.' : c.type === 'priority' ? c.name + ' won’t be proposed as a Priority person for ' + D.model.plural(D.model.pauseDays(), 'day') + '.' : c.email + ' won’t be proposed again.';
+  var what = c.type === 'relationship' ? c.a + ' and ' + c.b + ' won’t be proposed as related again.' : c.type === 'involved' ? c.name + ' won’t be proposed as involved in ' + c.item + ' again.' : c.type === 'priority' ? c.name + ' won’t be proposed as a Priority person for ' + D.model.plural(D.model.pauseDays(), 'day') + '.' : c.email + ' won’t be proposed again.';
   var st = {};
   commit(OPS.changeNo(c, st), { toast: 'No: ' + what, undo: OPS.changeUnno(c, noLine(c), st) });
 }
@@ -1155,7 +1192,8 @@ function undoChange(id, field) {
   var x = D.model.recOf(id), u = x ? D.model.undosOf(x).filter(function (y) { return y.field === field; })[0] : null;
   if (!u) return;
   var st = {}, word = D.model.CHANGE_WORD[field] || field;
-  commit(OPS.fieldUndo(id, field, u.value, u.which, D.model.todayStr(), st), { toast: word + ' on ' + id + ' is ' + D.model.changeVal(field, u.value) + ' again.', undo: OPS.fieldRedo(id, field, u.which, st) });
+  if (field === 'waiting-on' && !u.value && D.model.isWaiting(x)) { toastShow(id + ' is still waiting, so it needs someone to wait on. Undo its status first, or name someone else.'); return; }
+  commit(OPS.fieldUndo(id, field, u.value, u.which, D.model.todayStr(), st), { toast: word + ' is ' + D.model.changeVal(field, u.value) + ' again on ' + id + '.', undo: OPS.fieldRedo(id, field, u.which, st) });
 }
 // Mark done on news that an Item is finished: it is completed as Done does, and its Comments to acknowledge are acknowledged
 function markDoneAck(id) {
@@ -1179,7 +1217,7 @@ function chase(id) {
   var i = D.model.item(id);
   if (!i) return;
   if (D.model.asksFor(id).some(function (n) { return /^Draft a short, polite chaser/.test(n.text); })) { toastShow('A chaser for ' + id + ' is already queued for the agent.'); return; }
-  var who = D.model.realWho(i) || 'them';
+  var who = D.model.waitingOn(i) || 'them';
   var line = aLine(id, D.model.nowStamp(), 'Draft a short, polite chaser to ' + who + ' about: ' + D.model.waitTitle(i) + '. Ask for an update or a firm date.');
   commit(OPS.addAsk(line), { toast: 'Queued for the agent: a chaser to ' + who + '.', undo: OPS.removeAsk(line) });
 }
@@ -1213,7 +1251,7 @@ D.ops = {
   commit: commit,
   applyLoaded: applyLoaded,
   toastShow: toastShow, toastDrop: toastDrop, toastUndo: toastUndo, undoLast: undoLast,
-  patch: patch, snoozeItem: snoozeItem, relYes: relYes, changeNo: changeNo, emailYes: emailYes, prioYes: prioYes,
+  patch: patch, snoozeItem: snoozeItem, relYes: relYes, involvedYes: involvedYes, changeNo: changeNo, emailYes: emailYes, prioYes: prioYes,
   promotePerson: promotePerson, demotePerson: demotePerson, undoChange: undoChange, markDoneAck: markDoneAck,
   personAdd: personAdd, chase: chase, gotIt: gotIt, acknowledge: acknowledge, makeTask: makeTask,
   setItemDue: setItemDue, saveComment: saveComment

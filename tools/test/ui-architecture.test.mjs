@@ -708,7 +708,7 @@ function loadModel(store = {}) {
 // A small model: an open Task, a Proposal, a change Proposal, a Comment to acknowledge and two Records.
 function withData(D) {
   const parse = new Function(`${CORE}\n;return { parse, pParse, eParse, rParse, aParse };`)();
-  const inbox = parse.parse('# Inbox\n\n- [ ] T-0002 A proposal {received-datetime: 2026-01-01 09:00}\n\n## Changes\n- Relate T-0001 and P-0001 {kind: involves; feed: x; received-datetime: 2026-01-01 09:00}\n  - why: y\n');
+  const inbox = parse.parse('# Inbox\n\n- [ ] T-0002 A proposal {received-datetime: 2026-01-01 09:00}\n\n## Changes\n- Add Ann Example (P-0001) to the people involved in T-0001 {feed: x; received-datetime: 2026-01-01 09:00}\n  - why: y\n');
   D.model.S.m = {
     tasks: parse.parse('# Tasks\n\n<!-- next-id: 3 -->\n- [ ] T-0001 Order the widgets {type: task}\n  - comment: {added-datetime: 2026-01-01 09:00; author: email; acknowledged: no}\n    News\n'),
     inbox, done: parse.parse('# Done\n'),
@@ -806,7 +806,7 @@ test('the helpers stranded in later sections work from state alone', () => {
 
 const STARTER = {
   'DISCERNY.md': `<!-- format: ${FORMAT_NOW} -->\n`,
-  'TASKS.md': '# Tasks\n\n<!-- next-id: 5 -->\n- [ ] T-0001 Order the widgets {type: task; due-date: 2026-01-10}\n- [ ] T-0002 Read the memo {type: fyi}\n- [ ] T-0003 Wait for parts {type: task; status: waiting; who: Bo Example}\n- [ ] T-0004 Finish the report {type: task}\n  - comment: {added-datetime: 2026-01-01 09:00; author: email; acknowledged: no; suggests: done}\n    All done\n',
+  'TASKS.md': '# Tasks\n\n<!-- next-id: 5 -->\n- [ ] T-0001 Order the widgets {type: task; due-date: 2026-01-10}\n- [ ] T-0002 Read the memo {type: fyi}\n- [ ] T-0003 Wait for parts {type: task; waiting-on: Bo Example; status: waiting}\n- [ ] T-0004 Finish the report {type: task}\n  - comment: {added-datetime: 2026-01-01 09:00; author: email; acknowledged: no; suggests: done}\n    All done\n',
   'INBOX.md': '# Inbox\n\n## Changes\n- Relate T-0001 and T-0002 {kind: related; feed: x; received-datetime: 2026-01-01 09:00}\n  - why: y\n',
   'DONE.md': '# Done\n',
   'PEOPLE.md': '# People\n\n<!-- next-id: 3 -->\n## Us\n- Ann Example {id: P-0001}\n- Bo Example {id: P-0002}\n',
@@ -1058,20 +1058,20 @@ test('the Side panel\'s extra operations change the Record and restore it', asyn
 });
 
 // A folder with an Item to convert: T-0042 in TASKS.md, or in INBOX.md as a Proposal
-const AUDIT = '- [ ] T-0042 Supplier audit pack {type: task; who: Bo Example; tags: audit; due-date: 2026-01-10; dependencies: T-0001; interaction: message}\n  - origin: an email\n  - description: What the auditors asked for\n    and when\n  - link: [Brief](https://example.com/brief)\n  - link: https://example.com/list\n  - feed-key: outlook|abc\n  - comment: {added-datetime: 2026-01-01 09:00; author: email}\n    They called again\n  - [ ] Find last year\'s\n';
+const AUDIT = '- [ ] T-0042 Supplier audit pack {type: task; raised-by: Bo Example; people-involved: Cy Example; tags: audit; due-date: 2026-01-10; dependencies: T-0001; interaction: message}\n  - origin: an email\n  - description: What the auditors asked for\n    and when\n  - link: [Brief](https://example.com/brief)\n  - link: https://example.com/list\n  - feed-key: outlook|abc\n  - comment: {added-datetime: 2026-01-01 09:00; author: email}\n    They called again\n  - [ ] Find last year\'s\n';
 const toConvert = (inbox) => ({
   ...STARTER,
-  'TASKS.md': STARTER['TASKS.md'].replace('next-id: 5', 'next-id: 43').replace('status: waiting; who: Bo Example', 'who: Bo Example; status: waiting') + (inbox ? '' : AUDIT),
+  'TASKS.md': STARTER['TASKS.md'].replace('next-id: 5', 'next-id: 43') + (inbox ? '' : AUDIT),
   'INBOX.md': inbox ? '# Inbox\n\n' + AUDIT + '\n## Changes\n' : STARTER['INBOX.md'],
   'PROJECTS.md': '# Projects\n\n<!-- next-id: 9 -->\n\n- Widgets {id: PRJ-0001; type: project; status: active}\n',
   'PEOPLE.md': '# People\n\n<!-- next-id: 4 -->\n## Us\n- Ann Example {id: P-0001}\n- Bo Example {id: P-0002}\n- Cy Example {id: P-0003}\n',
   'SYSTEMS.md': '# Systems\n\n<!-- next-id: 3 -->\n- Press {id: SYS-0001; type: platform; status: live}\n- Store {id: SYS-0002; type: other; status: live}\n',
-  'RELATIONSHIPS.md': '# Relationships\n\n- T-0042 -> SYS-0002 {kind: concerns}\n- T-0001 ~ T-0042 {kind: related}\n- T-0042 -> P-0003 {kind: involves}\n- T-0001 -> SYS-0001 {kind: concerns}\n',
+  'RELATIONSHIPS.md': '# Relationships\n\n- T-0042 -> SYS-0002 {kind: concerns}\n- T-0001 ~ T-0042 {kind: related}\n- T-0001 -> SYS-0001 {kind: concerns}\n',
 });
 const convert = (t, id, relLines) => { const st = {}; t.O.commit(t.O.OPS.convert(id, relLines || [], '2026-01-05 10:00', st), { toast: 'Converted', undo: t.O.OPS.unconvert(id, relLines || [], st) }); return st; };
-const CONVERTED = '- [ ] T-0042 Define the scope of PRJ-0009 Supplier audit pack {type: task; who: Bo Example; projects: PRJ-0009; tags: audit; due-date: 2026-01-10; dependencies: T-0001; interaction: message}\n  - origin: an email\n  - feed-key: outlook|abc\n  - comment: {added-datetime: 2026-01-01 09:00; author: email}\n    They called again\n  - comment: {added-datetime: 2026-01-05 10:00; author: user}\n    Converted into PRJ-0009.\n  - [ ] Find last year\'s';
+const CONVERTED = '- [ ] T-0042 Define the scope of PRJ-0009 Supplier audit pack {type: task; raised-by: Bo Example; people-involved: Cy Example; projects: PRJ-0009; tags: audit; due-date: 2026-01-10; dependencies: T-0001; interaction: message}\n  - origin: an email\n  - feed-key: outlook|abc\n  - comment: {added-datetime: 2026-01-01 09:00; author: email}\n    They called again\n  - comment: {added-datetime: 2026-01-05 10:00; author: user}\n    Converted into PRJ-0009.\n  - [ ] Find last year\'s';
 const DELIVERABLE = '- Supplier audit pack {id: PRJ-0009; type: deliverable; status: active}\n  - description: What the auditors asked for\n    and when\n    \n    People: Bo Example, Cy Example\n  - link: [Brief](https://example.com/brief)\n  - link: https://example.com/list';
-const CONVERTED_RELS = '- PRJ-0009 -> SYS-0002 {kind: uses}\n- T-0001 ~ T-0042 {kind: related}\n- T-0042 -> P-0003 {kind: involves}\n- T-0001 -> SYS-0001 {kind: concerns}\n';
+const CONVERTED_RELS = '- PRJ-0009 -> SYS-0002 {kind: uses}\n- T-0001 ~ T-0042 {kind: related}\n- T-0001 -> SYS-0001 {kind: concerns}\n';
 const lf = (s) => s.replace(/\r\n/g, '\n');
 const noBlanks = (s) => lf(s).replace(/\n{2,}/g, '\n').trim(); // saving an Item drops the blank line above it
 // What Undo leaves: every file as it was, but for the number the Deliverable used up
@@ -1165,6 +1165,109 @@ for (const inbox of [false, true]) for (const fails of ['TASKS.md', 'RELATIONSHI
     assert.doesNotMatch(t.folder['INTERACTIONS.md'], /T-0042/);
   });
 }
+
+// ---------------------------------------------------------------- the People on an Item
+
+// An open Item and a none Proposal, with People to name on them
+const ADD_CY = '- Add Cy Example (P-0003) to the people involved in T-0002 {feed: x; received-datetime: 2026-01-01 09:00}\n  - why: Cy joined the thread\n';
+const peopleFolder = (more = {}) => ({
+  ...STARTER,
+  'TASKS.md': '# Tasks\n\n<!-- next-id: 7 -->\n- [ ] T-0001 Order the widgets {type: task}\n- [ ] T-0002 Book the hall {type: task; people-involved: Bo Example}\n',
+  'INBOX.md': '# Inbox\n\n- [ ] T-0005 Prepare for the review {type: task; raised-by: Bo Example; received-datetime: 2026-01-01 09:00; interaction: none}\n\n## Changes\n' + ADD_CY,
+  'PEOPLE.md': '# People\n\n<!-- next-id: 5 -->\n## Us\n- Ann Example {id: P-0001}\n- Bo Example {id: P-0002}\n- Cy Example {id: P-0003}\n- Dee Example {id: P-0004}\n',
+  ...more,
+});
+const credits = (t) => lf(t.folder['INTERACTIONS.md']).split('\n').filter(l => /^- \d/.test(l)).map(l => l.replace(/^- \S+ (\S+) (\S+).*?(T-\d+).*$/, '$1 $2 $3')).sort();
+const metaOf = (t, f, id) => (t.folder[f].match(new RegExp(`${id} [^{\\n]*\\{([^}]*)\\}`)) || [])[1];
+
+test('each field takes the People the User names, and each one added counts once', async () => {
+  const t = await opened({ folder: peopleFolder() });
+  t.O.commit(t.O.OPS.addName('T-0002', 'raised-by', 'Dee Example', {}));
+  t.O.commit(t.O.OPS.addName('T-0002', 'people-involved', 'Cy Example', {}));
+  t.O.commit(t.O.OPS.meta('T-0002', { status: 'waiting', 'waiting-on': 'Bo Example' }));
+  await drained(t);
+  assert.equal(metaOf(t, 'TASKS.md', 'T-0002'), 'type: task; raised-by: Dee Example; people-involved: Bo Example, Cy Example; waiting-on: Bo Example; status: waiting');
+  assert.deepEqual(credits(t), ['P-0002 linked T-0002', 'P-0003 linked T-0002', 'P-0004 linked T-0002']);
+});
+
+test('taking someone off keeps what they earned, and its undo adds nothing', async () => {
+  const t = await opened({ folder: peopleFolder() }), st = {};
+  t.O.commit(t.O.OPS.addName('T-0001', 'raised-by', 'Dee Example', st));
+  t.O.commit(t.O.OPS.removeName('T-0001', 'raised-by', 'Dee Example'), { toast: 'Removed', undo: t.O.OPS.addName('T-0001', 'raised-by', 'Dee Example') });
+  await drained(t);
+  assert.doesNotMatch(t.folder['TASKS.md'], /raised-by/);
+  assert.deepEqual(credits(t), ['P-0004 linked T-0001']);
+  t.O.undoLast();
+  await drained(t);
+  assert.equal(metaOf(t, 'TASKS.md', 'T-0001'), 'type: task; raised-by: Dee Example');
+  assert.deepEqual(credits(t), ['P-0004 linked T-0001']);
+});
+
+test('who the Skill named is kept on a none Proposal only while the User has it changed', async () => {
+  const t = await opened({ folder: peopleFolder() });
+  t.O.commit(t.O.OPS.addName('T-0005', 'raised-by', 'Dee Example', {}));
+  await drained(t);
+  assert.match(metaOf(t, 'INBOX.md', 'T-0005'), /raised-by: Bo Example, Dee Example;.*raised-by-proposed: Bo Example/);
+  assert.deepEqual(credits(t), [], 'nothing counts before it is accepted');
+  const st = {};
+  t.O.commit(t.O.OPS.accept('T-0005', [], st), { toast: 'Accepted', undo: t.O.OPS.unaccept('T-0005', [], st) });
+  await drained(t);
+  assert.deepEqual(credits(t), ['P-0004 linked T-0005'], 'only who the User added');
+  assert.match(t.folder['TASKS.md'], /raised-by-proposed: Bo Example/, 'it stays on the Item');
+  t.O.undoLast();
+  t.O.commit(t.O.OPS.removeName('T-0005', 'raised-by', 'Dee Example'));
+  await drained(t);
+  assert.doesNotMatch(t.folder['INBOX.md'], /raised-by-proposed/);
+});
+
+test('Yes to someone involved adds them to the Item and counts; Undo takes both back and asks again', async () => {
+  const t = await opened({ folder: peopleFolder() }), line = t.D.model.changeCards()[0].line;
+  t.O.involvedYes(line);
+  await drained(t);
+  assert.equal(metaOf(t, 'TASKS.md', 'T-0002'), 'type: task; people-involved: Bo Example, Cy Example');
+  assert.doesNotMatch(t.folder['INBOX.md'], /Add Cy/);
+  assert.deepEqual(credits(t), ['P-0003 linked T-0002']);
+  t.O.undoLast();
+  await drained(t);
+  assert.equal(metaOf(t, 'TASKS.md', 'T-0002'), 'type: task; people-involved: Bo Example');
+  assert.ok(lf(t.folder['INBOX.md']).includes(ADD_CY), t.folder['INBOX.md']);
+  assert.deepEqual(credits(t), []);
+});
+
+test('No to someone involved is remembered for that Person and Item', async () => {
+  const t = await opened({ folder: peopleFolder() });
+  t.O.changeNo(t.D.model.changeCards()[0].line);
+  await drained(t);
+  assert.doesNotMatch(t.folder['INBOX.md'], /Add Cy/);
+  assert.match(t.folder['IGNORED.md'], /T-0002\|P-0003/);
+  assert.equal(t.S.toasts.at(-1).text, 'No: Cy Example won’t be proposed as involved in T-0002 again.');
+  assert.equal(metaOf(t, 'TASKS.md', 'T-0002'), 'type: task; people-involved: Bo Example');
+});
+
+test('a new person is put down as raising the Items that have nobody there', async () => {
+  const line = '- New person Di Example {email: di@example.com; items: T-0001, T-0005; feed: x; received-datetime: 2026-01-01 09:00}';
+  const t = await opened({ folder: peopleFolder({ 'INBOX.md': peopleFolder()['INBOX.md'] + line + '\n' }) });
+  const c = t.D.model.changeCards().find(x => x.type === 'person');
+  assert.ok(c, 'the line reads as a new person');
+  t.O.personAdd(c.line, false);
+  await drained(t);
+  assert.equal(metaOf(t, 'TASKS.md', 'T-0001'), 'type: task; raised-by: Di Example');
+  assert.match(metaOf(t, 'INBOX.md', 'T-0005'), /raised-by: Bo Example;/);
+  t.O.undoLast();
+  await drained(t);
+  assert.equal(metaOf(t, 'TASKS.md', 'T-0001'), 'type: task');
+  assert.doesNotMatch(t.folder['PEOPLE.md'], /Di Example/);
+});
+
+test('undoing a Skill\'s change never leaves an Item waiting on nobody', async () => {
+  const task = '- [ ] T-0001 Order the widgets {type: task; waiting-on: Bo Example; status: waiting}\n  - comment: {added-datetime: 2026-01-01 09:00; author: email; acknowledged: no; changed: waiting-on; to: Bo Example}\n    Bo will send them\n';
+  const t = await opened({ folder: peopleFolder({ 'TASKS.md': '# Tasks\n\n<!-- next-id: 7 -->\n' + task }) });
+  assert.equal(t.D.model.undosOf(t.D.model.item('T-0001')).length, 1, 'the change can be undone');
+  t.O.undoChange('T-0001', 'waiting-on');
+  await drained(t);
+  assert.match(t.S.toasts.at(-1).text, /needs someone to wait on/);
+  assert.match(t.folder['TASKS.md'], /waiting-on: Bo Example; status: waiting/);
+});
 
 // ---------------------------------------------------------------- links as it runs
 
@@ -1398,6 +1501,30 @@ test('the Side panel offers Convert to Deliverable on an open Item and a Proposa
   S.m.done = D.core.parse('# Done\n\n- [x] T-0009 Sent {type: task; done-date: 2026-01-01}\n');
   S.ver++;
   assert.equal(offers('T-0009'), false);
+});
+
+test('the Inbox asks whether someone is involved in an open Item, and the Side panel asks it on a Proposal', () => {
+  const { V, S, D } = loadViews();
+  S.view = 'inbox';
+  const page = V.page();
+  assert.match(page, /Is Ann Example involved in T-0001\?/);
+  assert.match(page, /data-act="involved-yes"/);
+  D.model.S.m.inbox = D.core.parse('# Inbox\n\n- [ ] T-0002 A proposal {received-datetime: 2026-01-01 09:00}\n\n## Changes\n- Add Ann Example (P-0001) to the people involved in T-0002 {feed: x; received-datetime: 2026-01-01 09:00}\n');
+  S.ver++;
+  S.sel = 'T-0002'; S.panel = true; S.tab = 'details';
+  assert.match(V.page(), /Involves <button[^>]*data-id="P-0001"/);
+});
+
+test('a Person\'s page lists every Item that names them, waiting on them or not', () => {
+  const { V, S, D } = loadViews();
+  D.model.S.m.tasks = D.core.parse('# Tasks\n\n<!-- next-id: 9 -->\n- [ ] T-0001 One {type: task; raised-by: Ann Example}\n- [ ] T-0002 Two {type: task; people-involved: Cy, Ann Example}\n- [ ] T-0003 Three {type: task; waiting-on: Ann Example; status: waiting}\n- [ ] T-0004 Four {type: task; raised-by: Ann Example; waiting-on: Cy; status: waiting}\n- [ ] T-0005 Five {type: task; raised-by: Cy}\n');
+  S.ver++;
+  S.view = 'person'; S.entity = 'P-0001';
+  const page = V.page(), sec = (a, b) => page.slice(page.indexOf(a), b ? page.indexOf(b) : undefined);
+  const rows = (h) => [...new Set([...h.matchAll(/data-row="(T-\d+)"/g)].map(m => m[1]))].sort();
+  assert.deepEqual(rows(sec('Open with Ann', 'Waiting on Ann')), ['T-0001', 'T-0002', 'T-0004']);
+  assert.deepEqual(rows(sec('Waiting on Ann')), ['T-0003']);
+  assert.match(page, /waiting on Cy/);
 });
 
 test('every View draws from state alone, and drawing changes nothing', () => {
@@ -1827,6 +1954,68 @@ test('quick add makes the Item, clears the box and offers Undo; an empty box onl
   assert.equal(S.qa, '');
   assert.ok(D.model.allItems().some(i => i.title === 'Ring Ann'));
   assert.match(S.toasts.at(-1).text, /^Added T-0003 /);
+});
+
+test('choosing Waiting asks who for, then sets both; a waiting Item always has someone', () => {
+  const { D, I, S, focused, element } = loadInput();
+  element('#f-waiting-on');
+  const meta = () => D.model.item('T-0001').meta, field = (value) => elWith({ 'data-id': 'T-0001' }, { value, id: 'f-waiting-on' });
+  const status = (v) => I.ACT.status(elWith({ 'data-id': 'T-0001', 'data-v': v }));
+  S.sel = 'T-0001'; S.panel = true; S.tab = 'details';
+  assert.doesNotMatch(D.views.page(), /id="f-waiting-on"/);
+  status('waiting');
+  assert.equal(meta().status, undefined, 'not waiting until someone is named');
+  assert.equal(focused.at(-1), '#f-waiting-on');
+  assert.match(D.views.page(), /id="f-waiting-on"/);
+  I.CH['waiting-on'](field('ann example'));
+  assert.equal(meta().status, 'waiting');
+  assert.equal(meta()['waiting-on'], 'Ann Example', 'as People has the name');
+  I.CH['waiting-on'](field(' '));
+  assert.equal(meta()['waiting-on'], 'Ann Example');
+  assert.match(S.toasts.at(-1).text, /needs someone to wait on/);
+  status('');
+  assert.equal(meta().status, undefined);
+  assert.equal(meta()['waiting-on'], 'Ann Example', 'kept for next time');
+  assert.doesNotMatch(D.views.page(), /id="f-waiting-on"/);
+  status('waiting');
+  assert.equal(meta().status, 'waiting');
+  status('');
+  delete meta()['waiting-on'];
+  status('waiting');
+  status('in progress');
+  assert.equal(S.waitFor, null);
+  assert.equal(meta().status, 'in progress');
+});
+
+test('Raised by and People involved each take several names, and give one back on Undo', () => {
+  const { D, I, S, element } = loadInput();
+  element('#f-raised-by');
+  const meta = () => D.model.item('T-0001').meta;
+  const field = (f, value) => { const el = elWith({ 'data-kd': 'name', 'data-id': 'T-0001', 'data-f': f }, { value, id: 'f-' + f, closest: () => el }); return el; };
+  I.onKey(keyOn('Enter', field('raised-by', 'ann example')));
+  I.CH.name(field('raised-by', 'Zoe New, Ann Example'));
+  I.CH.name(field('people-involved', 'Max New'));
+  I.CH.name(field('people-involved', ''));
+  assert.equal(meta()['raised-by'], 'Ann Example, Zoe New');
+  assert.equal(meta()['people-involved'], 'Max New');
+  S.sel = 'T-0001'; S.panel = true; S.tab = 'details';
+  const page = D.views.page();
+  assert.match(page, /Add Zoe New to People/);
+  assert.match(page, /Add Max New to People/);
+  assert.doesNotMatch(page, /Add Ann Example to People/);
+  I.ACT['name-del'](elWith({ 'data-id': 'T-0001', 'data-f': 'raised-by', 'data-v': 'Ann Example' }));
+  assert.equal(meta()['raised-by'], 'Zoe New');
+  D.ops.undoLast();
+  assert.equal(meta()['raised-by'], 'Zoe New, Ann Example');
+});
+
+test('quick add takes any number of People, all of them involved', () => {
+  const { D, I, S } = loadInput();
+  S.qa = 'Plan the trip @Ann @Zoe';
+  I.addQuick();
+  const it = D.model.allItems().find(i => i.title.startsWith('Plan the trip'));
+  assert.equal(it.title, 'Plan the trip Ann Zoe');
+  assert.deepEqual(D.core.peopleOn(it), ['Ann Example', 'Zoe']);
 });
 
 test('adding a Project or a System names its ID and opens its page', () => {

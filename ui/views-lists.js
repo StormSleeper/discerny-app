@@ -35,7 +35,7 @@ function vCards() {
   return '<div class="cards" data-k="cards">' +
     card('Meetings', meetToday.length ? meetToday.length + ' today' : 'None today', '', nextM ? 'Next: ' + D.model.when(nextM).label + ', ' + D.model.clip(nextM.title, 60) : 'Nothing scheduled', nextM ? 'open' : 'go', nextM ? nextM.id : 'upcoming') +
     card('Inbox', inbox ? inbox + ' to clarify' : 'Clear', inbox ? 'accent' : '', 'Proposed by your feed skills', 'go', 'inbox') +
-    card('Waiting for', waiting.length + ' open', '', waiting.length ? 'Oldest: ' + (D.model.realWho(waiting[0]) || 'someone') + ', ' + D.model.plural(D.model.age(waiting[0]), 'day') : 'Nobody', 'go', 'waiting') +
+    card('Waiting for', waiting.length + ' open', '', waiting.length ? 'Oldest: ' + (D.model.waitingOn(waiting[0]) || 'someone') + ', ' + D.model.plural(D.model.age(waiting[0]), 'day') : 'Nobody', 'go', 'waiting') +
     card('Agent', D.model.plural(asks, 'request') + ' queued', 'claude', drafts ? D.model.plural(drafts, 'draft') + ' ready to review' : 'No drafts waiting', 'go', 'claude') +
     '</div>';
 }
@@ -53,7 +53,7 @@ function vQuick() {
     var chips = '';
     if (S.qaUrg) chips += D.views.badge(URG[S.qaUrg]);
     if (q.date) chips += D.views.badge('Due ' + D.model.fmt(q.date) + (q.time ? ' ' + q.time : ''));
-    if (q.who) chips += D.views.badge(q.who + (q.whoNew ? ' (not in People)' : ''), q.whoNew ? 'warn' : '');
+    q.people.forEach(function (n) { var no = q.peopleNew.indexOf(n) >= 0; chips += D.views.badge(n + (no ? ' (not in People)' : ''), no ? 'warn' : ''); });
     q.prj.forEach(function (p) { var e = D.model.entById(p); chips += D.views.badge(e ? e.name : p, 'info'); });
     q.prjNew.forEach(function (x) { chips += D.views.badge('New project: ' + x, 'warn'); });
     q.tags.forEach(function (x) { chips += D.views.badge('#' + x); });
@@ -89,7 +89,7 @@ function relQuestion(c) {
   var r = D.model.relOf(c);
   if (!r) return 'Relate ' + c.a + ' and ' + c.b + '?';
   var a = relName(r.from), b = relName(r.to);
-  return { related: 'Are these 2 related?', concerns: 'Does ' + a + ' concern ' + b + '?', involves: 'Is ' + b + ' involved in ' + a + '?', owns: 'Does ' + a + ' own ' + b + '?', uses: 'Does ' + a + ' use ' + b + '?' }[r.type] || 'Relate ' + a + ' and ' + b + '?';
+  return { related: 'Are these 2 related?', concerns: 'Does ' + a + ' concern ' + b + '?', owns: 'Does ' + a + ' own ' + b + '?', uses: 'Does ' + a + ' use ' + b + '?' }[r.type] || 'Relate ' + a + ' and ' + b + '?';
 }
 function vWhy(c) { return c.why ? '<div class="why">Why: ' + D.views.esc(c.why) + '</div>' : ''; }
 function vSeen(c) {
@@ -112,6 +112,10 @@ function vChange(c) {
     var ok = !!D.model.relOf(c) && D.model.exists(c.a) && D.model.exists(c.b);
     body = '<div class="q">' + D.views.esc(relQuestion(c)) + '</div>' + vWhy(c) + '<div class="ends">' + vEnd(c.a) + vEnd(c.b) + '</div>';
     acts = (ok ? D.views.bt('Yes', 'chg-yes', { v: c.line, cls: 'primary sm' }) : '') + D.views.bt('No', 'chg-no', { v: c.line, cls: 'sm' });
+  } else if (c.type === 'involved') {
+    var both = D.model.exists(c.item) && D.model.exists(c.id);
+    body = '<div class="q">Is ' + D.views.esc(D.model.labelOf(c.id) || c.name) + ' involved in ' + c.item + '?</div>' + vWhy(c) + '<div class="ends">' + vEnd(c.item) + vEnd(c.id) + '</div>';
+    acts = (both ? D.views.bt('Yes', 'involved-yes', { v: c.line, cls: 'primary sm' }) : '') + D.views.bt('No', 'chg-no', { v: c.line, cls: 'sm' });
   } else if (c.type === 'person') {
     var items = csv(c.fields.items).filter(D.model.exists), who = [c.fields.title, c.fields.company].filter(Boolean).join(', '), cid = 'intro-' + D.views.slug(key);
     body = '<div class="q">New person: ' + D.views.esc(c.name) + '</div><div class="meta">' + D.views.esc([c.email, who].filter(Boolean).join(' · ')) + '</div>' +
@@ -133,21 +137,21 @@ function vChange(c) {
   }
   return '<div class="row chg" data-k="c-' + D.views.esc(key) + '"><div class="lead"><span class="pip" aria-hidden="true"></span></div><div class="body">' + body + '</div><div class="right">' + acts + '</div></div>';
 }
-// the Relationship Proposals asked on an Item still in the Inbox: "Related to T-0012 title? Yes | No"
+// the Proposals asked on an Item still in the Inbox: "Related to T-0012 title? Yes | No", or "Involves Ravi Menon? Yes | No"
 function vItemChanges(id) {
   return D.model.changesOn(S.m.inbox, id).map(function (c) {
-    var r = D.model.relOf(c), other = c.a === id ? c.b : c.a, label = D.model.labelOf(other);
-    if (!r || label === null) return '';
-    var word = r.type === 'related' ? 'Related to' : D.model.relWord({ type: r.type, from: r.from === id });
+    var inv = c.type === 'involved', r = inv ? null : D.model.relOf(c), other = inv ? c.id : c.a === id ? c.b : c.a, label = D.model.labelOf(other);
+    if ((!r && !inv) || label === null) return '';
+    var word = inv ? 'Involves' : r.type === 'related' ? 'Related to' : D.model.relWord({ type: r.type, from: r.from === id });
     return '<div class="relq" data-k="rq-' + D.views.esc(changeKey(c)) + '"><span>' + D.views.esc(word) + ' <button type="button" class="link" data-act="open" data-id="' + other + '">' + (kindOf(other) === 'T' ? other + ' ' : '') + '<em>' + D.views.esc(D.model.clip(label, 60)) + '</em></button>?</span>' +
-      D.views.bt('Yes', 'chg-yes', { v: c.line, cls: 'sm' }) + D.views.bt('No', 'chg-no', { v: c.line, cls: 'sm' }) + (c.why ? '<span class="why">' + D.views.esc(c.why) + '</span>' : '') + '</div>';
+      D.views.bt('Yes', inv ? 'involved-yes' : 'chg-yes', { v: c.line, cls: 'sm' }) + D.views.bt('No', 'chg-no', { v: c.line, cls: 'sm' }) + (c.why ? '<span class="why">' + D.views.esc(c.why) + '</span>' : '') + '</div>';
   }).join('');
 }
 function viewInbox() {
   var l = D.model.inboxList(), cs = D.model.changeCards(), ak = D.model.ackItems(), r = D.model.lastRefresh();
   var body = D.views.vSec('triage', 'To clarify', D.views.rowsOf(l), { hint: 'oldest first', empty: cs.length || ak.length ? 'No new items to clarify.' : 'Inbox zero. Nothing is waiting to be clarified.' });
   if (ak.length) body += D.views.vSec('acks', 'New comments', ak.map(vAckEntry), { hint: 'news on items you track' });
-  if (cs.length) body += D.views.vSec('changes', 'Changes', cs.map(vChange), { hint: 'relationships, people and Priority people' });
+  if (cs.length) body += D.views.vSec('changes', 'Changes', cs.map(vChange), { hint: 'relationships, people involved, new people and Priority people' });
   return {
     title: 'Inbox', sub: D.model.plural(l.length + cs.length, 'proposal') + (ak.length ? ' · ' + D.model.plural(ak.length, 'item') + ' with new comments' : '') + (r ? ' · last run ' + r : ''),
     body: '<div class="list">' + body + '</div>'
@@ -196,12 +200,12 @@ function viewNext() {
 }
 function viewWaiting() {
   var list = D.model.openList().filter(D.model.isWaiting), by = {};
-  list.forEach(function (i) { var w = D.model.realWho(i) || 'Someone'; (by[w] = by[w] || []).push(i); });
+  list.forEach(function (i) { var w = D.model.waitingOn(i) || 'Someone'; (by[w] = by[w] || []).push(i); });
   var groups = Object.keys(by).map(function (w) { return { w: w, items: by[w].slice().sort(function (a, b) { return D.model.age(b) - D.model.age(a); }), max: Math.max.apply(null, by[w].map(D.model.age)) }; }).sort(function (a, b) { return b.max - a.max || a.w.localeCompare(b.w); });
   var b = groups.map(function (g) {
     var p = D.model.personByName(g.w);
     var sub = p ? [p.meta.title, p.meta.company, D.model.isExt(p) ? 'external' : ''].filter(Boolean).join(' · ') : '';
-    return D.views.vSec('w-' + g.w, g.w, D.views.rowsOf(g.items, { waiting: true, hidePerson: true }), { count: '', sub: sub, link: p && p.meta.id ? D.views.lk('Open person', 'person', { id: p.meta.id }) : '' });
+    return D.views.vSec('w-' + g.w, g.w, D.views.rowsOf(g.items, { waiting: true, hidePerson: g.w }), { count: '', sub: sub, link: p && p.meta.id ? D.views.lk('Open person', 'person', { id: p.meta.id }) : '' });
   }).join('');
   var inb = S.m.inbox.items.filter(D.model.isWaiting);
   if (inb.length) b += D.views.vSec('w-untracked', 'Not tracked yet', [], { count: '', hint: inb.length + ' more in your inbox. Accept to track it here.', link: D.views.lk('Open Inbox', 'go', { v: 'inbox' }) });

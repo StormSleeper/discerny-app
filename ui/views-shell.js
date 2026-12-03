@@ -77,8 +77,9 @@ function vRow(i, o) {
   var w = D.model.whereOf(i.id), inbox = w === 'inbox', done = w === 'done', waiting = D.model.isWaiting(i), fyi = i.meta.type === 'fyi' && !done && !inbox, due = dueOf(i.meta);
   var meta = [];
   if (!o.hideProject) { var ps = prjOf(i).map(function (p) { var e = D.model.entById(p); return e ? D.model.short(e.name) : p; }); if (ps.length) meta.push(ps.join(', ')); }
-  var who = D.model.realWho(i);
-  if (!o.hidePerson && who) meta.push((waiting ? 'waiting on ' : (i.meta.type === 'meeting' ? 'with ' : '')) + who);
+  // hidePerson: true for no names, or the one the page is already about
+  var names = (o.hidePerson === true ? [] : waiting ? [D.model.waitingOn(i)] : peopleOn(i)).filter(function (n) { return n && n !== o.hidePerson; });
+  if (names.length) meta.push((waiting ? 'waiting on ' : (i.meta.type === 'meeting' ? 'with ' : '')) + names.join(', '));
   var subs = D.model.subsOf(i);
   if (subs.length) meta.push(subs.filter(function (x) { return x.x; }).length + ' of ' + subs.length + ' sub-tasks');
   if (inbox) meta.push('from ' + D.model.srcKind(i));

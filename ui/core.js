@@ -3,8 +3,8 @@
 // tools/discern.mjs and the parser tests load this file by itself and pick out its top-level names, so they stay
 // globals, unwrapped, and other concerns may call them bare. It also creates the one global namespace, D.
 'use strict';
-var VERSION='0.5.0.4'; // the app's version; tools/discern.mjs reads it from here
-var FORMAT='0.5.0.1'; // the Format version this app reads and writes: the newest folder in migrations/, next while one is unlanded, or 0.1.0.0 while there are none
+var VERSION='0.5.0.5'; // the app's version; tools/discern.mjs reads it from here
+var FORMAT='0.5.0.5'; // the Format version this app reads and writes: the newest folder in migrations/, next while one is unlanded, or 0.1.0.0 while there are none
 // An Item's field values as the files write them, and the words the page shows for them
 var URG={today:'Today','this week':'This week',soon:'Soon',later:'Later',fyi:'FYI'};
 var URG_ORDER=['today','this week','soon','later','fyi'];
@@ -87,13 +87,21 @@ function serSub(b){
   else head+=ls[0]?' '+ls[0]:'';
   return head+(fielded(b.k)?(b.k==='history'&&b.v===''?[]:ls):ls.slice(1)).map(function(l){return '\n    '+l;}).join('');}
 // An Item's fields: due-time goes only beside a due-date, and received-date stands in for received-datetime when only the day is known
-var META_ORDER=['type','who','projects','tags','urgency','priority','due-date','due-time','status','dependencies','done-date','received-datetime','received-date'];
+var META_ORDER=['type','raised-by','people-involved','waiting-on','projects','tags','urgency','priority','due-date','due-time','status','dependencies','done-date','received-datetime','received-date'];
 // due as one value, "YYYY-MM-DD" or "YYYY-MM-DD HH:MM" ('' for none), and setting it from one: an empty one removes both fields
 function dueOf(meta){var d=meta['due-date']||'';return d&&meta['due-time']?d+' '+meta['due-time']:d;}
 function setDue(meta,v){var m=/^(\S+)(?: (\d{2}:\d{2}))?/.exec(String(v||'').trim());delete meta['due-date'];delete meta['due-time'];
   if(m){meta['due-date']=m[1];if(m[2])meta['due-time']=m[2];}}
 // when an Item reached the User: received-datetime, or received-date when only the day is known ('' for neither)
 function receivedOf(meta){return meta['received-datetime']||meta['received-date']||'';}
+// The People on an Item, by name: raised-by and people-involved hold any number with commas between, waiting-on one. Unassigned is no one.
+var ITEM_PEOPLE=['raised-by','people-involved','waiting-on'],NO_PERSON='Unassigned';
+function namesIn(it,field){var v=it.meta[field];return (field==='waiting-on'?[String(v||'').trim()]:csv(v)).filter(function(n){return n&&n!==NO_PERSON;});}
+function peopleOn(it){return ITEM_PEOPLE.reduce(function(a,f){return union(a,namesIn(it,f));},[]);}
+// who to ask about an Item, or who it came from: whoever raised it, else who it's waiting on, else those involved
+function contactsOf(it){return ITEM_PEOPLE.slice().sort(function(a,b){return (a==='people-involved')-(b==='people-involved');})
+  .reduce(function(a,f){return a.length?a:namesIn(it,f);},[]);}
+function setNames(meta,field,names){if(names.length)meta[field]=names.join(', ');else delete meta[field];}
 function serItem(it){
   var parts=metaParts(it.meta,META_ORDER);
   var s='- ['+(it.done?'x':' ')+'] '+it.id+' '+ol(it.title)+(parts.length?' {'+parts.join('; ')+'}':'');
@@ -120,22 +128,29 @@ function addComment(x,c,rank){var f={};f['added-datetime']=c.at;f.author=c.autho
   return placeSub(x,{k:'comment',f:f,v:cleanText(c.text)},rank);}
 // A Skill changes only these fields, with a Comment to acknowledge naming the field and its old and new value (discern change).
 // Closing an Item stays the User's: news that it is finished is a Comment that suggests: done.
-var CHANGE_FIELDS={T:['due-date','due-time','status','who'],P:['title','company','department','manager']};
+var CHANGE_FIELDS={T:['due-date','due-time','status','waiting-on','people-involved'],P:['title','company','department','manager']};
 // a Comment's field change -> {field, from, to}, from '' when the field had no value and to '' when it was cleared; null for none
 function fieldChange(c){var f=(c&&c.f)||{};return f.changed?{field:f.changed,from:f.from||'',to:f.to||''}:null;}
+// the People a change to a list of them added: people-involved, the one such field, only ever gains names
+function addedNames(g){var was=csv(g.from);return csv(g.to).filter(function(n){return was.indexOf(n)<0;});}
 // Undo shows only on the latest unacknowledged change to a field, and goes back to the value from before the first of them,
-// acknowledging them all -> {field, value, which: [[idx, text]]}, or null for any other Comment
+// acknowledging them all -> {field, value, which: [[idx, text]]}, or null for any other Comment. For people-involved, it's the list
+// as it is now without the People those changes added, so anyone the User added since stays.
 function changeUndo(x,c){var g=fieldChange(c);if(!g||!toAck(c))return null;
   var list=commentsOf(x),same=byTime(list.filter(function(b){var h=fieldChange(b);return !!h&&h.field===g.field&&toAck(b);}));
   if(same[same.length-1]!==c)return null;
-  return {field:g.field,value:fieldChange(same[0]).from,which:same.map(function(b){return [list.indexOf(b),b.v];})};}
+  var value=fieldChange(same[0]).from;
+  if(g.field==='people-involved'){var gone=same.reduce(function(a,b){return a.concat(addedNames(fieldChange(b)));},[]);
+    value=csv(x.meta[g.field]).filter(function(n){return gone.indexOf(n)<0;}).join(', ');}
+  return {field:g.field,value:value,which:same.map(function(b){return [list.indexOf(b),b.v];})};}
 function serialize(model){var post=model.post||[];
   return model.pre.join('\n')+'\n'+model.items.map(serItem).join('\n')+(model.items.length?'\n':'')+(post.length?'\n'+post.join('\n')+'\n':'');}
 // change Proposals under "## Changes" in INBOX.md: "- <what> {key: value; …}" then "  - why: …", the braces parsed from the final " {"
 var CHANGE_KINDS=[[/^Relate ((?:T|P|PRJ|SYS)-\d+) and ((?:T|P|PRJ|SYS)-\d+)$/,'relationship',['a','b']],[/^New person (.+)$/,'person',['name']],
-  [/^Add email (\S+) to (.+) \((P-\d+)\)$/,'email',['email','name','id']],[/^Make (.+) \((P-\d+)\) a Priority person$/,'priority',['name','id']]];
+  [/^Add email (\S+) to (.+) \((P-\d+)\)$/,'email',['email','name','id']],
+  [/^Add (.+) \((P-\d+)\) to the people involved in (T-\d+)$/,'involved',['name','id','item']],[/^Make (.+) \((P-\d+)\) a Priority person$/,'priority',['name','id']]];
 function fieldsOf(s){var f={};s.split(';').forEach(function(p){var i=p.indexOf(':');if(i>0)f[p.slice(0,i).trim()]=p.slice(i+1).trim();});return f;}
-// -> [{type: relationship|person|email|priority|'', line, lines, at, fields, why, a, b | name, email | email, name, id | name, id}], at its index in post
+// -> [{type: relationship|person|email|involved|priority|'', line, lines, at, fields, why, a, b | name, email | email, name, id | name, id, item | name, id}], at its index in post
 function changesOf(post){var out=[],cur=null;
   (post||[]).forEach(function(ln,at){
     var m=/^- (.*)$/.exec(ln);
@@ -147,8 +162,8 @@ function changesOf(post){var out=[],cur=null;
     if(cur&&/^ {2,}\S/.test(ln)){cur.lines.push(ln);var w=/^ {2,}- why: ?(.*)$/.exec(ln);if(w)cur.why=w[1];return;}
     cur=null;});
   return out;}
-// the IGNORED.md feed key a No to a change writes: rel|<id>|<id> (matched in either order), person|<address>, or priority|<P-id>
-function changeKey(c){return c.type==='relationship'?'rel|'+c.a+'|'+c.b:c.type==='priority'?'priority|'+c.id:'person|'+String(c.email||'').toLowerCase();}
+// the IGNORED.md feed key a No to a change writes: rel|<id>|<id> (matched in either order, and for a Person involved in an Item too), person|<address>, or priority|<P-id>
+function changeKey(c){return c.type==='relationship'?'rel|'+c.a+'|'+c.b:c.type==='involved'?'rel|'+c.item+'|'+c.id:c.type==='priority'?'priority|'+c.id:'person|'+String(c.email||'').toLowerCase();}
 // A No to a Priority person is not for good: it pauses them for pause-days in SETTINGS.toml, from the date on its IGNORED.md line
 function priorityPaused(ignored,id,today,days){var n=days===undefined?SETTING_RULES.priority['pause-days'][0]:days;return ignoredOf(ignored).some(function(g){
   var d=g.fields['ignored-date']||'';return g.key==='priority|'+id&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&daysBetween(d,today)<n;});}
@@ -376,7 +391,7 @@ function rParse(text){var lines=String(text||'').replace(/\r/g,'').split('\n');i
   var rels=[];lines.forEach(function(ln){var m=REL_RE.exec(ln);if(m)rels.push({a:m[1],op:m[2],b:m[3],type:m[4].trim(),raw:ln});});
   return {lines:lines,rels:rels};}
 function kindOf(id){return String(id).split('-')[0];}
-var REL_PAIRS={'T|SYS':'concerns','T|P':'involves','P|SYS':'owns','PRJ|SYS':'uses'};
+var REL_PAIRS={'T|SYS':'concerns','P|SYS':'owns','PRJ|SYS':'uses'};
 function relLine(a,b){
   if(a===b)return {err:'Nothing can be related to itself.'};
   var ka=kindOf(a),kb=kindOf(b);
@@ -384,6 +399,7 @@ function relLine(a,b){
   var k1=ka+'|'+kb,k2=kb+'|'+ka;
   if(REL_PAIRS[k1])return {line:'- '+a+' -> '+b+' {kind: '+REL_PAIRS[k1]+'}'};
   if(REL_PAIRS[k2])return {line:'- '+b+' -> '+a+' {kind: '+REL_PAIRS[k2]+'}'};
+  if(k1==='T|P'||k2==='T|P')return {err:'A person is named on the item itself, under People involved, not related to it.'};
   return {err:'Cannot relate '+ka+' to '+kb+' (an item joins a project through its Project field).'};}
 // FEEDS.md: a Person's ID added to priority-people in "## defaults" (on), or taken out of it, every other line kept as it was
 function setPriority(text,id,on){
@@ -438,12 +454,12 @@ function workbench(items,o){
   var by=o.group,groups={},keys=[];
   function keysOf(i){if(by==='none')return ['all'];if(by==='tag')return tagsOf(i).length?tagsOf(i):[''];if(by==='type')return [i.meta.type||'task'];
     if(by==='project'){var ps=prjOf(i).filter(function(p){return !o.prjs||o.prjs.indexOf(p)>=0;});return ps.length?ps:[''];}
-    if(by==='person'){var w=i.meta.who||'';return [w==='Unassigned'?'':w];}return [i.meta.urgency||'later'];}
+    if(by==='person'){var who=peopleOn(i);return who.length?who:[''];}return [i.meta.urgency||'later'];}
   items=items.filter(function(i){return inFilter(i,o);});
   if(o.q)items=items.filter(function(i){return itemMatch(i,o.q,o.prjName)!==null;});
   items.forEach(function(i){keysOf(i).forEach(function(k){if(!groups[k]){groups[k]=[];keys.push(k);}groups[k].push(i);});});
   function label(k){if(by==='none')return 'Open items';if(by==='urg')return URG[k]||k;if(by==='type')return TYPE_LABEL[k]||k;
-    if(by==='project')return k?(o.prjName&&o.prjName(k))||k:'Not in a project';return k||(by==='person'?'Unassigned':'Untagged');}
+    if(by==='project')return k?(o.prjName&&o.prjName(k))||k:'Not in a project';return k||(by==='person'?NO_PERSON:'Untagged');}
   var fixed=by==='urg'?URG_ORDER:by==='type'?TYPES:null;
   function rank(k){var n=fixed.indexOf(k);return n<0?fixed.length:n;}
   if(fixed)keys.sort(function(a,b){return rank(a)-rank(b)||a.localeCompare(b);});
@@ -458,13 +474,13 @@ function workbench(items,o){
   var lead=o.sort==='id'?byId:o.sort==='due'?first(byDue,byUrg):o.sort==='new'?byReceived(-1):o.sort==='old'?byReceived(1):first(byUrg,byDue);
   function cmp(a,b){return lead(a,b)||(prioRank(a.meta.priority)-prioRank(b.meta.priority))||(a.id<b.id?-1:a.id>b.id?1:0);}
   return keys.map(function(k){return {key:k,label:label(k),items:groups[k].slice().sort(cmp)};});}
-// search: every word of the query must start a word in the item. Returns where it matched ('' for the ID, title, person
+// search: every word of the query must start a word in the item. Returns where it matched ('' for the ID, title, people
 // or tags) or null. Where is the first place holding every word, else the first holding a word the title line lacks.
 function tokensOf(hay){return String(hay).toLowerCase().split(/[^a-z0-9À-ɏ-]+/).filter(Boolean);}
 function itemMatch(i,q,prjName){
   var words=tokensOf(q);if(!words.length)return '';
   function sv(k){return getSub(i,k).map(function(b){return b.v;}).join(' ');}
-  var places=[['',i.id+' '+i.title+' '+(i.meta.who||'')+' '+tagsOf(i).join(' ')],
+  var places=[['',i.id+' '+i.title+' '+peopleOn(i).join(' ')+' '+tagsOf(i).join(' ')],
     ['project',prjOf(i).map(function(p){return (prjName&&prjName(p))||p;}).join(' ')],
     ['the description',descOf(i)],['comments',sv('comment')],['sub-tasks',sv('sub')],['the origin',sv('origin')]]
     .map(function(p){return {where:p[0],toks:tokensOf(p[1])};});
@@ -489,7 +505,7 @@ function snooze(due,days,today){var p=String(today).slice(0,10).split('-').map(N
 function quickItem(q,o){
   var due=q.date?q.date+(q.time?' '+q.time:''):'',type=String(q.ty||'task').toLowerCase();
   var meta={type:TYPES.indexOf(type)>=0?type:'task'};
-  if(q.who)meta.who=q.who;
+  setNames(meta,'people-involved',q.people);
   if(q.prj.length)meta.projects=q.prj.join(', ');
   if(q.tags.length)meta.tags=q.tags.join(', ');
   meta.urgency=o.urg||(meta.type==='fyi'?'fyi':(due?urgForDue(due,o.today):'this week'));
@@ -621,25 +637,33 @@ function decisionLine(date,person,decision,score,half){var f;
 function creditById(people,id){return id&&id!==USER_ID&&people.some(function(p){return p.meta.id===id;})?id:'';}
 function creditByName(people,name){var p=name?people.filter(function(x){return x.name===name;})[0]:null;return p&&/^P-\d+$/.test(p.meta.id||'')&&p.meta.id!==USER_ID?p.meta.id:'';}
 function dayOf(s){var m=/^\d{4}-\d{2}-\d{2}/.exec(String(s||''));return m?m[0]:'';}
-// A none Proposal counts for nothing, unless the User changed its who while it waited. who-proposed keeps the who the Skill wrote, '-' if it wrote none,
-// from the User's first change until they change it back. was is who before this change.
-var WHO_PROPOSED='who-proposed',NO_WHO='-';
-function proposedWho(it){var w=it.meta[WHO_PROPOSED];return w===NO_WHO?'':w;}
-function whoByUser(it,was){if(it.meta.interaction!=='none')return;var from=proposedWho(it);if(from===undefined)from=was;
-  if((it.meta.who||'')===from)delete it.meta[WHO_PROPOSED];else it.meta[WHO_PROPOSED]=from||NO_WHO;}
-// Accept or Already handled: the Proposal's interaction, credited to who as it is now, dated when the Item reached the User.
-// A who the User changed on a none Proposal is linked, as it would have been had they changed it after accepting, so it's dated today.
-function acceptEvents(it,people,today){var k=it.meta.interaction,pid=creditByName(people,it.meta.who),from=proposedWho(it);
-  if(k==='none')return from!==undefined&&from!==(it.meta.who||'')?linkedEvents(pid,it.id,today):[];
-  return pid&&k&&PROPOSAL_INTERACTIONS.indexOf(k)>=0?[{date:dayOf(receivedOf(it.meta))||today,person:pid,kind:k,item:it.id}]:[];}
-// Acknowledging a Comment on an Item: news is a comment, credited to its sender, else who; a change of who is linked, credited to the new one.
+function creditsFor(people,names){return names.map(function(n){return creditByName(people,n);}).filter(function(id,k,all){return id&&all.indexOf(id)===k;});}
+function eventsFor(ids,kind,item,date){return ids.map(function(id){return {date:date,person:id,kind:kind,item:item};});}
+// raised-by on a none Proposal counts for nothing, unless the User changed it while it waited. raised-by-proposed keeps who the Skill wrote there,
+// '-' if it wrote no one, from the User's first change until they change it back. was is raised-by before this change.
+var RAISED_PROPOSED='raised-by-proposed',NO_ONE='-';
+function proposedRaisers(it){var w=it.meta[RAISED_PROPOSED];return w===undefined?undefined:w===NO_ONE?[]:csv(w);}
+function sameNames(a,b){return a.length===b.length&&a.every(function(n){return b.indexOf(n)>=0;});}
+function raisedByUser(it,was){if(it.meta.interaction!=='none')return;var from=proposedRaisers(it)||csv(was);
+  if(sameNames(csv(it.meta['raised-by']),from))delete it.meta[RAISED_PROPOSED];else it.meta[RAISED_PROPOSED]=from.join(', ')||NO_ONE;}
+// Accept or Already handled. The Proposal's interaction is credited to whoever raised it, as the Item is now, dated when it reached the User;
+// with no one there it's an ask of the User's, so it goes to who it waits on, else those involved. Everyone else involved or waited on is linked, today.
+// On a none Proposal, those the User added to raised-by are linked too, as they would have been had they been added after accepting.
+function acceptEvents(it,people,today){var k=it.meta.interaction;
+  if(PROPOSAL_INTERACTIONS.indexOf(k)<0)return [];
+  var from=proposedRaisers(it),main=k==='none'?[]:creditsFor(people,contactsOf(it));
+  var linked=k==='none'&&from?namesIn(it,'raised-by').filter(function(n){return from.indexOf(n)<0;}):[];
+  var rest=creditsFor(people,linked.concat(namesIn(it,'people-involved'),namesIn(it,'waiting-on'))).filter(function(id){return main.indexOf(id)<0;});
+  return eventsFor(main,k,it.id,dayOf(receivedOf(it.meta))||today).concat(eventsFor(rest,'linked',it.id,today));}
+// Acknowledging a Comment on an Item: news is a comment, credited to its sender, else as contactsOf has it; a change of waiting-on is linked for
+// the new one, and one to people-involved for each it added who is still there.
 // A Comment from the calendar, the User or an Agent is nothing.
-function ackEvents(it,c,people,today){var f=c.f||{},g=fieldChange(c),date=dayOf(f['added-datetime'])||today,pid;
+function ackEvents(it,c,people,today){var f=c.f||{},g=fieldChange(c),date=dayOf(f['added-datetime'])||today;
   if(['calendar','user','agent'].indexOf(f.author)>=0)return [];
-  if(g&&g.field==='who'){pid=creditByName(people,g.to);return pid?[{date:date,person:pid,kind:'linked',item:it.id}]:[];}
-  pid=f.sender?creditById(people,f.sender):creditByName(people,it.meta.who);
-  return pid?[{date:date,person:pid,kind:'comment',item:it.id}]:[];}
-function doneEvents(it,people,date){var pid=creditByName(people,it.meta.who);return pid?[{date:date,person:pid,kind:'done',item:it.id}]:[];}
+  if(g&&g.field==='waiting-on')return linkedEvents(creditByName(people,g.to),it.id,date);
+  if(g&&g.field==='people-involved'){var still=namesIn(it,g.field);return eventsFor(creditsFor(people,addedNames(g).filter(function(n){return still.indexOf(n)>=0;})),'linked',it.id,date);}
+  return eventsFor(f.sender?[creditById(people,f.sender)].filter(Boolean):creditsFor(people,contactsOf(it)),'comment',it.id,date);}
+function doneEvents(it,people,date){return eventsFor(creditsFor(people,peopleOn(it)),'done',it.id,date);}
 function linkedEvents(pid,id,date){return pid?[{date:date,person:pid,kind:'linked',item:id}]:[];}
 // ---- Merge: a duplicate Item d folded into the Item s it duplicates, which keeps its ID. Meetings never merge.
 function canMerge(s,d){return !!s&&!!d&&s.id!==d.id&&s.meta.type!=='meeting'&&d.meta.type!=='meeting';}
@@ -649,17 +673,20 @@ function canConvert(i){return !!i&&i.meta.type!=='meeting';}
 function dueBefore(a,b){var x=String(a).slice(0,10),y=String(b).slice(0,10);if(x!==y)return x<y;
   var ta=String(a).slice(11),tb=String(b).slice(11);return !!ta&&(!tb||ta<tb);}
 function union(a,b){var out=[];a.concat(b).forEach(function(x){if(out.indexOf(x)<0)out.push(x);});return out;}
-// s gains d's fields: priority the higher, urgency the sooner, due the earlier; title and type s's; who s's, else d's; Projects, tags,
+// s gains d's fields: priority the higher, urgency the sooner, due the earlier; title and type s's; who raised them and who is involved,
+// no one in both; waiting-on s's, else d's, or d's with its waiting status; Projects, tags,
 // Dependencies, URLs, Feed keys and sub-tasks combined; d's Description after s's under "From <d>:"; both Comment trails in time
 // order; then a Comment from the User saying so, at `at`. One of them done and the other open leaves s open and In progress.
 function mergeItem(s,d,at){
   var sm=s.meta,dm=d.meta;
   function urgRank(u){var n=URG_ORDER.indexOf(u);return n<0?URG_ORDER.indexOf('later'):n;}
-  function real(w){return w&&w!=='Unassigned';}
   if(dm.priority&&(!sm.priority||prioRank(dm.priority)<prioRank(sm.priority)))sm.priority=dm.priority;
   if(dm.urgency&&(!sm.urgency||urgRank(dm.urgency)<urgRank(sm.urgency)))sm.urgency=dm.urgency;
   if(dueOf(dm)&&(!dueOf(sm)||dueBefore(dueOf(dm),dueOf(sm))))setDue(sm,dueOf(dm));
-  if(!real(sm.who)&&real(dm.who))sm.who=dm.who;
+  var raised=union(namesIn(s,'raised-by'),namesIn(d,'raised-by')),takes=s.done===d.done&&!s.done&&!sm.status&&dm.status==='waiting';
+  var involved=union(namesIn(s,'people-involved'),namesIn(d,'people-involved')).filter(function(n){return raised.indexOf(n)<0;});
+  setNames(sm,'raised-by',raised);setNames(sm,'people-involved',involved);
+  if(dm['waiting-on']&&(takes||!namesIn(s,'waiting-on').length))sm['waiting-on']=dm['waiting-on'];
   if(!receivedOf(sm)&&receivedOf(dm)){if(dm['received-datetime'])sm['received-datetime']=dm['received-datetime'];else sm['received-date']=dm['received-date'];}
   var prj=union(prjOf(s),prjOf(d));if(prj.length)sm.projects=prj.join(', ');
   var tg=union(tagsOf(s),tagsOf(d));if(tg.length)sm.tags=tg.join(', ');
@@ -711,7 +738,7 @@ var WATCH = ['TASKS.md', 'INBOX.md', 'DONE.md', 'PEOPLE.md', 'PROJECTS.md', 'SYS
 // The header the page writes when it creates a missing RELATIONSHIPS.md, DISMISSED.md or ASK-AGENT.md: the starter file's, word for word.
 var REL_HEAD = ['# Relationships',
   '<!-- One line per Relationship, stored once (shown on both):',
-  '     `- A ~ B {kind: related}` (symmetric) or `- A -> B {kind: <kind>}` (involves, concerns, owns, uses).',
+  '     `- A ~ B {kind: related}` (symmetric) or `- A -> B {kind: <kind>}` (concerns, owns, uses).',
   '     Validate: both IDs exist, no duplicates, nothing related to itself.',
   '     `dependencies` on Items are separate. -->', ''];
 var DIS_HEAD = ['# Dismissed',
@@ -754,7 +781,8 @@ var D = { core: {
   removeInteractions: removeInteractions, restoreInteractions: restoreInteractions,
   interactionScores: interactionScores, interactionScore: interactionScore,
   scoreExplanation: scoreExplanation, scoreable: scoreable, reviewLists: reviewLists, tenths: tenths,
-  decisionLine: decisionLine, creditById: creditById, creditByName: creditByName, whoByUser: whoByUser,
+  decisionLine: decisionLine, creditById: creditById, creditByName: creditByName, raisedByUser: raisedByUser,
+  ITEM_PEOPLE: ITEM_PEOPLE, NO_PERSON: NO_PERSON, namesIn: namesIn, peopleOn: peopleOn, contactsOf: contactsOf, setNames: setNames, addedNames: addedNames,
   acceptEvents: acceptEvents, ackEvents: ackEvents, doneEvents: doneEvents, linkedEvents: linkedEvents,
   canMerge: canMerge, canConvert: canConvert, union: union, mergeItem: mergeItem, mergeRefs: mergeRefs, FILES: FILES, WATCH: WATCH,
   REL_HEAD: REL_HEAD, DIS_HEAD: DIS_HEAD, ASK_HEAD: ASK_HEAD

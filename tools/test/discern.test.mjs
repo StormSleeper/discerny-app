@@ -285,7 +285,7 @@ test('a mail on a tracked Meeting\'s thread that asks for or promises work is a 
   assert.equal(m.outcome, 'open');
   assert.deepEqual(m.ids, ['T-0013']);
   assert.match(m.action, /ask, a commitment or a material change \(a new agenda, a pre-read\)[^;]*new Task related to T-0013, due before it starts \(2026-10-22 10:00\)/);
-  assert.match(m.action, /new place is a Comment to acknowledge on T-0013; a new attendee is an involves Relationship to propose with T-0013/);
+  assert.match(m.action, /new place is a Comment to acknowledge on T-0013; a new attendee is one of its people involved: discern change T-0013 --author <your word> --field people-involved /);
   assert.match(m.action, /new time or a cancellation[^;]*nothing: the calendar keeps T-0013 in step/);
   assert.doesNotMatch(m.action, /unless it adds an ask/);
 });
@@ -294,7 +294,7 @@ test('an ask ambiguous between a Meeting and another Item may update the other I
   const r = run(folder(), ['match'], [{ key: 'E2', scheme: 'mail', subject: 'Re: Management review', sender: 'oliver.pemberton@pennywhistle.example' }]);
   const e2 = r.json[0];
   assert.equal(e2.outcome, 'ambiguous');
-  assert.match(e2.action, /plainly continues T-0030, it is news on it: a new Due date, status or person with discern change T-0030 --author email --sender "Oliver Pemberton" --field <due-date, due-time, status or who>/);
+  assert.match(e2.action, /plainly continues T-0030, it is news on it: a new Due date, status or person with discern change T-0030 --author email --sender "Oliver Pemberton" --field <due-date, due-time, status, waiting-on or people-involved>/);
   assert.match(e2.action, /about T-0013 is assessed as a new Task related to T-0013[^;]*name T-0013, T-0030 in its description/);
   assert.doesNotMatch(e2.action, /one of T-00\d\d, T-00\d\d/);
 });
@@ -468,7 +468,7 @@ test('meetings puts a new event straight into TASKS.md as an open Meeting, due a
   assert.equal(r.code, 0, r.out);
   assert.deepEqual(r.json.added, [{ id: 'T-0032', title: 'Calibration review', due: '2026-10-14 10:00' }]);
   const tasks = read(d, 'TASKS.md');
-  assert.match(tasks, /^- \[ \] T-0032 Calibration review \{type: meeting; who: Declan Moss; urgency: this week; priority: medium; due-date: 2026-10-14; due-time: 10:00; received-datetime: 2026-10-12 16:00\}\r?$/m);
+  assert.match(tasks, /^- \[ \] T-0032 Calibration review \{type: meeting; people-involved: Declan Moss; urgency: this week; priority: medium; due-date: 2026-10-14; due-time: 10:00; received-datetime: 2026-10-12 16:00\}\r?$/m);
   assert.match(tasks, /  - feed-key: cal\|2026-10-14\|calibration review\r?\n  - feed-key: calid\|AAMkAGI-calibration-1014/);
   assert.match(tasks, /<!-- next-id: 33 -->/);
   assert.doesNotMatch(read(d, 'INBOX.md'), /Calibration review/);
@@ -497,7 +497,7 @@ test('meetings gives a moved Meeting its new Due date and title, with a Comment 
   assert.deepEqual(r.json.moved, [{ id: 'T-0020', title: 'Fable Range 2027 – go/no-go', from: '2026-10-21 14:00', to: '2026-10-23 14:00' }]);
   assert.deepEqual(r.json.added, []);
   const tasks = read(d, 'TASKS.md');
-  assert.match(tasks, /^- \[ \] T-0020 Fable Range 2027 – go\/no-go \{type: meeting; who: Hattie Lindqvist; projects: PRJ-0001; tags: Product Safety; urgency: soon; priority: high; due-date: 2026-10-23; due-time: 14:00; dependencies: T-0019; received-datetime: 2026-10-05 09:10\}\r?$/m);
+  assert.match(tasks, /^- \[ \] T-0020 Fable Range 2027 – go\/no-go \{type: meeting; people-involved: Hattie Lindqvist, Saoirse Gallagher; projects: PRJ-0001; tags: Product Safety; urgency: soon; priority: high; due-date: 2026-10-23; due-time: 14:00; dependencies: T-0019; received-datetime: 2026-10-05 09:10\}\r?$/m);
   assert.match(tasks, /  - feed-key: cal\|2026-10-23\|fable range 2027 – go\/no-go/);
   assert.match(tasks, /\n  - comment: \{added-datetime: 2026-10-12 16:00; author: calendar; acknowledged: no; changed: due-date; from: 2026-10-21; to: 2026-10-23\}\r?\n    Moved in the calendar\.\r?\n/);
   assert.doesNotMatch(tasks, /changed: due-time/, 'its time of day stayed');
@@ -548,7 +548,7 @@ test('meetings never takes an older prep item carrying the Meeting\'s plain cal 
   assert.equal(run(d, ['check']).code, 0);
 });
 
-const draft = (o = {}) => ({ title: 'Review the supplier sampling plan', type: 'task', who: 'Meera Ilangovan', urgency: 'this week', priority: 'medium',
+const draft = (o = {}) => ({ title: 'Review the supplier sampling plan', type: 'task', 'raised-by': 'Meera Ilangovan', urgency: 'this week', priority: 'medium',
   'received-datetime': '2026-10-24T09:00:00Z', origin: 'Email "Sampling plan" from Meera Ilangovan (24 Oct)', 'feed-keys': ['mail|Sampling plan'], description: 'Asks for comments by Fri.', interaction: 'message', ...o });
 
 test('add raises the counter first, writes the inbox and refuses duplicates (E10)', () => {
@@ -558,21 +558,41 @@ test('add raises the counter first, writes the inbox and refuses duplicates (E10
   assert.deepEqual(r.json.added.map(a => a.id), ['T-0032', 'T-0033']);
   assert.ok(r.json.added[1].refs.includes('cal|2026-11-03|supplier review – feltcraft'));
   assert.match(read(d, 'TASKS.md'), /<!-- next-id: 34 -->/);
-  assert.match(read(d, 'INBOX.md'), /T-0032 Review the supplier sampling plan \{type: task; who: Meera Ilangovan; urgency: this week; priority: medium; received-datetime: 2026-10-24 10:00; interaction: message; feed: outlook-mail\}/);
+  assert.match(read(d, 'INBOX.md'), /T-0032 Review the supplier sampling plan \{type: task; raised-by: Meera Ilangovan; urgency: this week; priority: medium; received-datetime: 2026-10-24 10:00; interaction: message; feed: outlook-mail\}/);
   const again = run(d, ['add', 'outlook-mail'], [draft()]);
   assert.equal(again.code, 1);
   assert.match(again.json.error, /duplicate/);
   assert.equal(run(d, ['check']).code, 0);
 });
 
-test('add enforces the who rule and derives received-datetime for derived items', () => {
-  const d = folder();
-  const bad = run(d, ['add', 'outlook-mail'], [draft({ who: 'Ilangovan, Meera' })]);
-  assert.equal(bad.code, 1);
-  assert.match(bad.json.error, /not a name in PEOPLE.md/);
+test('add takes only names in PEOPLE.md for the people on an item, and derives received-datetime for derived items', () => {
+  const d = folder(), before = snapshot(d);
+  for (const [o, said] of [[{ 'raised-by': 'Ilangovan, Meera' }, /raised-by: "Ilangovan" is not a name in PEOPLE\.md/], [{ 'people-involved': ['Kwame Mensah', 'Jo Bloggs'] }, /people-involved: "Jo Bloggs" is not a name/],
+    [{ 'raised-by': 'Unassigned' }, /raised-by: "Unassigned" is not a name/], [{ status: 'waiting', 'waiting-on': 'Jo Bloggs' }, /waiting-on: "Jo Bloggs" is not a name/],
+    [{ status: 'waiting' }, /waiting-on is required on a waiting item/], [{ who: 'Meera Ilangovan' }, /who is an old name, not read: write raised-by, people-involved or waiting-on/]]) {
+    const bad = run(d, ['add', 'outlook-mail'], [draft(o)]);
+    assert.equal(bad.code, 1, bad.out);
+    assert.match(bad.json.error, said);
+  }
+  assert.deepEqual(snapshot(d), before);
   const ok = run(d, ['add', 'outlook-mail'], [draft({ 'received-datetime': undefined, derived: true, 'feed-keys': ['cal|2026-10-20|mk4 fai – tue 20 oct|invite'] })]);
   assert.equal(ok.code, 0, ok.out);
   assert.match(read(d, 'INBOX.md'), /received-datetime: 2026-10-12 16:00/);
+});
+
+test('add writes who raised an item, who is involved, as a list or with commas, and who it waits on', () => {
+  const d = folder();
+  const r = run(d, ['add', 'outlook-mail'], [draft({ 'people-involved': ['Kwame Mensah', 'Declan Moss', 'Kwame Mensah'] }),
+    draft({ 'raised-by': undefined, 'people-involved': 'Kwame Mensah, Declan Moss', status: 'waiting', 'waiting-on': 'Kwame Mensah', interaction: 'reply', 'feed-keys': ['mail|Two'] }),
+    draft({ 'raised-by': undefined, status: 'waiting', 'waiting-on': 'Unassigned', interaction: 'reply', 'feed-keys': ['mail|Three'] })]);
+  assert.equal(r.code, 0, r.out);
+  const t = read(d, 'INBOX.md');
+  assert.match(t, /T-0032 [^\n]*\{type: task; raised-by: Meera Ilangovan; people-involved: Kwame Mensah, Declan Moss; urgency/);
+  assert.match(t, /T-0033 [^\n]*\{type: task; people-involved: Kwame Mensah, Declan Moss; waiting-on: Kwame Mensah; urgency/);
+  assert.match(t, /T-0034 [^\n]*\{type: task; waiting-on: Unassigned; urgency/);
+  const c = run(d, ['check']);
+  assert.equal(c.code, 0, c.out);
+  assert.deepEqual(c.json.warnings.filter(w => /T-003[234]/.test(w)), []);
 });
 
 test('add refuses the keys and values of older Formats, naming each key\'s new name, and writes nothing', () => {
@@ -2071,7 +2091,7 @@ test('propose refuses a Proposal with no why, an end not in the folder, the wron
     [newPerson({ items: ['T-0999'] }), /T-0999 is not an open or inbox item/],
     [newEmail({ person: 'P-0999' }), /P-id of someone in PEOPLE\.md/],
     [newEmail({ 'received-datetime': undefined }), /give received-datetime/],
-    [{ change: 'rename', why: 'x', 'received-datetime': '2026-10-12T08:14:00Z' }, /relationship, person, email or priority/],
+    [{ change: 'rename', why: 'x', 'received-datetime': '2026-10-12T08:14:00Z' }, /relationship, involved, person, email or priority/],
   ]) {
     const r = run(d, ['propose', 'outlook-mail'], [newEmail({ email: 'ok@pennywhistle.example' }), p]);
     assert.equal(r.code, 1, `${JSON.stringify(p)}: ${r.out}`);
@@ -2298,6 +2318,8 @@ test('change moves a Due date with a Comment to acknowledge naming the field, it
   const t = read(d, 'TASKS.md');
   assert.match(t, /^- \[ \] T-0012 Roll out goods-in inspection procedure QP-08 rev F \{[^}]*; priority: medium; due-date: 2026-11-06; status: in progress; received-datetime: [^}]*\}\r?$/m);
   assert.match(t, /\n  - comment: \{added-datetime: 2026-10-12 16:00; author: email; acknowledged: no; changed: due-date; from: ; to: 2026-11-06\}\r?\n    Kwame says the roll-out slips a week\.\r?\n/);
+  const on = run(d, ['change', 'T-0012', '--author', 'email', '--field', 'waiting-on', '--to', 'Kwame Mensah', 'Kwame owes the dates.']);
+  assert.equal(on.code, 0, on.out);
   const s = run(d, ['change', 'T-0012', '--author', 'email', '--field', 'status', '--to', 'waiting', 'Waiting on the temps.']);
   assert.equal(s.code, 0, s.out);
   assert.match(read(d, 'TASKS.md'), /changed: status; from: in progress; to: waiting\}/);
@@ -2310,6 +2332,39 @@ test('change moves a Due date with a Comment to acknowledge naming the field, it
   const c = run(d, ['check']);
   assert.equal(c.code, 0, c.out);
   assert.deepEqual(c.json.warnings.filter(w => /T-0012/.test(w)), []);
+});
+
+test('change adds people to the people involved, each once, and never takes anyone off', () => {
+  const d = folder(), line = () => read(d, 'TASKS.md').split(/\r?\n/).find(l => l.includes('T-0012 '));
+  const add = (to) => run(d, ['change', 'T-0012', '--author', 'email', '--field', 'people-involved', '--to', to, 'Copied in.']);
+  const r = add('Declan Moss, Kwame Mensah, Bethan Rhys');
+  assert.equal(r.code, 0, r.out);
+  assert.match(line(), /people-involved: Kwame Mensah, Declan Moss, Bethan Rhys;/);
+  assert.match(read(d, 'TASKS.md'), /author: email; acknowledged: no; changed: people-involved; from: Kwame Mensah; to: Kwame Mensah, Declan Moss, Bethan Rhys\}\r?\n    Copied in\./);
+  const after = read(d, 'TASKS.md');
+  assert.equal(add('Declan Moss').json.unchanged, true);
+  assert.equal(read(d, 'TASKS.md'), after);
+  // the user's Undo took them off, and they stay off; someone new beside them still goes on
+  fs.writeFileSync(path.join(d, 'TASKS.md'), after.replace('people-involved: Kwame Mensah, Declan Moss, Bethan Rhys;', 'people-involved: Kwame Mensah;').replace('acknowledged: no; changed: people-involved', 'changed: people-involved'));
+  const again = add('Bethan Rhys');
+  assert.match(again.json.why, /already has a Comment adding Bethan Rhys: a change applies once/);
+  assert.match(line(), /people-involved: Kwame Mensah;/);
+  assert.equal(add('Bethan Rhys, Tomasz Kowalczyk').json.to, 'Kwame Mensah, Tomasz Kowalczyk');
+  const c = run(d, ['check']);
+  assert.equal(c.code, 0, c.out);
+  assert.deepEqual(c.json.warnings.filter(w => /T-0012/.test(w)), []);
+});
+
+test('change keeps a waiting Item saying who it waits on: named before its status, changed but never cleared', () => {
+  const d = folder(), go = (id, field, to) => run(d, ['change', id, '--author', 'email', '--field', field, '--to', to, 'Why.']);
+  assert.match(go('T-0012', 'status', 'waiting').json.error, /doesn't say who it waits on: change its waiting-on first/);
+  assert.equal(go('T-0012', 'waiting-on', 'Unassigned').code, 0);
+  assert.equal(go('T-0012', 'status', 'waiting').code, 0);
+  assert.match(go('T-0012', 'waiting-on', '').json.error, /is waiting, so it must say who on/);
+  const r = go('T-0012', 'waiting-on', 'Declan Moss');
+  assert.deepEqual([r.json.from, r.json.to], ['Unassigned', 'Declan Moss']);
+  assert.equal(go('T-0012', 'waiting-on', 'Declan Moss').json.unchanged, true);
+  assert.equal(run(d, ['check']).code, 0);
 });
 
 test('change applies a change once: the same value again, or after an Undo put the old one back, changes nothing', () => {
@@ -2340,11 +2395,16 @@ test('change refuses the user\'s own fields, closing an Item, a done Item, a bad
     [['T-0012', '--field', 'due-time', '--to', '9am'], /HH:MM/],
     [['T-0012', '--field', 'due-time', '--to', '09:00'], /T-0012 has no due-date/],
     [['T-0012', '--field', 'status', '--to', 'blocked'], /waiting, in progress/],
-    [['T-0012', '--field', 'who', '--to', 'Jo Bloggs'], /a name in PEOPLE\.md/],
+    [['T-0012', '--field', 'waiting-on', '--to', 'Jo Bloggs'], /one name in PEOPLE\.md/],
+    [['T-0012', '--field', 'waiting-on', '--to', 'Declan Moss, Bethan Rhys'], /one name in PEOPLE\.md/],
+    [['T-0012', '--field', 'people-involved', '--to', 'Declan Moss, Jo Bloggs'], /"Jo Bloggs" is not a name in PEOPLE\.md/],
+    [['T-0012', '--field', 'people-involved', '--to', ''], /never takes anyone off/],
+    [['T-0012', '--field', 'raised-by', '--to', 'Declan Moss'], /raised-by says who brought the Item, so a Skill gives it only on a new one/],
     [['P-0003', '--field', 'emails', '--to', 'x@y.example'], /title, company, department, manager/],
     [['PRJ-0001', '--field', 'status', '--to', 'done'], /not an Item or a Person/],
     [['T-0012', '--field', 'due-date'], /usage/],
     // the names of older Formats
+    [['T-0012', '--field', 'who', '--to', 'Declan Moss'], /who is an old name, not read: write waiting-on or people-involved/],
     [['T-0012', '--field', 'due', '--to', '2026-11-06'], /due is an old name, not read: write due-date or due-time/],
     [['T-0012', '--field', 'st', '--to', 'waiting'], /st is an old name, not read: write status/],
     [['P-0005', '--field', 'co', '--to', 'Puppet Studio'], /co is an old name, not read: write company/],
@@ -2385,7 +2445,7 @@ test('a match on a tracked Item says to apply a field change with discern change
   const r = run(folder(), ['match'], [{ key: 'm', scheme: 'teams', chat: '19:c40e9a', message: '1758532500211', sender: 'kwame.mensah@pennywhistle.example' }]);
   const m = r.json[0];
   assert.equal(m.outcome, 'open', r.out);
-  assert.match(m.action, /discern change T-0012 --author teams --sender "Kwame Mensah" --field <due-date, due-time, status or who> --to "<the new value>"/);
+  assert.match(m.action, /discern change T-0012 --author teams --sender "Kwame Mensah" --field <due-date, due-time, status, waiting-on or people-involved> --to "<the new value>"/);
   assert.match(m.action, /discern comment T-0012 --author teams --to-acknowledge --suggests done --sender "Kwame Mensah"/);
   assert.doesNotMatch(m.action, /in the report/);
 });
@@ -2405,6 +2465,10 @@ test('check passes on the Example as the Migration leaves it, and reports any ol
   const pristine = snapshot(d);
   for (const [f, from, to, said] of [
     ['TASKS.md', /(T-0012 [^\n]*); urgency: soon;/, '$1; urg: soon;', /TASKS\.md T-0012: urg is the name an older Format gave urgency/],
+    ['TASKS.md', /(T-0012 [^\n]*); people-involved: /, '$1; who: ', /TASKS\.md T-0012: who is the name an older Format gave raised-by, people-involved and waiting-on/],
+    ['TASKS.md', /(T-0007 [^\n]*); waiting-on: [^;]*;/, '$1;', /TASKS\.md T-0007: it is waiting but has no waiting-on/],
+    ['RELATIONSHIPS.md', /\s*$/, '\n- T-0012 -> P-0003 {kind: involves}\n', /RELATIONSHIPS\.md: "- T-0012 -> P-0003 \{kind: involves\}" is a kind of an older Format/],
+    ['INBOX.md', /\n- Relate T-0030 and T-0013 \{kind: related;/, '\n- Relate T-0030 and P-0013 {kind: involves;', /INBOX\.md ## Changes: "Relate T-0030 and P-0013" proposes a kind of an older Format/],
     ['TASKS.md', /(T-0012 [^\n]*)\}/, '$1; asg: 2026-09-29 10:15}', /TASKS\.md T-0012: asg is the name an older Format gave received-datetime/],
     ['TASKS.md', /\n  - origin: /, '\n  - src: ', /a src: line is the name an older Format gave origin/],
     ['DONE.md', /\n  - feed-key: /, '\n  - ref: ', /DONE\.md T-\d+: a ref: line is the name an older Format gave feed-key/],
@@ -2851,7 +2915,7 @@ test('comment --sender writes the person\'s P-ID on the Comment, from a name, ad
   assert.deepEqual(logLines(d), [], 'a Comment to acknowledge counts when it is acknowledged');
 });
 
-test('comment --reply-to writes a reply event today for that person, and an unknown one falls to the Item\'s who', () => {
+test('comment --reply-to writes a reply event today for that person, and an unknown one falls to who is on the Item', () => {
   const d = clean();
   const r = run(d, ['comment', 'T-0001', '--author', 'email', '--reply-to', 'Tomasz Kowalczyk', 'You replied on 12 Oct.']);
   assert.equal(r.code, 0, r.out);
@@ -2861,7 +2925,7 @@ test('comment --reply-to writes a reply event today for that person, and an unkn
   assert.deepEqual(logLines(d).slice(1), ['- 2026-10-12 P-0003 reply T-0001']);
 });
 
-test('a "You replied" or "Chased" Comment writes a reply for the Item\'s who, and may repeat; other Comments write nothing', () => {
+test('a "You replied" or "Chased" Comment writes a reply for who the Item came from or waits on, and may repeat; other Comments write nothing', () => {
   const d = clean();
   run(d, ['comment', 'T-0001', '--author', 'email', 'You replied on 12 Oct.']);
   run(d, ['comment', 'T-0001', '--author', 'email', 'Chased Meera on 12 Oct.']);
@@ -2869,50 +2933,85 @@ test('a "You replied" or "Chased" Comment writes a reply for the Item\'s who, an
   assert.deepEqual(logLines(d), ['- 2026-10-12 P-0003 reply T-0001', '- 2026-10-12 P-0003 reply T-0001']);
 });
 
-test('no reply event for a Proposal, a Record, the User or a who not in PEOPLE.md', () => {
+test('a reply on a waiting Item goes to who it waits on, and one on an Item several people raised goes to each', () => {
+  const d = clean(), f = path.join(d, 'TASKS.md');
+  fs.writeFileSync(f, read(d, 'TASKS.md').replace(/(T-0007 [^\n]*)people-involved: [^;]*; waiting-on: [^;]*;/, '$1people-involved: Declan Moss; waiting-on: Kwame Mensah;').replace(/(T-0012 [^\n]*)people-involved: /, '$1raised-by: Meera Ilangovan, Tomasz Kowalczyk; people-involved: '));
+  const id = (name) => run(d, ['interaction', 'T-0001', '--kind', 'linked', '--person', name]).json.person;
+  assert.equal(run(d, ['comment', 'T-0007', '--author', 'email', 'Chased Kwame on 12 Oct.']).json.reply, id('Kwame Mensah'));
+  assert.equal(run(d, ['comment', 'T-0012', '--author', 'email', 'You replied on 12 Oct.']).json.reply, 'P-0003, P-0004');
+  assert.deepEqual(logLines(d).filter(l => /T-0012/.test(l)), ['- 2026-10-12 P-0003 reply T-0012', '- 2026-10-12 P-0004 reply T-0012']);
+});
+
+test('no reply event for a Proposal, a Record, the User or someone not in PEOPLE.md', () => {
   const d = clean();
   run(d, ['comment', 'T-0027', '--author', 'email', 'You replied on 12 Oct.']);
   run(d, ['comment', 'T-0027', '--author', 'email', '--reply-to', 'Tomasz Kowalczyk', 'You replied on 12 Oct.']);
   run(d, ['comment', 'P-0003', '--author', 'agent', '--reply-to', 'Tomasz Kowalczyk', 'You replied on 12 Oct.']);
   run(d, ['comment', 'T-0001', '--author', 'email', '--reply-to', 'Imogen Hartley', 'x']);
   assert.deepEqual(logLines(d).filter(l => !l.includes('P-0003 reply T-0001')), []);
-  fs.writeFileSync(path.join(d, 'TASKS.md'), read(d, 'TASKS.md').replace('who: Declan Moss', 'who: Nobody Known').replace('who: Kwame Mensah', 'who: Unassigned'));
+  fs.writeFileSync(path.join(d, 'TASKS.md'), read(d, 'TASKS.md').replace('people-involved: Declan Moss', 'people-involved: Nobody Known').replace('people-involved: Kwame Mensah', 'waiting-on: Unassigned'));
   run(d, ['comment', 'T-0009', '--author', 'email', 'You replied on 12 Oct.']);
   run(d, ['comment', 'T-0012', '--author', 'email', 'You replied on 12 Oct.']);
   assert.deepEqual(logLines(d).filter(l => /T-0009|T-0012/.test(l)), []);
 });
 
-test('change --sender goes on the Comment of a field change, is left off when unknown and on a change of who', () => {
+test('change --sender goes on the Comment of a field change, is left off when unknown and on a change of the people on an Item', () => {
   const d = clean();
   const r = run(d, ['change', 'T-0012', '--author', 'email', '--field', 'due-date', '--to', '2026-11-06', '--sender', 'Tomasz Kowalczyk', 'Slips a week.']);
   assert.equal(r.code, 0, r.out);
   assert.equal(r.json.sender, 'P-0004');
   assert.match(read(d, 'TASKS.md'), /changed: due-date; from: [^;]*; to: 2026-11-06; sender: P-0004\}/);
+  for (const field of ['waiting-on', 'people-involved']) {
+    const w = run(d, ['change', 'T-0012', '--author', 'email', '--field', field, '--to', 'Tomasz Kowalczyk', '--sender', 'Meera Ilangovan', 'Handed over.']);
+    assert.equal(w.code, 0, w.out);
+    assert.doesNotMatch(read(d, 'TASKS.md'), /Tomasz Kowalczyk; sender/);
+  }
   const u = run(d, ['change', 'T-0012', '--author', 'email', '--field', 'status', '--to', 'waiting', '--sender', 'Nobody Known', 'Waiting.']);
   assert.equal(u.code, 0, u.out);
   assert.doesNotMatch(read(d, 'TASKS.md'), /to: waiting; sender/);
-  const w = run(d, ['change', 'T-0012', '--author', 'email', '--field', 'who', '--to', 'Tomasz Kowalczyk', '--sender', 'Meera Ilangovan', 'Handed over.']);
-  assert.equal(w.code, 0, w.out);
-  assert.doesNotMatch(read(d, 'TASKS.md'), /to: Tomasz Kowalczyk; sender/);
   assert.deepEqual(logLines(d), [], 'a change counts when it is acknowledged');
 });
 
-test('who-proposed on a Proposal: check accepts it, the helper keeps it, and a Skill\'s change of who moves it on', () => {
-  const d = folder(), inbox = path.join(d, 'INBOX.md');
-  const line = () => read(d, 'INBOX.md').split(/\r?\n/).find(l => l.includes('T-0029 '));
-  fs.writeFileSync(inbox, read(d, 'INBOX.md').replace(/(T-0029 [^\n]*?)interaction: \w+([^\n}]*)\}/, '$1interaction: none$2; who-proposed: Tomasz Kowalczyk}'));
+test('raised-by-proposed on a Proposal: check accepts it, and the helper keeps it', () => {
+  const d = folder(), line = () => read(d, 'INBOX.md').split(/\r?\n/).find(l => l.includes('T-0029 '));
+  fs.writeFileSync(path.join(d, 'INBOX.md'), read(d, 'INBOX.md').replace(/(T-0029 [^\n]*?)interaction: \w+([^\n}]*)\}/, '$1interaction: none$2; raised-by-proposed: Tomasz Kowalczyk}'));
   const c = run(d, ['check']);
   assert.equal(c.code, 0, c.out);
-  assert.deepEqual(c.json.warnings.filter(w => /who-proposed|T-0029/.test(w)), []);
-  assert.equal(run(d, ['comment', 'T-0029', '--author', 'email', 'News.']).code, 0);
-  assert.match(line(), /who-proposed: Tomasz Kowalczyk/, 'a write through the helper keeps it');
-  const w = run(d, ['change', 'T-0029', '--author', 'email', '--field', 'who', '--to', 'Bethan Rhys', 'Handed over.']);
-  assert.equal(w.code, 0, w.out);
-  assert.match(line(), /who: Bethan Rhys;.*who-proposed: Bethan Rhys/, 'the who a Skill wrote is the newest one');
-  assert.equal(run(d, ['check']).code, 0);
-  const p = run(d, ['change', 'T-0027', '--author', 'email', '--field', 'who', '--to', 'Bethan Rhys', 'Handed over.']);
-  assert.equal(p.code, 0, p.out);
-  assert.doesNotMatch(read(d, 'INBOX.md').split(/\r?\n/).find(l => l.includes('T-0027 ')), /who-proposed/, 'and it is never added by a Skill');
+  assert.deepEqual(c.json.warnings.filter(w => /T-0029/.test(w)), []);
+  assert.equal(run(d, ['change', 'T-0029', '--author', 'email', '--field', 'people-involved', '--to', 'Bethan Rhys', 'Copied in.']).code, 0);
+  assert.match(line(), /raised-by: Declan Moss; people-involved: Bethan Rhys;.*raised-by-proposed: Tomasz Kowalczyk/);
+});
+
+test('propose writes someone involved in an Item under "## Changes", and check passes', () => {
+  const d = noChanges(folder()), inv = (o = {}) => ({ change: 'involved', item: 'T-0012', person: 'P-0005', why: 'Asked to run it.', 'received-datetime': '2026-10-12T08:14:00Z', ...o });
+  const r = run(d, ['propose', 'teams-chat'], [inv()]);
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(changeLines(d), ['## Changes', '- Add Bethan Rhys (P-0005) to the people involved in T-0012 {feed: teams-chat; received-datetime: 2026-10-12 09:14}', '  - why: Asked to run it.']);
+  const c = run(d, ['check']);
+  assert.equal(c.code, 0, c.out);
+  assert.deepEqual(c.json.warnings.filter(w => /INBOX/.test(w)), []);
+  assert.match(run(d, ['propose', 'teams-chat'], [inv()]).json.skipped[0].why, /already proposed/);
+  // on the Item already, in any of the three fields, or said No to, whichever way round the line is
+  const n = noChanges(folder());
+  fs.appendFileSync(path.join(n, 'IGNORED.md'), '- rel|P-0005|T-0012 {ignored-date: 2026-10-01; reason: the user said no}\n');
+  const s = run(n, ['propose', 'teams-chat'], [inv(), inv({ item: 'T-0001', person: 'P-0003' })]);
+  assert.deepEqual(s.json.proposed, []);
+  assert.match(s.json.skipped[0].why, /said no to Bethan Rhys \(P-0005\) on T-0012/);
+  assert.match(s.json.skipped[1].why, /Meera Ilangovan \(P-0003\) is already on T-0001/);
+  for (const [o, said] of [[{ item: 'T-0002' }, /item must be an open or inbox item/], [{ person: 'P-0999' }, /person must be the P-id/], [{ person: 'P-0001' }, /P-0001 is the user/],
+    [{ change: 'relationship', ids: ['T-0012', 'P-0005'] }, /A person is named on the item itself[^|]*"change": "involved"/]]) {
+    const b = run(n, ['propose', 'teams-chat'], [inv(o)]);
+    assert.equal(b.code, 1, b.out);
+    assert.match(b.json.error, said);
+  }
+});
+
+test('check warns about an Item naming someone not in PEOPLE.md in any field, and about a name with a comma', () => {
+  const d = folder();
+  fs.writeFileSync(path.join(d, 'TASKS.md'), read(d, 'TASKS.md').replace(/(T-0012 [^\n]*)people-involved: Kwame Mensah;/, '$1raised-by: Al Able; people-involved: Kwame Mensah, Bo Bright; waiting-on: Cy Cole;'));
+  fs.writeFileSync(path.join(d, 'PEOPLE.md'), read(d, 'PEOPLE.md').replace('- Bethan Rhys {', '- Rhys, Bethan {'));
+  const w = run(d, ['check']).json.warnings;
+  for (const said of [/T-0012: raised-by "Al Able" is not a name/, /T-0012: people-involved "Bo Bright" is not a name/, /T-0012: waiting-on "Cy Cole" is not a name/, /PEOPLE\.md P-0005: the name "Rhys, Bethan" has a comma/]) assert.ok(w.some(x => said.test(x)), `${said}: ${w.join(' | ')}`);
 });
 
 test('interaction records linked or done for a person today, at most once per Person per Item', () => {
@@ -3084,7 +3183,7 @@ test('the log Migration logs decisions: start for Priority people, with their sc
     '- 2026-10-12 P-0004 decision start {score: 1; message: 1; comment: 0; linked: 0; reply: 0; done: 0; half-life-days: 30; inferred: yes}',
     '- 2026-10-12 P-0005 decision start {score: 0; message: 0; comment: 0; linked: 0; reply: 0; done: 0; half-life-days: 30; inferred: yes}']);
   // check reads the app's Format, which the Migrations after this one bring the folder up to
-  migrateFeeds(d, '--write');
+  migrateFeeds(d, '--write'); migratePeople(d, '--write');
   assert.equal(run(d, ['check']).code, 0);
 });
 
@@ -3124,7 +3223,7 @@ test('the log Migration fills in interaction on waiting Proposals and sender on 
   assert.match(tasks, /author: calendar; acknowledged: no\}/);
   assert.match(tasks, /changed: who; from: A; to: Tomasz Kowalczyk\}/);
   // check reads the app's Format, which the Migrations after this one bring the folder up to
-  migrateFeeds(d, '--write');
+  migrateFeeds(d, '--write'); migratePeople(d, '--write');
   assert.equal(run(d, ['check']).code, 0, run(d, ['check']).out);
 });
 
@@ -3411,6 +3510,8 @@ test('the Feeds Migration renames source-key and source on waiting Proposals, ch
   for (const f of ['TASKS.md', 'INBOX.md', 'DONE.md', 'DISMISSED.md', 'IGNORED.md', 'FEEDS.md']) {
     assert.doesNotMatch(read(d, f).split('\n').filter(l => !l.startsWith('  - description:')).join('\n'), /source|watermark|checked-through/i, f);
   }
+  // check reads the app's Format, which the Migration after this one brings the folder up to
+  migratePeople(d, '--write');
   const c = run(d, ['check']);
   assert.equal(c.code, 0, c.out);
 });
@@ -3497,4 +3598,132 @@ test('add writes feed on each Proposal and propose on each change line, and comm
   const c = run(d, ['commit', 'outlook-mail', 'last-result=fetched 0']);
   assert.equal(c.code, 0, c.out);
   assert.equal(c.json.feed, 'outlook-mail');
+});
+
+// ---------------------------------------------------------------- the people Migration
+// The Migration that splits an Item's who, found by its first line, whatever the build it landed in. Its tests make a small folder in the Format before it.
+const PEOPLE_SCRIPT = (() => {
+  const dir = path.join(REPO, 'migrations');
+  const n = fs.readdirSync(dir).find(x => fs.existsSync(path.join(dir, x, 'migrate.mjs')) && /^\/\/ An Item's one who becomes/.test(fs.readFileSync(path.join(dir, x, 'migrate.mjs'), 'utf8')));
+  return path.join(dir, n || 'next', 'migrate.mjs');
+})();
+const migratePeople = (d, ...args) => spawnSync(process.execPath, [PEOPLE_SCRIPT, d, ...args], { encoding: 'utf8' });
+const OLD_PEOPLE = ['# People', '<!-- One record per person.', '     The name must match `who` on Items. -->', '<!-- next-id: 6 -->', '', '## Team', '- Ada Byrne {id: P-0001}', '- Ben Cole {id: P-0002}',
+  '- Cy Dunn {id: P-0003}', '- Di Eves {id: P-0004}', ''];
+const OLD_INBOX_HEAD = ['# Inbox', '<!-- Proposals from the discern-* feed skills, waiting for the user to clarify them.', '     New items come first: Accept moves an item to TASKS.md; Dismiss remembers its message in', '     DISMISSED.md.',
+  '     Changes to records follow under "## Changes", one line each with a "- why:" sub-line: a', '     Relationship, a new person, a new email address or a Priority person, which the user answers Yes or', '     No. -->', ''];
+// A folder of the Items, Relationships and changes given, in the Format before the people Migration.
+function beforePeople({ tasks = [], inbox = [], done = [], rels = [], changes = [], people = OLD_PEOPLE, eol = '\n' } = {}) {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'discerny-')), put = (f, ls) => fs.writeFileSync(path.join(d, f), ls.join(eol));
+  put('TASKS.md', ['# Tasks', '<!-- next-id: 90 -->', '', ...tasks, '']);
+  put('INBOX.md', [...OLD_INBOX_HEAD, ...inbox, ...(changes.length ? ['', '## Changes', ...changes] : []), '']);
+  put('DONE.md', ['# Done', '', ...done, '']);
+  put('PEOPLE.md', people);
+  put('RELATIONSHIPS.md', ['# Relationships', '<!-- One line per Relationship, stored once (shown on both):', '     `- A ~ B {kind: related}` (symmetric) or `- A -> B {kind: <kind>}` (involves, concerns, owns, uses). -->', '', ...rels, '']);
+  return d;
+}
+// The folder's Item lines and, under them, their Comments' fields, after the Migration
+function afterPeople(x) {
+  const d = beforePeople(x), w = migratePeople(d, '--write');
+  assert.equal(w.status, 0, w.stderr);
+  const lines = f => read(d, f).split('\n').filter(l => /^- (\[|[A-Z]+-\d+ (->|~)|Relate|Add|New)|^ {2}- comment/.test(l));
+  return { d, out: w.stdout, tasks: lines('TASKS.md'), inbox: lines('INBOX.md'), done: lines('DONE.md'), rels: lines('RELATIONSHIPS.md') };
+}
+
+test('the people Migration\'s script imports only Node\'s built-in modules', () => {
+  const src = fs.readFileSync(PEOPLE_SCRIPT, 'utf8');
+  const from = [...src.matchAll(/\bfrom\s+['"]([^'"]+)['"]|\bimport\s*\(\s*['"]([^'"]+)['"]|\brequire\s*\(\s*['"]([^'"]+)['"]/g)].map(m => m[1] || m[2] || m[3]);
+  assert.ok(from.length);
+  assert.deepEqual(from.filter(s => !s.startsWith('node:')), []);
+});
+
+test('the people Migration gives who to waiting-on and people-involved on a waiting Item, to raised-by on a message, and to people-involved otherwise', () => {
+  const r = afterPeople({
+    tasks: ['- [ ] T-0001 Plain {type: task; who: Ben Cole; tags: A; urgency: soon}', '- [ ] T-0002 Waits {type: task; who: Ben Cole; urgency: soon; status: waiting}', '- [ ] T-0003 No one {type: task; urgency: soon}',
+      '- [ ] T-0004 Nobody yet {type: task; who: Unassigned; urgency: soon}', '- [ ] T-0005 Waits for nobody yet {type: task; who: Unassigned; status: waiting}', '- [ ] T-0006 Two {who: Ben Cole, Cy Dunn}'],
+    inbox: ['- [ ] T-0010 Asked {type: task; who: Ben Cole; interaction: message; feed: teams-chat}', '- [ ] T-0011 Sent {type: task; who: Cy Dunn; status: waiting; interaction: reply; feed: outlook-mail}',
+      '- [ ] T-0012 Transcript {type: task; who: Di Eves; interaction: linked; feed: teams-transcripts}', '- [ ] T-0013 Prep {type: task; who: Di Eves; interaction: none; feed: outlook-calendar}'],
+    done: ['- [x] T-0020 Was {type: task; who: Cy Dunn; urgency: soon; done-date: 2026-10-01}'],
+  });
+  assert.deepEqual(r.tasks, ['- [ ] T-0001 Plain {type: task; people-involved: Ben Cole; tags: A; urgency: soon}', '- [ ] T-0002 Waits {type: task; people-involved: Ben Cole; waiting-on: Ben Cole; urgency: soon; status: waiting}',
+    '- [ ] T-0003 No one {type: task; urgency: soon}', '- [ ] T-0004 Nobody yet {type: task; urgency: soon}', '- [ ] T-0005 Waits for nobody yet {type: task; waiting-on: Unassigned; status: waiting}', '- [ ] T-0006 Two {people-involved: Ben Cole, Cy Dunn}']);
+  assert.deepEqual(r.inbox, ['- [ ] T-0010 Asked {type: task; raised-by: Ben Cole; interaction: message; feed: teams-chat}',
+    '- [ ] T-0011 Sent {type: task; people-involved: Cy Dunn; waiting-on: Cy Dunn; status: waiting; interaction: reply; feed: outlook-mail}',
+    '- [ ] T-0012 Transcript {type: task; people-involved: Di Eves; interaction: linked; feed: teams-transcripts}', '- [ ] T-0013 Prep {type: task; raised-by: Di Eves; interaction: none; feed: outlook-calendar}']);
+  assert.deepEqual(r.done, ['- [x] T-0020 Was {type: task; people-involved: Cy Dunn; urgency: soon; done-date: 2026-10-01}']);
+});
+
+test('the people Migration makes who-proposed the baseline of raised-by, so a who the user changed in the Inbox still counts', () => {
+  const r = afterPeople({ inbox: ['- [ ] T-0010 Changed {type: task; who: Cy Dunn; who-proposed: Ben Cole; interaction: none}', '- [ ] T-0011 Named {type: task; who: Cy Dunn; who-proposed: -; interaction: none}',
+    '- [ ] T-0012 Cleared {type: task; who-proposed: Ben Cole; interaction: none}', '- [ ] T-0013 Waits {type: task; who: Cy Dunn; who-proposed: Ben Cole; status: waiting; interaction: none}'] });
+  assert.deepEqual(r.inbox, ['- [ ] T-0010 Changed {type: task; raised-by: Cy Dunn; raised-by-proposed: Ben Cole; interaction: none}', '- [ ] T-0011 Named {type: task; raised-by: Cy Dunn; raised-by-proposed: -; interaction: none}',
+    '- [ ] T-0012 Cleared {type: task; raised-by-proposed: Ben Cole; interaction: none}', '- [ ] T-0013 Waits {type: task; raised-by: Cy Dunn; waiting-on: Cy Dunn; raised-by-proposed: Ben Cole; status: waiting; interaction: none}']);
+});
+
+test('the people Migration moves involves lines into people-involved, and a change waiting to relate a Person becomes one to add them', () => {
+  const r = afterPeople({
+    tasks: ['- [ ] T-0001 Plain {type: task; who: Ben Cole; urgency: soon}', '- [ ] T-0002 No one {type: task; urgency: soon; status: in progress}', '- [ ] T-0003 Bare'],
+    inbox: ['- [ ] T-0010 Asked {type: task; who: Ben Cole; interaction: message}'],
+    rels: ['- T-0001 -> P-0003 {kind: involves}', '- T-0001 -> P-0002 {kind: involves}', '- T-0002 -> P-0004 {kind: involves}', '- T-0003 -> P-0004 {kind: involves}', '- T-0010 -> P-0002 {kind: involves}', '- T-0010 -> P-0004 {kind: involves}',
+      '- T-0001 ~ T-0002 {kind: related}', '- T-0077 -> P-0002 {kind: involves}'],
+    changes: ['- Relate T-0002 and P-0002 {kind: involves; feed: teams-chat; received-datetime: 2026-10-11 09:00}', '  - why: Named in the thread.', '- Relate P-0003 and T-0010 {kind: involves; feed: teams-chat; event-date: 2026-10-11}', '  - why: There too.',
+      '- Relate T-0001 and T-0003 {kind: related; feed: teams-chat; received-datetime: 2026-10-11 09:00}', '  - why: Same.', '- New person Eli Fox {email: e@x.example; items: T-0002; feed: teams-chat; received-datetime: 2026-10-11 09:00}', '  - why: Wrote.'],
+  });
+  assert.deepEqual(r.tasks, ['- [ ] T-0001 Plain {type: task; people-involved: Ben Cole, Cy Dunn; urgency: soon}', '- [ ] T-0002 No one {type: task; people-involved: Di Eves; urgency: soon; status: in progress}', '- [ ] T-0003 Bare {people-involved: Di Eves}']);
+  assert.deepEqual(r.inbox, ['- [ ] T-0010 Asked {type: task; raised-by: Ben Cole; people-involved: Di Eves; interaction: message}',
+    '- Add Ben Cole (P-0002) to the people involved in T-0002 {feed: teams-chat; received-datetime: 2026-10-11 09:00}', '- Add Cy Dunn (P-0003) to the people involved in T-0010 {feed: teams-chat; event-date: 2026-10-11}',
+    '- Relate T-0001 and T-0003 {kind: related; feed: teams-chat; received-datetime: 2026-10-11 09:00}', '- New person Eli Fox {email: e@x.example; items: T-0002; feed: teams-chat; received-datetime: 2026-10-11 09:00}']);
+  assert.deepEqual(r.rels, ['- T-0001 ~ T-0002 {kind: related}', '- T-0077 -> P-0002 {kind: involves}']);
+  assert.match(r.out, /For you to put right:\n {2}RELATIONSHIPS\.md relates T-0077 and P-0002, but T-0077 isn't in the folder/);
+});
+
+test('the people Migration renames the field a Comment changed; one still to acknowledge reads as a Skill would now make it, so its Undo takes back only who it added', () => {
+  const c = (from, to, ack) => `  - comment: {added-datetime: 2026-10-11 09:00; author: discern-teams; changed: who;${from ? ` from: ${from};` : ''} to: ${to}; acknowledged: ${ack}}`;
+  const r = afterPeople({ tasks: ['- [ ] T-0001 Moved on {type: task; who: Cy Dunn; urgency: soon}', c('Ben Cole', 'Cy Dunn', 'no'), '    Cy has it now.', '- [ ] T-0002 Waits {type: task; who: Cy Dunn; status: waiting}', c('Ben Cole', 'Cy Dunn', 'no'), '    Cy has it now.',
+    '- [ ] T-0003 Settled {type: task; who: Cy Dunn}', c('Ben Cole', 'Cy Dunn', '2026-10-12 10:00'), '    Cy has it now.', '- [ ] T-0004 Changed since {type: task; who: Di Eves}', c('Ben Cole', 'Cy Dunn', 'no'), '    Cy has it now.',
+    '- [ ] T-0005 From no one {type: task; who: Cy Dunn}', c('', 'Cy Dunn', 'no'), '    Cy has it now.'] });
+  const n = (field, from, to, ack) => `  - comment: {added-datetime: 2026-10-11 09:00; author: discern-teams; changed: ${field};${from ? ` from: ${from};` : ''} to: ${to}; acknowledged: ${ack}}`;
+  assert.deepEqual(r.tasks, ['- [ ] T-0001 Moved on {type: task; people-involved: Ben Cole, Cy Dunn; urgency: soon}', n('people-involved', 'Ben Cole', 'Ben Cole, Cy Dunn', 'no'),
+    '- [ ] T-0002 Waits {type: task; people-involved: Ben Cole; waiting-on: Cy Dunn; status: waiting}', n('waiting-on', 'Ben Cole', 'Cy Dunn', 'no'),
+    '- [ ] T-0003 Settled {type: task; people-involved: Cy Dunn}', n('people-involved', 'Ben Cole', 'Cy Dunn', '2026-10-12 10:00'),
+    '- [ ] T-0004 Changed since {type: task; people-involved: Di Eves}', n('people-involved', 'Di Eves', 'Di Eves, Cy Dunn', 'no'),
+    '- [ ] T-0005 From no one {type: task; people-involved: Cy Dunn}', n('people-involved', '', 'Cy Dunn', 'no')]);
+});
+
+test('the people Migration previews and changes nothing; --write rewords the headers and keeps line endings; again, it changes nothing and still reports what is left', () => {
+  const x = { tasks: ['- [ ] T-0001 Waits for someone {type: task; status: waiting}', '- [ ] T-0002 Plain {type: task; who: Ben Cole}'], rels: ['- T-0002 -> P-0003 {kind: involves}'], eol: '\r\n' };
+  const d = beforePeople(x), before = snapshot(d), p = migratePeople(d);
+  assert.equal(p.status, 0, p.stderr);
+  assert.match(p.stdout, /^Would change:\nTASKS\.md\n/);
+  assert.deepEqual(snapshot(d), before);
+  const w = migratePeople(d, '--write');
+  assert.equal(w.status, 0, w.stderr);
+  for (const f of fs.readdirSync(d)) assert.doesNotMatch(read(d, f), /[^\r]\n/, f);
+  assert.match(read(d, 'INBOX.md').replace(/\r/g, ''), / {5}Relationship, someone involved in an Item, a new person, a new email address or a Priority person,\n {5}which the user answers Yes or No\. -->/);
+  assert.match(read(d, 'PEOPLE.md'), /must match `raised-by`, `people-involved` and `waiting-on` on Items, and has no comma\. -->/);
+  assert.match(read(d, 'RELATIONSHIPS.md'), /\(concerns, owns, uses\)/);
+  const after = snapshot(d), again = migratePeople(d, '--write');
+  assert.equal(again.status, 0, again.stderr);
+  assert.match(again.stdout, /^Nothing to change/);
+  assert.match(again.stdout, /T-0001 in TASKS\.md is waiting but names no one: set its waiting-on/);
+  assert.deepEqual(snapshot(d), after);
+});
+
+test('the people Migration refuses a Person whose name has a comma, saying which, and changes nothing', () => {
+  const people = OLD_PEOPLE.map(l => l.replace('Ben Cole', 'Cole, Ben'));
+  for (const x of [{ tasks: ['- [ ] T-0001 Plain {type: task; who: Cole, Ben}'] }, { tasks: ['- [ ] T-0001 Plain {type: task}'], rels: ['- T-0001 -> P-0002 {kind: involves}'] }]) {
+    const d = beforePeople({ ...x, people }), before = snapshot(d), r = migratePeople(d, '--write');
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /"Cole, Ben"/);
+    assert.deepEqual(snapshot(d), before);
+  }
+  assert.equal(migratePeople(beforePeople({ tasks: ['- [ ] T-0001 Plain {type: task; who: Cy Dunn}'], people }), '--write').status, 0, 'a name no Item uses is left for check to warn about');
+});
+
+test('an Upgrade of the Example as committed leaves no who and no involves Relationship, and check passes', () => {
+  const d = folder();
+  for (const f of ['TASKS.md', 'INBOX.md', 'DONE.md', 'RELATIONSHIPS.md']) assert.doesNotMatch(read(d, f), /[{;] ?who(-proposed)?:|kind: involves|\(involves/, f);
+  assert.match(read(d, 'TASKS.md'), /^- \[ \] T-0007 .*; people-involved: Desmond Achebe, Tomasz Kowalczyk; waiting-on: Desmond Achebe; /m);
+  const c = run(d, ['check']);
+  assert.equal(c.code, 0, c.out);
 });

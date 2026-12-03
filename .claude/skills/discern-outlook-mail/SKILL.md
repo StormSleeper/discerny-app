@@ -50,7 +50,7 @@ An `exclude-subject` rule that drops Accepted or Tentative replies, such as `^(A
 
 - `importance: high` is always captured.
 - The user only on Cc: FYI. Use the recipients when the result has them; otherwise read the body only if it decides.
-- A `reply` outcome is a Task to answer the sender: take its `title`, `who`, `due-date` and `due-time` from `match` as they are.
+- A `reply` outcome is a Task to answer the sender: take its `title`, `due-date` and `due-time` from `match` as they are, and its `raised-by` from `who`.
 - Read a body only when the summary can't decide, once per message.
 
 ## Item specifics
@@ -58,7 +58,7 @@ An `exclude-subject` rule that drops Accepted or Tentative replies, such as `^(A
 - `origin`: `Email "<subject>" from <sender name> (<d Mon>)`; for sent mail, `Email "<subject>" sent to <recipient addresses> (<d Mon>)`.
 - `received-datetime`: `receivedDateTime`, or `sentDateTime` for sent mail.
 - `interaction`: `message` for inbound mail, including a reply to an invite; `reply` for a sent-mail ask or the user's own commitment.
-- `who` on sent-mail items: the main recipient, which `match` returns from `recipient`.
+- **People:** `raised-by` on inbound mail is the sender. On sent mail nobody raised it: the main recipient, which `match` returns as `who` from `recipient`, is the `people-involved`, and the `waiting-on` too when the user is waiting on them.
 - `links`: only a URL in the mail the user needs, such as a document or form.
 - **Reply to an invite:** `type: task`, `priority: medium`, urgency by the shared policy from its `due-date`; the description says what the reply asks or proposes.
 - **Comments** are by `email`: `discern comment <id> --author email`, with `--sender` on news and `--reply-to` on a record of the user's reply or chaser, as `match`'s actions give them. `discern change` takes `--sender` the same way.

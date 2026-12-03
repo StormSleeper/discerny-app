@@ -66,7 +66,7 @@ function loadCore() {
   const names = ['VERSION', 'FORMAT', 'versionCmp', 'formatOf', 'formatIs', 'parse','serItem', 'nextId', 'getSub', 'pParse', 'eParse', 'TYPES', 'URG_ORDER', 'STATUS', 'PRIORITIES', 'FILES', 'WATCH',
     'CHANGES_HEAD', 'changesOf', 'changeKey', 'relLine', 'REL_RE', 'NOTE_RE', 'LOG_RE', 'serSub', 'placeSub', 'ITEM_RANK', 'PERSON_RANK', 'ENT_RANK', 'setDesc', 'addComment', 'USER_ID',
     'pSerItem', 'commentsOf', 'CHANGE_FIELDS', 'fieldChange', 'priorityPaused', 'dueOf', 'setDue', 'ignoredOf', 'ignoredLine', 'addHistory', 'parseToml', 'readSettings', 'SETTINGS_FILE',
-    'INTERACTIONS_FILE', 'INTER_HEAD', 'PROPOSAL_INTERACTIONS', 'addInteractions', 'checkInteractions', 'creditById', 'creditByName', 'linkedEvents',
+    'INTERACTIONS_FILE', 'INTER_HEAD', 'PROPOSAL_INTERACTIONS', 'addInteractions', 'checkInteractions', 'creditById', 'creditByName', 'ITEM_PEOPLE', 'NO_PERSON', 'namesIn', 'peopleOn', 'contactsOf', 'addedNames', 'union', 'linkedEvents',
     'INTER_KINDS', 'interactionsOf', 'interactionScores', 'scoreExplanation', 'scoreable', 'priorityIds', 'priorityStatus', 'tenths', 'realDay'];
   const ret = '{' + names.map(n => `${n}: typeof ${n} === 'undefined' ? undefined : ${n}`).join(', ') + '}';
   try { return new Function(`'use strict';\n${fs.readFileSync(p, 'utf8')}\n;return ${ret};`)(); }
@@ -121,7 +121,7 @@ function stdinJson() {
 const OLD_KEYS = {
   match: { sender_name: 'sender-name', recipient_name: 'recipient-name', meeting_date: 'meeting-date', meeting_start: 'meeting-start', new_time: 'new-time', event_id: 'event-id' },
   add: { ty: 'type', prj: 'projects', tg: 'tags', top: 'tags', urg: 'urgency', p: 'priority', due: 'due-date and due-time', st: 'status', dep: 'dependencies',
-    src: 'origin', refs: 'feed-keys', 'source-keys': 'feed-keys', asg: 'received-datetime', received: 'received-datetime', meeting_subject: 'meeting-subject' },
+    who: 'raised-by, people-involved or waiting-on', src: 'origin', refs: 'feed-keys', 'source-keys': 'feed-keys', asg: 'received-datetime', received: 'received-datetime', meeting_subject: 'meeting-subject' },
   propose: { received: 'received-datetime', event_date: 'event-date' },
   meetings: { event_id: 'event-id', organizer_name: 'organizer-name', web_link: 'web-link' },
   ignore: { ref: 'feed-key', 'source-key': 'feed-key' },
@@ -157,8 +157,8 @@ const INBOX_HEAD = ['# Inbox',
   '     DISMISSED.md.',
   '     IDs come from the next-id counter in TASKS.md.',
   '     Changes to records follow under "## Changes", one line each with a "- why:" sub-line: a',
-  '     Relationship, a new person, a new email address or a Priority person, which the user answers Yes or',
-  '     No. -->', ''].join('\n');
+  '     Relationship, someone involved in an Item, a new person, a new email address or a Priority person,',
+  '     which the user answers Yes or No. -->', ''].join('\n');
 const IGNORED_HEAD = ['# Ignored',
   '<!-- One line per feed key never to be proposed again, ignored by a feed skill or deleted by the user:',
   '     `- <feed key> {ignored-date: YYYY-MM-DD; reason: not actionable}`. Parse the braces from the final " {".',
@@ -408,12 +408,12 @@ function replyDue(received, start, tz) {
 function dueFields(v) { const m = {}; C.setDue(m, v); return m; }
 
 // What a candidate on a Meeting's thread means for it. Work the Meeting needs, or a material change to it, is a Task of its own,
-// due before it starts; a new place is a Comment to acknowledge, and a new attendee a Relationship or a new person to propose;
+// due before it starts; a new place is a Comment to acknowledge, and a new attendee someone to add to the people involved, or a new person to propose;
 // its time and cancellation come from the calendar.
 function meetingRule(ids, meetings) {
-  const id = ids.join(', '), due = ids.length === 1 ? meetings.get(ids[0]) : '';
+  const id = ids.join(', '), one = oneOf(ids), due = ids.length === 1 ? meetings.get(ids[0]) : '';
   return { task: `a new Task related to ${id}, due before it starts${due ? ` (${due})` : ''}`,
-    rest: `a new place is a Comment to acknowledge on ${id}; a new attendee is an involves Relationship to propose with ${id}, or a new person; a new time or a cancellation needs nothing: the calendar keeps ${id} in step` };
+    rest: `a new place is a Comment to acknowledge on ${id}; a new attendee is one of its people involved: discern change ${one} --author <your word> --field people-involved --to "<their name>" "<why, in a sentence>", or a new person to propose; a new time or a cancellation needs nothing: the calendar keeps ${id} in step` };
 }
 const meetingAction = (ids, meetings) => { const m = meetingRule(ids, meetings); return `drop, unless it is an ask, a commitment or a material change (a new agenda, a pre-read): then assess it as ${m.task}; ${m.rest}`; };
 
@@ -432,7 +432,7 @@ function commentCmd(ids, c, text, ack, done) {
 // The command that applies news changing one of an Item's fields, with a Comment for the user to acknowledge.
 function changeCmd(ids, c, field, to) {
   const whom = !c.who || c.author === AUTHOR.cal ? '' : ` --sender "${c.who}"`;
-  return `discern change ${oneOf(ids)} --author ${c.author}${whom} --field ${field || '<due-date, due-time, status or who>'} --to "${to || '<the new value>'}" "<why, in a sentence>"`;
+  return `discern change ${oneOf(ids)} --author ${c.author}${whom} --field ${field || '<due-date, due-time, status, waiting-on or people-involved>'} --to "${to || '<the new value>'}" "<why, in a sentence>"`;
 }
 const NEWS = '<the news, in a sentence>';
 
@@ -745,7 +745,8 @@ function checkAuthor(author) {
   if (author === 'user') fail('only the user writes Comments as user, in the UI: give your Skill\'s word, or agent');
 }
 // --sender says who the news is from, and --reply-to who a reply went to: each a name, address, handle or P-ID, and someone not in
-// PEOPLE.md is left off rather than refused. A record of the user replying or chasing writes a reply event at once, for --reply-to, else the Item's who.
+// PEOPLE.md is left off rather than refused. A record of the user replying or chasing writes a reply event at once, for --reply-to, else for who it came from
+// or is waiting on, as C.contactsOf has it.
 const USERS_REPLY = /^(You replied|Chased)\b/;
 CMD.comment = function () {
   const [, id, ...rest] = ARGS, text = rest.join(' ').replace(/\r\n?/g, '\n').trim(), author = OPT.author.trim();
@@ -753,12 +754,13 @@ CMD.comment = function () {
   checkAuthor(author);
   if (OPT.suggests && (OPT.suggests !== 'done' || !OPT.ack || !/^T-/.test(id))) fail('--suggests takes only done, with --to-acknowledge, on an Item: news that it is finished, which the user marks done');
   const at = local(nowDate(), timezone()), P = people(), sender = senderId(OPT.sender, P), fields = { ...(OPT.suggests ? { suggests: 'done' } : {}), ...(sender ? { sender } : {}) };
-  let who = '';
-  const res = editSubs(id, (x, rank) => { who = x.meta.who || ''; C.addComment(x, { at, author, ack: OPT.ack, text, fields }, rank); });
+  let contacts = [];
+  const res = editSubs(id, (x, rank) => { contacts = C.contactsOf(x); C.addComment(x, { at, author, ack: OPT.ack, text, fields }, rank); });
   // Still in the Inbox, it counts for nothing yet, and a Record's Comment never does.
-  const reply = /^T-/.test(id) && res.file === 'TASKS.md' && (OPT.replyTo !== null || USERS_REPLY.test(text)) ? (OPT.replyTo !== null && senderId(OPT.replyTo, P)) || C.creditByName(P, who) : '';
-  if (reply) writeEvents([{ date: at.slice(0, 10), person: reply, kind: 'reply', item: id }]);
-  out({ id, author, 'added-datetime': at, acknowledge: OPT.ack, ...fields, ...(reply ? { reply } : {}), ...res });
+  const counts = /^T-/.test(id) && res.file === 'TASKS.md' && (OPT.replyTo !== null || USERS_REPLY.test(text)), to = counts && OPT.replyTo !== null ? senderId(OPT.replyTo, P) : '';
+  const reply = !counts ? [] : to ? [to] : [...new Set(contacts.map(n => C.creditByName(P, n)).filter(Boolean))];
+  if (reply.length) writeEvents(reply.map(person => ({ date: at.slice(0, 10), person, kind: 'reply', item: id })));
+  out({ id, author, 'added-datetime': at, acknowledge: OPT.ack, ...fields, ...(reply.length ? { reply: reply.join(', ') } : {}), ...res });
 };
 
 // someone a command names: a name, address, handle or P-ID -> their P-ID, or '' for no one, or for the user, who never gets an event
@@ -775,7 +777,7 @@ function writeEvents(events) {
   return r.added;
 }
 
-// An Agent working at the user's request records what the UI would have: linked when it sets who, done when it completes an Item.
+// An Agent working at the user's request records what the UI would have: linked when it adds someone, done when it completes an Item.
 CMD.interaction = function () {
   const id = ARGS[1], kind = OPT.kind, usage = 'usage: discern interaction <T-id> --kind linked|done --person <person>';
   if (!id || !/^T-\d+$/.test(id) || !OPT.person) fail(usage);
@@ -866,7 +868,7 @@ CMD.score = function () {
 // or re-read after the user's Undo, changes nothing.
 const USERS_OWN = ['urgency', 'priority', 'projects', 'tags', 'dependencies', 'type'];
 // the field names of older Formats, which are not read, and what each one is now
-const OLD_FIELDS = { due: 'due-date or due-time', st: 'status', co: 'company', dept: 'department', mgr: 'manager', urg: 'urgency', p: 'priority',
+const OLD_FIELDS = { who: 'waiting-on or people-involved', due: 'due-date or due-time', st: 'status', co: 'company', dept: 'department', mgr: 'manager', urg: 'urgency', p: 'priority',
   prj: 'projects', tg: 'tags', dep: 'dependencies', ty: 'type', done: 'done-date' };
 CMD.change = function () {
   const [, id, ...rest] = ARGS, why = rest.join(' ').replace(/\r\n?/g, '\n').trim(), author = OPT.author.trim();
@@ -877,35 +879,46 @@ CMD.change = function () {
   if (Object.hasOwn(OLD_FIELDS, field)) fail(`--field ${field} is an old name, not read: write ${OLD_FIELDS[field]}`);
   const done = `closing an Item stays the user's: tell them it is finished with discern comment ${id} --author ${author} --to-acknowledge --suggests done "<the news>"`;
   if (kind === 'T' && (field === 'done-date' || (field === 'status' && /^done$/i.test(OPT.to.trim())))) fail(done);
+  if (kind === 'T' && field === 'raised-by') fail(`raised-by says who brought the Item, so a Skill gives it only on a new one. Someone new to it goes in people-involved: discern change ${id} --author ${author} --field people-involved --to "<their name>" "<why>"`);
   if (kind === 'T' && USERS_OWN.includes(field)) fail(`${field} is the user's own judgement: a Skill never changes it on an existing Item. On an Item it changes ${allowed.join(', ')}`);
   if (!allowed.includes(field)) fail(`on ${kind === 'T' ? 'an Item' : 'a Person'} discern change takes --field ${allowed.join(', ')}, not ${field}`);
   let to = cleanMeta(OPT.to);
   const P = people(), names = new Set(P.map(p => p.name));
-  // A change of who counts for the new who, whoever brought the news.
-  const sender = field === 'who' ? '' : senderId(OPT.sender, P);
+  // A change of the people on an Item counts for whoever it names, not whoever brought the news.
+  const ofPeople = kind === 'T' && C.ITEM_PEOPLE.includes(field), adding = field === 'people-involved' ? [...new Set(csv(to))] : [];
+  const sender = ofPeople ? '' : senderId(OPT.sender, P);
   if (field === 'due-date' && !/^\d{4}-\d{2}-\d{2}$/.test(to)) fail('--to for due-date must be YYYY-MM-DD; a time goes in due-time');
   if (field === 'due-time' && to && !/^\d{2}:\d{2}$/.test(to)) fail('--to for due-time must be HH:MM, or "" to clear it');
   if (field === 'status') {
     to = to.toLowerCase();
     if (!['', 'waiting', 'in progress'].includes(to)) fail('--to for status must be waiting, in progress, or "" to clear it');
   }
-  if (field === 'who' && !names.has(to)) fail(`--to for who must be a name in PEOPLE.md exactly: propose someone new with discern propose first`);
+  if (field === 'people-involved' && !adding.length) fail('--to for people-involved names who to add, and never takes anyone off: one name in PEOPLE.md, or several with commas between');
+  adding.forEach(n => { if (!names.has(n)) fail(`--to for people-involved: "${n}" is not a name in PEOPLE.md exactly: propose someone new with discern propose first`); });
+  if (field === 'waiting-on' && to && to !== C.NO_PERSON && !names.has(to)) fail(`--to for waiting-on must be one name in PEOPLE.md exactly, or ${C.NO_PERSON} when nobody knows yet: propose someone new with discern propose first`);
   if (field === 'manager' && to && !names.has(to)) fail(`--to for manager must be a name in PEOPLE.md exactly`);
   if (kind === 'T' && !itemAt(id, ['TASKS.md', 'INBOX.md']) && itemAt(id, ['DONE.md'])) fail(`${id} is done: a Skill never changes a done Item`);
   const tz = timezone(), at = local(nowDate(), tz), today = at.slice(0, 10);
-  let from = '', skip = '', noDay = false;
+  let from = '', skip = '', no = '';
   const res = editSubs(id, (x, rank) => {
     from = x.meta[field] || '';
+    // People are only ever added, and each once: one a Comment added before, whom the User may have taken off since, stays off.
+    if (adding.length) {
+      const had = C.namesIn(x, field), before = C.commentsOf(x).map(C.fieldChange).filter(g => g && g.field === field).flatMap(C.addedNames);
+      const on = C.union(had, C.namesIn(x, 'raised-by')), fresh = adding.filter(n => !on.includes(n) && !before.includes(n));
+      if (!fresh.length) { skip = adding.every(n => on.includes(n)) ? `${adding.join(', ')} already on ${id}` : `${id} already has a Comment adding ${adding.filter(n => !on.includes(n)).join(', ')}: a change applies once`; return false; }
+      to = [...had, ...fresh].join(', ');
+    }
     if (from === to) { skip = `${field} is already ${to ? `"${to}"` : 'empty'}`; return false; }
-    if (field === 'due-time' && to && !x.meta['due-date']) { noDay = true; return false; }
-    if (C.commentsOf(x).some(c => { const g = C.fieldChange(c); return g && g.field === field && g.to === to; })) { skip = `${id} already has a Comment changing ${field} to ${to ? `"${to}"` : 'empty'}: a change applies once`; return false; }
+    if (field === 'due-time' && to && !x.meta['due-date']) { no = `${id} has no due-date, so it can't take a due-time: change its due-date first`; return false; }
+    if (field === 'status' && to === 'waiting' && !x.meta['waiting-on']) { no = `${id} doesn't say who it waits on: change its waiting-on first, to their name, or to ${C.NO_PERSON} when nobody knows yet`; return false; }
+    if (field === 'waiting-on' && !to && x.meta.status === 'waiting') { no = `${id} is waiting, so it must say who on: name someone else, or change its status first`; return false; }
+    if (!adding.length && C.commentsOf(x).some(c => { const g = C.fieldChange(c); return g && g.field === field && g.to === to; })) { skip = `${id} already has a Comment changing ${field} to ${to ? `"${to}"` : 'empty'}: a change applies once`; return false; }
     if (to) x.meta[field] = to; else delete x.meta[field];
-    // The who a Skill writes is never the User's change, so it's what a who the User set is compared with on Accept.
-    if (field === 'who' && x.meta['who-proposed'] !== undefined) x.meta['who-proposed'] = to;
     if (kind === 'P') { C.addHistory(x, today, field, from, to); x.meta['checked-date'] = today; }
     C.addComment(x, { at, author, ack: true, text: why, fields: { changed: field, from, to, ...(sender ? { sender } : {}) } }, rank);
   }, true);
-  if (noDay) fail(`${id} has no due-date, so it can't take a due-time: change its due-date first`);
+  if (no) fail(no);
   out(skip ? { id, field, unchanged: true, why: skip, file: res.file } : { id, field, from, to, author, 'added-datetime': at, ...(sender ? { sender } : {}), file: res.file });
 };
 function itemAt(id, files) { return files.some(f => itemLine(read(f).split(/\r?\n/), id) >= 0); }
@@ -936,12 +949,16 @@ CMD.add = function () {
     if (!C.TYPES.includes(d.type)) e(`type must be one of ${C.TYPES.join(', ')}`);
     if (!C.URG_ORDER.includes(d.urgency)) e(`urgency must be one of ${C.URG_ORDER.join(', ')}`);
     if (!C.PRIORITIES.includes(d.priority)) e(`priority must be one of ${C.PRIORITIES.join(', ')}`);
-    if (!C.PROPOSAL_INTERACTIONS.includes(d.interaction)) e(`interaction must be one of ${C.PROPOSAL_INTERACTIONS.join(', ')}: what it counts as for the who it has when the user accepts it`);
+    if (!C.PROPOSAL_INTERACTIONS.includes(d.interaction)) e(`interaction must be one of ${C.PROPOSAL_INTERACTIONS.join(', ')}: what it counts as, when the user accepts it, for whoever raised it`);
     if (dueDate && !/^\d{4}-\d{2}-\d{2}$/.test(dueDate)) e('due-date must be YYYY-MM-DD; a time goes in due-time');
     if (dueTime && !/^\d{2}:\d{2}$/.test(dueTime)) e('due-time must be HH:MM');
     if (dueTime && !dueDate) e('due-time goes only beside a due-date');
     if (d.status && !['waiting', 'in progress'].includes(d.status)) e('status must be waiting or in progress, or left out for to do');
-    if (d.who && !names.has(d.who)) e(`who "${d.who}" is not a name in PEOPLE.md: leave who out and name the person in the description (AGENTS.md requires an exact match)`);
+    const raised = [...new Set(listOf(d['raised-by']))], involved = [...new Set(listOf(d['people-involved']))], waitingOn = String(d['waiting-on'] || '').trim();
+    const named = (k, n) => { if (!names.has(n)) e(`${k}: "${n}" is not a name in PEOPLE.md: leave them out and name them in the description (AGENTS.md requires an exact match)`); };
+    raised.forEach(n => named('raised-by', n)); involved.forEach(n => named('people-involved', n));
+    if (waitingOn && waitingOn !== C.NO_PERSON) named('waiting-on', waitingOn);
+    if (d.status === 'waiting' && !waitingOn) e(`waiting-on is required on a waiting item: the name of who owes the answer, or ${C.NO_PERSON} when nobody knows yet`);
     const prj = listOf(d.projects);
     prj.forEach(x => { if (!prjIds.has(x)) e(`projects: ${x} is not in PROJECTS.md`); });
     if (!d.origin) e('origin is required');
@@ -968,7 +985,7 @@ CMD.add = function () {
       if (d.derived) received = local(now, tz);
       else e('give received-datetime (the message time, ISO with Z), or derived: true for an item made from a schedule');
     }
-    const meta = { type: d.type, who: d.who ? cleanMeta(d.who) : undefined, projects: prj.length ? prj.join(', ') : undefined,
+    const meta = { type: d.type, 'raised-by': raised.join(', ') || undefined, 'people-involved': involved.join(', ') || undefined, 'waiting-on': waitingOn || undefined, projects: prj.length ? prj.join(', ') : undefined,
       tags: listOf(d.tags).map(t => cleanMeta(t)).filter(Boolean).join(', ') || undefined,
       urgency: d.urgency, priority: d.priority, 'due-date': dueDate || undefined, 'due-time': dueTime || undefined, status: d.status || undefined,
       dependencies: listOf(d.dependencies).join(', ') || undefined, 'received-datetime': received, interaction: d.interaction, feed };
@@ -988,8 +1005,8 @@ CMD.add = function () {
   out({ added: added.map(a => ({ id: a.id, title: a.title, refs: a.subs.filter(s => s.k === 'feed-key').map(s => s.v) })), counter: next });
 };
 
-// Changes to records go to INBOX.md under "## Changes", for the user to answer Yes or No: a Relationship, a new person,
-// a new email address for a person, or a Priority person. One the folder already has, already proposed, or said No to is
+// Changes to records go to INBOX.md under "## Changes", for the user to answer Yes or No: a Relationship, someone involved in
+// an Item, a new person, a new email address for a person, or a Priority person. One the folder already has, already proposed, or said No to is
 // skipped, not an error; a No to a Priority person only for pause-days in SETTINGS.toml.
 const EMAIL = /^[^\s@,;{}]+@[^\s@,;{}]+\.[^\s@,;{}]+$/;
 CMD.propose = function () {
@@ -998,8 +1015,8 @@ CMD.propose = function () {
   if (!S.blocks[feed] || feed === 'defaults') fail(`FEEDS.md has no "## ${feed}" block: name the feed as its block does`);
   const rows = stdinJson(), tz = timezone(S), P = people();
   refuseOldKeys('propose', rows, 'proposal');
-  const items = new Map(), done = new Set();
-  [['TASKS.md', 'open'], ['INBOX.md', 'inbox'], ['DONE.md', 'done']].forEach(([f, w]) => C.parse(read(f)).items.forEach(it => { if (!items.has(it.id)) items.set(it.id, w); }));
+  const items = new Map(), itemOf = new Map();
+  [['TASKS.md', 'open'], ['INBOX.md', 'inbox'], ['DONE.md', 'done']].forEach(([f, w]) => C.parse(read(f)).items.forEach(it => { if (!items.has(it.id)) { items.set(it.id, w); itemOf.set(it.id, it); } }));
   const records = new Set([...P, ...C.eParse(read('PROJECTS.md')).ents, ...C.eParse(read('SYSTEMS.md')).ents].map(x => x.meta.id).filter(Boolean));
   const exists = id => items.has(id) || records.has(id);
   const rels = new Set(read('RELATIONSHIPS.md').replace(/\r/g, '').split('\n').map(l => C.REL_RE.exec(l)).filter(Boolean).map(m => [m[1], m[3]].sort().join('|')));
@@ -1026,7 +1043,7 @@ CMD.propose = function () {
       if (!a || !b || listOf(r.ids).length !== 2) { e('ids must name the two ends, such as ["T-0007", "T-0032"]'); return; }
       [a, b].forEach(x => { if (!exists(x)) e(`${x} is not in the folder: add a new item first, then propose its Relationship with the ID add gave it`); });
       const rl = C.relLine(a, b);
-      if (rl.err) { e(rl.err); return; }
+      if (rl.err) { e(rl.err + ([a, b].some(x => /^T-/.test(x)) && [a, b].some(x => /^P-/.test(x)) ? ' Propose it with "change": "involved", "item" and "person".' : '')); return; }
       const kind = C.REL_RE.exec(rl.line)[4];
       if (r.kind && r.kind !== kind) e(`${a} and ${b} can only be ${kind}, not ${r.kind}`);
       key = [a, b].sort().join('|');
@@ -1056,6 +1073,15 @@ CMD.propose = function () {
         if (!p2) { e(`person must be the P-id of someone in PEOPLE.md, not "${r.person || ''}"`); return; }
         line = `- Add email ${addr} to ${meta(p2.name)} (${p2.meta.id}) {${tail.join('; ')}}`;
       }
+    } else if (r.change === 'involved') {
+      const it = String(r.item || ''), p4 = P.find(x => x.meta.id === r.person);
+      if (!items.has(it) || items.get(it) === 'done') { e(`item must be an open or inbox item, not "${it}": add a new item first, then name it by the ID add gave it`); return; }
+      if (!p4) { e(`person must be the P-id of someone in PEOPLE.md, not "${r.person || ''}"`); return; }
+      if (p4.meta.id === C.USER_ID) { e(`${C.USER_ID} is the user, who is involved in every item`); return; }
+      key = `rel|${it}|${p4.meta.id}`;
+      if (C.peopleOn(itemOf.get(it)).includes(p4.name)) return skip(`${p4.name} (${p4.meta.id}) is already on ${it}`);
+      if (ignored.has(key.toLowerCase()) || ignored.has(`rel|${p4.meta.id}|${it}`.toLowerCase())) return skip(`the user said no to ${p4.name} (${p4.meta.id}) on ${it}`);
+      line = `- Add ${meta(p4.name)} (${p4.meta.id}) to the people involved in ${it} {${tail.join('; ')}}`;
     } else if (r.change === 'priority') {
       const p3 = P.find(x => x.meta.id === r.person);
       if (!p3) { e(`person must be the P-id of someone in PEOPLE.md, not "${r.person || ''}"`); return; }
@@ -1065,7 +1091,7 @@ CMD.propose = function () {
       const pause = settings().values.priority['pause-days'];
       if (C.priorityPaused(ignoredText, p3.meta.id, today, pause)) return skip(`the user said no to ${p3.name} (${p3.meta.id}) as a Priority person less than ${pause} day${pause === 1 ? '' : 's'} ago`);
       line = `- Make ${meta(p3.name)} (${p3.meta.id}) a Priority person {${tail.join('; ')}}`;
-    } else { e('change must be relationship, person, email or priority'); return; }
+    } else { e('change must be relationship, involved, person, email or priority'); return; }
     if (pending.has(key)) return skip(`already proposed in the Inbox`);
     if (batch.has(key)) return skip(`appears twice in this batch`);
     batch.add(key);
@@ -1135,7 +1161,7 @@ CMD.meetings = function () {
     if (gone) return;
     const days = Math.round((Date.parse(date) - Date.parse(today)) / DAY);
     const p = findPerson(ev.organizer, P) || findPerson(ev['organizer-name'], P);
-    const meta = { type: 'meeting', who: p && p !== u ? p.name : undefined, urgency: days <= 0 ? 'today' : days <= 7 ? 'this week' : days <= 14 ? 'soon' : 'later',
+    const meta = { type: 'meeting', 'people-involved': p && p !== u ? p.name : undefined, urgency: days <= 0 ? 'today' : days <= 7 ? 'this week' : days <= 14 ? 'soon' : 'later',
       priority: 'medium', ...dueFields(due), 'received-datetime': local(now, tz) };
     Object.keys(meta).forEach(k => { if (meta[k] === undefined) delete meta[k]; });
     const subs = [{ k: 'origin', v: `Calendar "${title}" organised by ${ev['organizer-name'] || (p && p.name) || ev.organizer || 'unknown'}` }];
@@ -1264,7 +1290,7 @@ CMD.log = function () {
 };
 
 // The field names and line shapes of older Formats, which are not read: discern check reports any left as an error.
-const OLD_ITEM_KEYS = { ty: 'type', prj: 'projects', tg: 'tags', top: 'tags', urg: 'urgency', p: 'priority', due: 'due-date', st: 'status',
+const OLD_ITEM_KEYS = { who: 'raised-by, people-involved and waiting-on', 'who-proposed': 'raised-by-proposed', ty: 'type', prj: 'projects', tg: 'tags', top: 'tags', urg: 'urgency', p: 'priority', due: 'due-date', st: 'status',
   dep: 'dependencies', done: 'done-date', asg: 'received-datetime', source: 'feed' };
 const OLD_RECORD_KEYS = { co: 'company', dept: 'department', mgr: 'manager', ext: 'external', st: 'status', chk: 'checked-date', em: 'emails', handle: 'handles' };
 const OLD_SUBS = { src: 'origin', ref: 'feed-key', 'source-key': 'feed-key', hist: 'history' };
@@ -1320,7 +1346,9 @@ CMD.check = function () {
     });
   }
   const P = people(), names = new Set(P.map(p => p.name)), pids = new Set();
-  P.forEach(p => { oldKeys(`PEOPLE.md ${p.meta.id || p.name}`, p.meta, OLD_RECORD_KEYS); subLines('PEOPLE.md', p.meta.id || p.name, p); });
+  P.forEach(p => { oldKeys(`PEOPLE.md ${p.meta.id || p.name}`, p.meta, OLD_RECORD_KEYS);
+    if (p.name.includes(',')) warnings.push(`PEOPLE.md ${p.meta.id || p.name}: the name "${p.name}" has a comma, so an Item can't name them: write it without one`);
+    subLines('PEOPLE.md', p.meta.id || p.name, p); });
   const ents = {};
   ['PROJECTS.md', 'SYSTEMS.md'].forEach(f => (ents[f] = C.eParse(read(f)).ents).forEach(e => { oldKeys(`${f} ${e.meta.id || e.name}`, e.meta, OLD_RECORD_KEYS); subLines(f, e.meta.id || e.name, e); }));
   const counter = (/<!-- next-id: (\d+) -->/.exec(read('TASKS.md')) || [])[1];
@@ -1331,7 +1359,9 @@ CMD.check = function () {
   const sys = new Set(ents['SYSTEMS.md'].map(e => e.meta.id).filter(id => /^SYS-\d+$/.test(id || '')));
   Object.entries(sets).forEach(([f, m]) => m.items.forEach(it => {
     csv(it.meta.projects).forEach(x => { if (!prj.has(x)) errors.push(`${f} ${it.id}: projects names ${x}, which is not in PROJECTS.md`); });
-    if (it.meta.who && !names.has(it.meta.who) && f !== 'DONE.md') warnings.push(`${f} ${it.id}: who "${it.meta.who}" is not a name in PEOPLE.md`);
+    if (f === 'DONE.md') return;
+    C.ITEM_PEOPLE.forEach(k => C.namesIn(it, k).forEach(n => { if (!names.has(n)) warnings.push(`${f} ${it.id}: ${k} "${n}" is not a name in PEOPLE.md`); }));
+    if (it.meta.status === 'waiting' && !it.meta['waiting-on']) errors.push(`${f} ${it.id}: it is waiting but has no waiting-on: give the name of who it waits on, or ${C.NO_PERSON}`);
   }));
   // Lines in the shapes of older Formats, in the files that hold one line (or entry) per thing
   Object.entries(OLD_SHAPES).forEach(([f, [re, now]]) => read(f).replace(/\r/g, '').split('\n').forEach(l => {
@@ -1342,14 +1372,19 @@ CMD.check = function () {
   read('RELATIONSHIPS.md').replace(/\r/g, '').split('\n').forEach(l => {
     const m = C.REL_RE.exec(l); if (!m) return;
     [m[1], m[3]].forEach(id => { if (!exists(id)) errors.push(`RELATIONSHIPS.md: ${id} does not exist (${l.trim()})`); });
+    if (m[4] === 'involves') errors.push(`RELATIONSHIPS.md: "${l.trim()}" is a kind of an older Format, which is not read: run discern upgrade, or name the person in the Item's people-involved`);
     if (m[1] === m[3]) errors.push(`RELATIONSHIPS.md: self-link ${l.trim()}`);
     const k = m[2] === '~' ? [m[1], m[3]].sort().join('~') : m[1] + '->' + m[3];
     if (rels.has(k)) errors.push(`RELATIONSHIPS.md: duplicate ${l.trim()}`); rels.add(k);
   });
   C.changesOf(sets['INBOX.md'].post).forEach(c => {
+    if (c.type === 'relationship' && c.fields.kind === 'involves') { errors.push(`INBOX.md ${C.CHANGES_HEAD}: "${c.text}" proposes a kind of an older Format, which is not read: run discern upgrade, or write - Add <Name> (<P-id>) to the people involved in <T-id>`); return; }
     if (!c.type) warnings.push(`INBOX.md ${C.CHANGES_HEAD}: unrecognised line "${c.line.slice(0, 60)}"`);
     else if (c.type === 'relationship') [c.a, c.b].forEach(id => { if (!exists(id)) warnings.push(`INBOX.md: the Relationship proposed in "${c.text}" names ${id}, which does not exist`); });
-    else if ((c.type === 'email' || c.type === 'priority') && !pids.has(c.id)) warnings.push(`INBOX.md: "${c.text}" names ${c.id}, who is not in PEOPLE.md`);
+    else if (c.type === 'involved') {
+      if (!pids.has(c.id)) warnings.push(`INBOX.md: "${c.text}" names ${c.id}, who is not in PEOPLE.md`);
+      if (!all.has(c.item)) warnings.push(`INBOX.md: "${c.text}" names ${c.item}, which does not exist`);
+    } else if ((c.type === 'email' || c.type === 'priority') && !pids.has(c.id)) warnings.push(`INBOX.md: "${c.text}" names ${c.id}, who is not in PEOPLE.md`);
     if (c.type && c.fields.source !== undefined) errors.push(`INBOX.md ${C.CHANGES_HEAD}: "${c.text.slice(0, 60)}" has source:, the name an older Format gave feed, and is not read: run discern upgrade, or write feed`);
   });
   dismissals().filter(d => d.fields.source !== undefined).forEach(d => errors.push(`DISMISSED.md: "${d.ref.slice(0, 60)}" has source:, the name an older Format gave feed, and is not read: run discern upgrade, or write feed`));

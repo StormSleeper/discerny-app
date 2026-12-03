@@ -127,7 +127,7 @@ function select(id, o) {
     if (!D.links.nav.landing && !o.move && kindOf(id) === 'T') D.links.nav.linkPush = true;
     D.links.nav.offView = null;
     S.tab = o.tab || 'details';
-    S.subDraft = ''; S.cmtDraft = ''; S.cmtEdit = null; S.tagDraft = ''; S.newPrj = ''; S.sysQ = ''; S.linkQ = ''; S.dismissFor = null; S.dupFor = null; S.mergeFor = null; S.mergeQ = ''; S.confirm = null; S.editAsk = null; S.linkLabel = ''; S.linkUrl = ''; S.linkMode = 'related';
+    S.subDraft = ''; S.cmtDraft = ''; S.cmtEdit = null; S.tagDraft = ''; S.waitFor = null; S.newPrj = ''; S.sysQ = ''; S.linkQ = ''; S.dismissFor = null; S.dupFor = null; S.mergeFor = null; S.mergeQ = ''; S.confirm = null; S.editAsk = null; S.linkLabel = ''; S.linkUrl = ''; S.linkMode = 'related';
   } else if (o.tab) S.tab = o.tab;
   S.sel = id; S.panel = true; D.links.nav.autoOpen = null;
   if (kindOf(id) === 'T') S.cur = id;
@@ -137,7 +137,7 @@ function select(id, o) {
 }
 function closePanel() {
   var id = S.sel;
-  S.panel = false; S.sel = null; S.dismissFor = null; S.confirm = null; S.editAsk = null;
+  S.panel = false; S.sel = null; S.waitFor = null; S.dismissFor = null; S.confirm = null; S.editAsk = null;
   if (id && kindOf(id) === 'T' && document.querySelector('.main [data-row="' + id + '"] .t')) D.render.focusLater('.main [data-row="' + id + '"] .t');
   else D.render.render();
 }
@@ -314,9 +314,9 @@ function addLink(id, other) {
     if (D.model.dependsOn(other, id)) { D.ops.toastShow(other + ' already depends on ' + id + '. That would make a loop.'); return; }
     D.ops.commit(D.ops.OPS.addDep(id, other), { toast: id + ' now depends on ' + other + '.', undo: D.ops.OPS.removeDep(id, other) });
   } else {
-    var r = relLine(id, other), st = {};
+    var r = relLine(id, other);
     if (r.err) { D.ops.toastShow(r.err); return; }
-    D.ops.commit(D.ops.OPS.addRel(r.line, st), { toast: 'Relationship added.', undo: D.ops.OPS.removeRel(r.line, st) });
+    D.ops.commit(D.ops.OPS.addRel(r.line), { toast: 'Relationship added.', undo: D.ops.OPS.removeRel(r.line) });
   }
   S.linkQ = ''; D.model.forceClear('f-linkq');
   D.render.focusLater('#f-linkq');
@@ -408,7 +408,14 @@ var ACT = {
     var id = did(el), link = !id ? D.links.linkNow() + D.links.linkQuery() : kindOf(id) === 'T' ? D.links.linkNow(id) + D.links.linkQuery(id) : id;
     copyText(link, function (ok) { D.ops.toastShow(ok ? 'Copied the Link ' + link : 'Couldn’t reach the clipboard. The Link is ' + link); });
   },
-  status: function (el) { D.ops.patch(did(el), { status: dvv(el) || '' }); },
+  // Waiting needs someone to wait on: with nobody named yet, ask, and set both once they are
+  status: function (el) {
+    var id = did(el), v = dvv(el) || '', i = D.model.item(id);
+    if (!i) return;
+    if (v === 'waiting' && !i.meta['waiting-on']) { S.waitFor = id; S.tab = 'details'; D.render.focusLater('#f-waiting-on'); return; }
+    S.waitFor = null;
+    if (v === (i.meta.status || '')) D.render.render(); else D.ops.patch(id, { status: v });
+  },
   accept: function (el) { accept(did(el)); },
   convert: function (el) { convert(did(el)); },
   'done-now': function (el) { doneNow(did(el)); },
@@ -423,6 +430,7 @@ var ACT = {
   'merge-pick': function (el) { if (S.mergeFor) mergeItems(S.mergeFor, dvv(el)); },
   dismiss: function (el) { dismiss(did(el), dvv(el)); },
   'chg-yes': function (el) { D.ops.relYes(dvv(el)); },
+  'involved-yes': function (el) { D.ops.involvedYes(dvv(el)); },
   'chg-no': function (el) { D.ops.changeNo(dvv(el)); },
   'email-yes': function (el) { D.ops.emailYes(dvv(el)); },
   'person-add': function (el) { D.ops.personAdd(dvv(el), false); },
@@ -438,6 +446,11 @@ var ACT = {
   'qa-add': function () { addQuick(); },
   'qa-type': function () { var q = D.model.parseQuick(S.qa || '', S.qaType); S.qaType = D.model.QA_TYPES[(D.model.QA_TYPES.indexOf(q.ty) + 1) % D.model.QA_TYPES.length]; D.render.render(); },
   'prj-del': function (el) { var id = did(el), v = dvv(el); D.ops.commit(D.ops.OPS.setPrj(id, v, false), { toast: 'Removed ' + id + ' from ' + (D.model.labelOf(v) || v) + '.', undo: D.ops.OPS.setPrj(id, v, true) }); D.render.focusLater('#f-prj'); },
+  'name-del': function (el) {
+    var id = did(el), v = dvv(el), f = el.getAttribute('data-f');
+    D.ops.commit(D.ops.OPS.removeName(id, f, v), { toast: 'Removed ' + v + ' from ' + id + '.', undo: D.ops.OPS.addName(id, f, v) });
+    D.render.focusLater('#f-' + f);
+  },
   'tag-del': function (el) { D.ops.commit(D.ops.OPS.removeTag(did(el), dvv(el))); D.render.focusLater('#f-tag'); },
   'cmt-add': function (el) { addCommentFrom(did(el)); },
   'cmt-edit': function (el) { var id = did(el), k = +dvv(el), c = D.model.commentAt(id, k); if (!c || c.f.author !== 'user') return; S.cmtEdit = id + '|' + k; S.cmtEditText = c.v; D.render.render(); D.render.focusLater('#cmt-edit'); },
@@ -463,7 +476,7 @@ var ACT = {
     D.render.focusLater('#f-sub');
   },
   'add-person': function (el) {
-    var name = D.model.cleanName(dvv(el));
+    var name = D.model.personName(dvv(el));
     if (!name) return;
     if (D.model.personByName(name)) { D.ops.toastShow(name + ' is already in People.'); return; }
     D.ops.commit(did(el) ? D.ops.OPS.addPersonOn(name, did(el), D.model.todayStr()) : D.ops.OPS.addPerson(name, 'Other'), { toast: 'Added ' + name + ' to People. Fill in their details.', undo: D.ops.OPS.removePerson(name) });
@@ -481,7 +494,7 @@ var ACT = {
   prompt: function (el) {
     var id = S.sel, label = dvv(el), base;
     if (!id) return;
-    if (kindOf(id) === 'T') { var i = D.model.item(id), w = i ? D.model.realWho(i) : ''; base = label + (w ? ' (' + w + ')' : '') + ': ' + (i ? i.title : id); }
+    if (kindOf(id) === 'T') { var i = D.model.item(id), w = i ? contactsOf(i).join(', ') : ''; base = label + (w ? ' (' + w + ')' : '') + ': ' + (i ? i.title : id); }
     else base = label + ': ' + (D.model.labelOf(id) || id);
     S.composer[id] = base;
     D.model.forceClear('f-composer');
@@ -585,7 +598,8 @@ var CH = {
   urg: function (el) { D.ops.patch(did(el), { urgency: el.value }); },
   p: function (el) { D.ops.patch(did(el), { priority: el.value }); },
   ty: function (el) { var p = { type: el.value }, i = D.model.item(did(el)); if (i && !D.model.isDay(dueOf(i.meta))) { if (el.value === 'fyi') p.urgency = 'fyi'; else if (i.meta.urgency === 'fyi') p.urgency = 'this week'; } D.ops.patch(did(el), p); },
-  who: function (el) { var i = D.model.item(did(el)), v = D.model.cleanName(el.value); if (i && v !== D.model.realWho(i)) D.ops.patch(did(el), { who: v }); },
+  'waiting-on': function (el) { waitingOnFrom(el); },
+  name: function (el) { addNamesFrom(el); },
   asg: function (el) { var v = el.value ? el.value.replace('T', ' ').slice(0, 16) : ''; D.ops.patch(did(el), { 'received-datetime': v, 'received-date': '' }); },
   desc: function (el) { var id = did(el), r = D.model.recIn(S.m, id); if (r && cleanText(el.value) !== descOf(r.x)) D.ops.commit(D.ops.OPS.desc(id, el.value)); },
   sub: function (el) { var id = did(el), k = +el.getAttribute('data-i'), i = D.model.item(id), s = i ? D.model.subsOf(i)[k] : null; if (s) D.ops.commit(D.ops.OPS.setSub(id, k, s.v, el.checked)); },
@@ -629,6 +643,27 @@ function addPrjFrom(el, mayCreate) {
   D.ops.commit(D.ops.OPS.newPrjOnTask(id, name, out));
   if (out.id) D.ops.toastShow('Created project “' + name + '” (' + out.id + ') and added ' + id + ' to it.');
 }
+// a name as People has it, whatever case it was typed in
+function typedName(t) {
+  var v = D.model.personName(t), l = v.toLowerCase();
+  if (l === NO_PERSON.toLowerCase()) return NO_PERSON;
+  var p = D.model.personByName(v) || D.model.activePeople().filter(function (x) { return x.name.toLowerCase() === l; })[0];
+  return p ? p.name : v;
+}
+function waitingOnFrom(el) {
+  var id = did(el), i = D.model.item(id), v = typedName(el.value), asked = S.waitFor === id;
+  if (!i) return;
+  if (!v && !asked) { D.model.forceClear(el.id); D.ops.toastShow('A waiting item needs someone to wait on. Change its status first.'); D.render.render(); return; }
+  S.waitFor = null;
+  if (!v || (!asked && v === i.meta['waiting-on'])) { D.model.forceClear(el.id); D.render.render(); return; }
+  D.ops.patch(id, asked ? { status: 'waiting', 'waiting-on': v } : { 'waiting-on': v });
+}
+// one or more names, by commas, for raised-by or people-involved
+function addNamesFrom(el) {
+  var id = did(el), f = el.getAttribute('data-f'), i = D.model.item(id), names = i ? csv(el.value).map(typedName).filter(function (n) { return n && n !== NO_PERSON && namesIn(i, f).indexOf(n) < 0; }) : [];
+  D.model.forceClear(el.id);
+  if (names.length) names.forEach(function (n) { D.ops.commit(D.ops.OPS.addName(id, f, n, {})); }); else D.render.render();
+}
 function addTagFrom(el) {
   var id = did(el), t = cleanTag(el.value);
   S.tagDraft = '';
@@ -654,6 +689,8 @@ var IN = {
   cmtDraft: function (el) { S.cmtDraft = el.value; },
   cmtEditText: function (el) { S.cmtEditText = el.value; },
   subDraft: function (el) { S.subDraft = el.value; },
+  name: function (el, ev) { if (ev && ev.inputType === 'insertReplacementText') addNamesFrom(el); },
+  waitingOn: function (el, ev) { if (ev && ev.inputType === 'insertReplacementText') waitingOnFrom(el); },
   tagDraft: function (el, ev) { S.tagDraft = el.value; if (ev && ev.inputType === 'insertReplacementText') addTagFrom(el); },
   newPrj: function (el, ev) { S.newPrj = el.value; if (ev && ev.inputType === 'insertReplacementText') addPrjFrom(el, false); else D.render.render(); },
   addName: function (el) { S.addName = el.value; },
@@ -692,7 +729,7 @@ var SUB = {
     select(out.id);
   },
   'add-person': function () {
-    var name = D.model.cleanName(S.addName), grp = D.model.cleanName(S.addGrp) || 'Other';
+    var name = D.model.personName(S.addName), grp = D.model.cleanName(S.addGrp) || 'Other';
     if (!name) { D.render.focusLater('#add-name'); return; }
     if (D.model.personByName(name)) { D.ops.toastShow(name + ' is already in People.'); return; }
     D.ops.commit(D.ops.OPS.addPerson(name, grp), { toast: 'Added ' + name + ' to People.', undo: D.ops.OPS.removePerson(name) });
@@ -731,6 +768,7 @@ var KD = {
     S.subDraft = ''; D.model.forceClear(el.id);
     D.ops.commit(D.ops.OPS.addSub(id, t));
   },
+  name: function (el, ev) { if (ev.key === 'Enter') { ev.preventDefault(); addNamesFrom(el); } },
   tag: function (el, ev) { if (ev.key === 'Enter') { ev.preventDefault(); addTagFrom(el); } },
   prj: function (el, ev) {
     if (ev.key === 'Enter') { ev.preventDefault(); addPrjFrom(el, true); }

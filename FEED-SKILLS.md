@@ -43,7 +43,7 @@ A feed skill reads one feed (a mailbox, Teams chat, a calendar, an export) and p
 | `teams` | `chat`, `message`, `when` | Exact on chat and message. A whole-chat feed key (`teams\|<chat>\|*`) makes it `related` on an item, `ignored` in `IGNORED.md` |
 | `cal` | `subject`, `date` or `start` (`{dateTime, timeZone}`), optional `event-id`, `suffix`, `cancelled` | Exact on local date and subject; the same `event-id` on a new date is `moved` |
 
-A feed key in `IGNORED.md` makes a candidate `ignored`, and one in `DISMISSED.md` makes it `dismissed`: the user dismissed that message, so its action is `drop`. Each result has `key`, `outcome`, `ids` (the items it matched), `action`, and `refs` (feed keys) to write. `who` is the sender on an inbound candidate and the recipient on an ask, when they are in `PEOPLE.md` (`null` when not). An inbound `mail` or `teams` candidate from one of the user's own addresses comes back `from_user: true` with the action `drop`; a `cal` candidate never does, since the user organising an event doesn't make it theirs to ignore. `notice`, `to` and `newRef` appear where they apply, and a `reply` result has the `title`, `who`, `due-date` and `due-time` of its Task: due a day after the mail was received, a Saturday or Sunday moved to the Monday at the same time, and never after the Meeting starts. Every `type: meeting` item with a date carries a `cal` feed key, whichever feed wrote it, so all feeds recognise the same meeting.
+A feed key in `IGNORED.md` makes a candidate `ignored`, and one in `DISMISSED.md` makes it `dismissed`: the user dismissed that message, so its action is `drop`. Each result has `key`, `outcome`, `ids` (the items it matched), `action`, and `refs` (feed keys) to write. `who` is the sender on an inbound candidate and the recipient on an ask, when they are in `PEOPLE.md` (`null` when not). An inbound `mail` or `teams` candidate from one of the user's own addresses comes back `from_user: true` with the action `drop`; a `cal` candidate never does, since the user organising an event doesn't make it theirs to ignore. `notice`, `to` and `newRef` appear where they apply, and a `reply` result has the `title`, `due-date` and `due-time` of its Task, whose `raised-by` is its `who`: due a day after the mail was received, a Saturday or Sunday moved to the Monday at the same time, and never after the Meeting starts. Every `type: meeting` item with a date carries a `cal` feed key, whichever feed wrote it, so all feeds recognise the same meeting.
 
 ## Meetings from a horizon feed
 
@@ -52,7 +52,7 @@ A horizon feed, such as a calendar, puts every Meeting in its window straight in
 A Meeting item records when and where a Meeting happens and who attends; the work it needs is a Task of its own. So in any feed, on a Meeting's thread:
 
 - An ask, a commitment or a material change, such as a new agenda or a pre-read to go through, is a new Task proposed as related to the Meeting, due before the Meeting starts.
-- A new place is a Comment to acknowledge on the Meeting item. A new attendee is an `involves` Relationship proposed with it, or a new person.
+- A new place is a Comment to acknowledge on the Meeting item. A new attendee is added to its `people-involved` with `discern change`, or proposed as a new person.
 - A new time or a cancellation is never proposed: the calendar keeps the Meeting in step.
 
 `match`'s action says which applies when it hits a Meeting.
@@ -62,19 +62,23 @@ A Meeting item records when and where a Meeting happens and who attends; the wor
 - **Actionable**: asks the user to do, answer, decide, read or prepare something, or carries a due date. Title: the next action, imperative. Within a pass, one item per topic, with every feed key that contributed; `received-datetime` is the earliest message carrying the ask. Someone's ask and the user's own commitment stay separate items, proposed as related.
 - **Always captured**: anything from a priority person or marked high importance, as FYI at least.
 - **FYI**: copied or informed, nothing asked: `type: fyi`, `urgency: fyi`, `priority: low`; `type: process` for a lasting how-to.
-- **Waiting for**: the user asked and nobody replied. "Waiting: <what> from <person>", `status: waiting`, `urgency: soon` if over 5 days old or it had a due date, else `later` (this replaces the urgency rule below); `priority: medium` or `low`. The UI's Waiting on view shows how long it has waited, so the description needn't say. An action someone else agreed to in a meeting is written the same way.
+- **Waiting for**: the user asked and nobody replied. "Waiting: <what> from <person>", `status: waiting`, `waiting-on` and `people-involved` that person, `urgency: soon` if over 5 days old or it had a due date, else `later` (this replaces the urgency rule below); `priority: medium` or `low`. The UI's Waiting on view shows how long it has waited, so the description needn't say. An action someone else agreed to in a meeting is written the same way.
 - **Commitment**: the user promised something. The promised next action, `priority: medium`, `due-date` if they gave a date; `type: meeting` for attending or holding a meeting.
 - **Derived**: made from a schedule ("Prepare for …", "Respond to invite: …"); `derived: true`; `due-date` and `due-time` are the start; prep `priority: medium`, invite replies `priority: low`.
 - **Noise**: newsletters, and notices or automated messages that ask nothing of the user: `discern ignore` with a reason, at the grain the skill names (a thread, an event; some skills log none). `discern ignore` takes `[{"feed-key", "reason"}]`, plus `"container": true` for a whole chat or thread.
 - **Out of scope**: personal, religious or social. Never named in a report, a file or anything else you tell the user, including notes on what you filtered: count it under "out of scope" only; may be ignored with the reason "personal". Exclude rules are the user's to add.
 - **Unsure** whether it's noise: capture it. A wrong ignore is invisible; a wrong proposal costs the user one Dismiss.
 - **Urgency**: `today` due today or overdue; `this week` within 7 days or from the manager; `soon` 1 to 2 weeks; else `later`. **Priority** of inbound asks: `high` from the manager or a priority person, or with a due date; else `medium`.
-- **who**: from `match`, or `discern who <address, handle or name>`. Unknown: leave `who` out, name the person in the description, and propose them with `discern propose`: a new person, or a new email address for someone `PEOPLE.md` already has under another one.
+- **People**: names as in `PEOPLE.md`, from `match`'s `who`, or `discern who <address, handle or name>`.
+  - `raised-by`: whoever asked the user or brought them the news. For an inbound message that's its sender. More than one person only when each asked for it.
+  - `people-involved`: the others the item concerns by name, such as who a commitment was made to, who a question is about, or someone asked to help. Being copied in isn't enough.
+  - `waiting-on`: the one person who owes the answer, on a waiting item. `Unassigned` when it's unclear who that is.
+  - Never the user. Someone not in `PEOPLE.md`: leave them out (a required `waiting-on` is `Unassigned`), name them in the description, and propose them with `discern propose`: a new person, or a new email address for someone `PEOPLE.md` already has under another one.
 - **projects, tags**: reuse what `PROJECTS.md` and the `tags` values in `TASKS.md` already hold; never create a project. Relationships to other items and records are proposed with `discern propose`.
 
 ## Writing
 
-`discern add <feed>` takes drafts, and writes `feed: <feed>` on each proposal, so a Dismiss knows whose Read-till to wait for. `<feed>` is the name of its block in `FEEDS.md`. Each draft has `title`, `type`, `who`, `projects`, `tags`, `urgency`, `priority`, `due-date`, `due-time`, `status`, `origin`, `feed-keys` (the `refs` from `match`), `interaction` (required: see below), `description` (what the item is and the context it needs, as one string, its lines joined with `\n`), `links` (`{label, url}`), and `received-datetime` (ISO with Z) or `derived: true`. Values are as the Format writes them (`type: "task"`, `urgency: "this week"`, `priority: "high"`). List fields take an array or a comma-separated string. Optional: `meeting-subject` when the event's subject differs from the message's, `reopen: true` to capture again something in `DONE.md`. It checks every draft before writing any, and refuses the short keys of older Formats.
+`discern add <feed>` takes drafts, and writes `feed: <feed>` on each proposal, so a Dismiss knows whose Read-till to wait for. `<feed>` is the name of its block in `FEEDS.md`. Each draft has `title`, `type`, `raised-by`, `people-involved`, `waiting-on` (required with `status: waiting`), `projects`, `tags`, `urgency`, `priority`, `due-date`, `due-time`, `status`, `origin`, `feed-keys` (the `refs` from `match`), `interaction` (required: see below), `description` (what the item is and the context it needs, as one string, its lines joined with `\n`), `links` (`{label, url}`), and `received-datetime` (ISO with Z) or `derived: true`. Values are as the Format writes them (`type: "task"`, `urgency: "this week"`, `priority: "high"`). List fields take an array or a comma-separated string. Optional: `meeting-subject` when the event's subject differs from the message's, `reopen: true` to capture again something in `DONE.md`. It checks every draft before writing any, and refuses the short keys of older Formats.
 
 `interaction` says what a proposal counts as in the Interaction log (`AGENTS.md`, "Interactions") once the user accepts it. A draft with no valid one is refused.
 
@@ -90,26 +94,27 @@ A horizon feed's Meetings aren't drafts and count for nothing: `discern meetings
 `discern propose <feed>` takes change Proposals, which it writes under `## Changes` in `INBOX.md` (the format is in `AGENTS.md`). Each has `change`, `why` (one line: what the feed showed), and `received-datetime` (ISO with Z) or, from a horizon feed, `event-date` (`YYYY-MM-DD`), plus:
 
 - `"change": "relationship"`: `ids`, its two ends, and optionally `kind`, which the helper checks against the kinds the ends allow. Both must exist, so propose a new item's Relationships after `discern add` has given it its ID.
-- `"change": "person"`: `name`, `email`, and optionally `company`, `title` and `items` (the open or inbox items they are on, whose `who` an Add fills in).
+- `"change": "involved"`: `item`, an open or inbox item, and `person`, the P-id of someone in `PEOPLE.md` it seems to concern, for the user to judge. When the feed plainly shows they've joined, add them with `discern change` instead.
+- `"change": "person"`: `name`, `email`, and optionally `company`, `title` and `items` (the open or inbox items they are on, whose empty `raised-by` an Add fills in).
 - `"change": "email"`: `email` and `person`, the P-id of someone in `PEOPLE.md`.
 - `"change": "priority"`: `person`, the P-id of someone to add to `priority-people`. Propose only additions, never removals: the user promotes and demotes by hand in the UI.
 
-It checks every Proposal before writing any. One already made (related already, the address already someone's, or the person a Priority person already), already waiting in the inbox, or one the user said No to is skipped, not written, and listed in `skipped` with why. A No is for good, except to a Priority person, which pauses that person for the Priority pause (`pause-days` in `SETTINGS.toml`, in the data folder), as the user demoting them by hand does. `--dry-run` shows the lines without writing them.
+It checks every Proposal before writing any. One already made (related already, the person on the item already, the address already someone's, or the person a Priority person already), already waiting in the inbox, or one the user said No to is skipped, not written, and listed in `skipped` with why. A No is for good, except to a Priority person, which pauses that person for the Priority pause (`pause-days` in `SETTINGS.toml`, in the data folder), as the user demoting them by hand does. `--dry-run` shows the lines without writing them.
 
 ## Field changes
 
 News on an item or person already tracked that changes one of its fields is applied, not proposed: `discern change <id> --author <word> --field <field> --to <value> "<why>"`. It sets the field, adds a Comment to acknowledge naming the field, its old value and its new one, with the why as its text, and on a person a `history` line. The user sees it in the Inbox and can Undo it there.
 
-- On an item: `due-date` (a new date), `due-time` (a new time, or `""` to clear it), `status` (`waiting`, `in progress`, or `""` to clear it) and `who` (a name in `PEOPLE.md`, for an item handed to someone else). A Meeting's new place is a plain Comment to acknowledge, and a new attendee a Proposal.
+- On an item: `due-date` (a new date), `due-time` (a new time, or `""` to clear it), `status` (`waiting`, `in progress`, or `""` to clear it), `waiting-on` (one name in `PEOPLE.md`, for an answer someone else now owes, or `Unassigned`) and `people-involved` (one or more names in `PEOPLE.md`, with commas between, to add: it never takes anyone off). An item needs its `waiting-on` before its `status` can become `waiting`. A Meeting's new place is a plain Comment to acknowledge.
 - On a person: `title`, `company`, `department` and `manager`.
-- Never `urgency`, `priority`, `projects`, `tags`, `dependencies` or `type`, which are the user's own judgement and organising, and never closing an item: news that one is finished is `discern comment <id> --author <word> --to-acknowledge --suggests done "<the news>"`, which the user can Mark done. The helper refuses all of these.
-- `--sender <person>` says who brought the news, on a change to any field but `who`: `match`'s actions give it. A change of `who` counts for the new `who`, once the user acknowledges it.
+- Never `raised-by`, which says who brought the item and is given only on a new one. Never `urgency`, `priority`, `projects`, `tags`, `dependencies` or `type`, which are the user's own judgement and organising, and never closing an item: news that one is finished is `discern comment <id> --author <word> --to-acknowledge --suggests done "<the news>"`, which the user can Mark done. The helper refuses all of these.
+- `--sender <person>` says who brought the news, on a change to any field but `waiting-on` and `people-involved`: `match`'s actions give it. Those two count for the people they name, once the user acknowledges them.
 
 The newest evidence wins, even over a value the user set by hand. A change the item or person already has a Comment for, to the same value, is skipped, so a message read again in the overlap, or after the user's Undo, changes nothing.
 
 | File | A feed skill writes | Command |
 |---|---|---|
-| `INBOX.md` | New items; under `## Changes`, Relationships, new people, new email addresses and Priority people | `discern add`, `propose` |
+| `INBOX.md` | New items; under `## Changes`, Relationships, people involved, new people, new email addresses and Priority people | `discern add`, `propose` |
 | `IGNORED.md` | Noise; a whole out-of-scope chat with `"container": true` | `discern ignore` |
 | `TASKS.md` | The counter; hidden `feed-key:` lines; Comments; field changes; a horizon feed's Meetings | `discern add`, `ref`, `comment`, `change`, `meetings` |
 | `INTERACTIONS.md` | A `reply` event, for a Comment recording the user's reply or chaser | `discern comment` |
@@ -124,8 +129,8 @@ A setting other than `priority-people`, such as an exclude rule, is a proposal i
 
 News on an item already tracked that changes none of its fields goes on the item as a Comment, without asking (the format is in `AGENTS.md`, "Descriptions and Comments"). `discern comment <id> --author <word> "<text>"` writes it, stamped with the time now in `timezone`. The word is your skill's, which its `SKILL.md` names. Add `--to-acknowledge` for news from someone else, which then waits in the UI's Inbox until the user acknowledges it. A record of something the user did needs none. Who it concerns goes in the Interaction log, so name them whenever you know them; `match`'s actions give these when the message's sender or recipient is in `PEOPLE.md`:
 
-- `--sender <person>` on news from someone else: who it came from, written on the Comment as a P-ID. Someone not in `PEOPLE.md` is left off, and the news then counts for the item's `who` when acknowledged. A `calendar` Comment takes none, and counts for no one.
-- `--reply-to <person>` on a record of the user replying or chasing: who it went to. The Comment writes a `reply` event at once, for that person, else the item's `who`. A Comment starting "You replied" or "Chased" writes one even without it.
+- `--sender <person>` on news from someone else: who it came from, written on the Comment as a P-ID. Someone not in `PEOPLE.md` is left off, and the news then counts for the item's contacts when acknowledged (`AGENTS.md`, "Interactions"). A `calendar` Comment takes none, and counts for no one.
+- `--reply-to <person>` on a record of the user replying or chasing: who it went to. The Comment writes a `reply` event at once, for that person, else the item's contacts. A Comment starting "You replied" or "Chased" writes one even without it.
 
 `match`'s actions give the command for the commonest cases:
 

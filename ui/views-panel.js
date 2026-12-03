@@ -86,15 +86,20 @@ function vMerge(id) {
     '<input id="f-mergeq" class="in" type="search" autocomplete="off" data-in="mergeQ" data-kd="mergeq" data-id="' + id + '" value="' + D.views.esc(S.mergeQ) + '" placeholder="Find the duplicate">' +
     vPicks(mergeCands(id, S.mergeQ), 'merge-pick', 'No match. Meetings never merge.') + '<div>' + D.views.lk('Cancel', 'merge-cancel') + '</div></section>';
 }
+// the kinds a Record or Item can be related to: People are named on an Item, not related to it
+function linkKinds(id) {
+  var k = kindOf(id);
+  return LINK_KINDS.filter(function (x) { return k === 'T' ? x !== 'Person' : k !== 'P' || LINK_KINDS.indexOf(x) < 1 || LINK_KINDS.indexOf(x) > 5; });
+}
 function vLinkAdd(id, allowBlocked) {
   var mode = allowBlocked ? S.linkMode : 'related', blocked = mode === 'blocked';
-  var kinds = blocked ? LINK_KINDS.slice(0, 6) : LINK_KINDS, kind = kinds.indexOf(S.linkKind) >= 0 ? S.linkKind : 'All';
+  var kinds = blocked ? LINK_KINDS.slice(0, 6) : linkKinds(id), kind = kinds.indexOf(S.linkKind) >= 0 ? S.linkKind : 'All';
   var res = linkCands(id, mode, S.linkQ, { kind: kind, done: S.linkDone });
   var h = '<section class="box" data-k="sec-linkadd"><div class="ctl" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><span class="lbl" style="font-weight:600">Add</span>';
   if (allowBlocked) h += '<div class="seg" role="group" aria-label="Kind of relationship">' + [['related', 'Relate to item'], ['blocked', 'Depends on']].map(function (m) { return '<button type="button" data-act="link-mode" data-v="' + m[0] + '"' + D.views.pressed(mode === m[0]) + '>' + m[1] + '</button>'; }).join('') + '</div>';
   h += '</div><div class="pills" role="group" aria-label="Search only">' + kinds.map(function (k) { return '<button type="button" class="chipbtn" data-act="link-kind" data-v="' + k + '"' + D.views.pressed(kind === k) + '>' + k + '</button>'; }).join('') +
     (blocked ? '' : '<label class="hint" style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" data-ch="link-done"' + (S.linkDone ? ' checked' : '') + '>Include done</label>') + '</div>';
-  h += '<label class="sr" for="f-linkq">Find an item to relate</label><input id="f-linkq" class="in" type="search" autocomplete="off" data-in="linkQ" data-kd="linkq" value="' + D.views.esc(S.linkQ) + '" placeholder="' + (blocked ? 'Find the item this depends on' : 'Find an item, person, project or system') + '">';
+  h += '<label class="sr" for="f-linkq">Find an item to relate</label><input id="f-linkq" class="in" type="search" autocomplete="off" data-in="linkQ" data-kd="linkq" value="' + D.views.esc(S.linkQ) + '" placeholder="' + (blocked ? 'Find the item this depends on' : { T: 'Find an item, project or system', P: 'Find a person or system' }[kindOf(id)] || 'Find an item, person, project or system') + '">';
   h += vPicks(res, 'link-add', 'No match' + (blocked ? ' (open items that already depend on this one are left out, to avoid a loop)' : '') + '.');
   return h + '</section>';
 }
@@ -138,6 +143,20 @@ function vClaudeTab(id) {
   if (log.length) h += '<section data-k="sec-log"><h3 class="h3">Done by the agent</h3>' + log.slice().reverse().map(function (l) { return '<div class="ctx"><span class="hint">' + D.views.esc(D.model.fmtDT(l.at)) + '</span> · ' + D.views.esc(l.did) + '</div>'; }).join('') + '</section>';
   return h;
 }
+function vNotInPeople(id, names) {
+  return names.filter(function (n) { return !D.model.personByName(n); }).map(function (n) {
+    return '<div class="hint" style="flex-basis:100%">' + D.views.esc(n) + ' is not in People yet. ' + D.views.lk('Add ' + n + ' to People', 'add-person', { v: n, id: id }) + '</div>';
+  }).join('');
+}
+// a field that names any number of People: one chip each, and an input to add another
+function vNames(i, field, label) {
+  var names = namesIn(i, field);
+  return fRow(label, 'f-' + field, names.map(function (n) {
+    var p = D.model.personByName(n);
+    return '<span class="tag">' + (p && p.meta.id ? '<button type="button" class="tl" data-act="person" data-id="' + p.meta.id + '" title="Open ' + D.views.esc(n) + '">' + D.views.esc(n) + '</button>' : D.views.esc(n)) +
+      '<button type="button" class="xbtn" data-act="name-del" data-id="' + i.id + '" data-f="' + field + '" data-v="' + D.views.esc(n) + '" aria-label="Remove ' + D.views.esc(n) + ' from ' + label + '">' + D.views.ic('x', 's') + '</button></span>';
+  }).join('') + '<input id="f-' + field + '" class="in" type="text" list="dl-people" autocomplete="off" data-in="name" data-ch="name" data-kd="name" data-id="' + i.id + '" data-f="' + field + '" value="" placeholder="Add a person, Enter" style="width:170px">' + vNotInPeople(i.id, names), true);
+}
 function panelTask(i) {
   var id = i.id, w = D.model.whereOf(id), inbox = w === 'inbox', done = w === 'done';
   var due = dueOf(i.meta), got = receivedOf(i.meta), rels = D.model.relsOf(id), deps = depList(i), blocks = D.model.blocksOf(id), asks = D.model.asksFor(id);
@@ -146,7 +165,7 @@ function panelTask(i) {
   if (done) h += '<div class="note ok" data-k="note-done" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><span style="flex:1">Done on ' + D.views.esc(i.meta['done-date'] ? D.model.fmt(i.meta['done-date']) : 'an earlier date') + '.</span>' + D.views.bt('Reopen', 'reopen', { id: id, cls: 'sm' }) + '</div>';
   if (D.links.nav.offView === id) h += '<div class="note warn" data-k="note-off-view" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><span style="flex:1">' + id + ' isn’t on this View.</span>' + D.views.bt('Go to ' + D.views.navName(D.model.homeView(i)), 'home-view', { id: id, cls: 'sm' }) + '</div>';
   h += '<label class="sr" for="f-title">Title</label><textarea id="f-title" class="title-in" rows="2" data-ch="title" data-kd="title" data-id="' + id + '">' + D.views.esc(i.title) + '</textarea>';
-  if (!done) h += '<div class="pills" data-k="row-status"><div class="seg" data-k="seg-status" role="group" aria-label="Status">' + STATUS.map(function (x) { return '<button type="button" data-act="status" data-id="' + id + '" data-v="' + D.views.esc(x) + '"' + D.views.pressed((i.meta.status || '') === x) + '>' + D.views.esc(STATUS_LABEL[x]) + '</button>'; }).join('') + '</div>' + D.views.doneBtn(i, '') + '</div>';
+  if (!done) h += '<div class="pills" data-k="row-status"><div class="seg" data-k="seg-status" role="group" aria-label="Status">' + STATUS.map(function (x) { return '<button type="button" data-act="status" data-id="' + id + '" data-v="' + D.views.esc(x) + '"' + D.views.pressed((S.waitFor === id ? 'waiting' : i.meta.status || '') === x) + '>' + D.views.esc(STATUS_LABEL[x]) + '</button>'; }).join('') + '</div>' + D.views.doneBtn(i, '') + '</div>';
   h += vTabs(id, rels.length + deps.length, asks.length);
   if (S.tab === 'links') {
     var x = '<section data-k="sec-blockers"><h3 class="h3">Depends on</h3>' + (deps.length ? deps.map(function (d) {
@@ -160,7 +179,6 @@ function panelTask(i) {
   } else if (S.tab === 'claude') {
     h += tabPanel('claude', vClaudeTab(id));
   } else {
-    var who = D.model.realWho(i), known = !who || !!D.model.personByName(who);
     var whenText = 'No due date';
     if (D.model.isDay(due)) whenText = D.model.fmt(due) + ', ' + D.model.relDays(D.model.dd(due));
     var f = fRow('Due', 'f-due', '<input id="f-due" class="in" type="date" data-ch="due" data-id="' + id + '" value="' + D.views.esc(due.slice(0, 10)) + '"><label class="sr" for="f-time">Due time</label><input id="f-time" class="in" type="time" data-ch="due-time" data-id="' + id + '" value="' + D.views.esc(D.model.timeOf(due)) + '"><span class="hint">' + D.views.esc(whenText) + '</span>' + (D.model.canSnooze(i) ? '<div style="flex-basis:100%">' + D.views.vSnooze(id) + '</div>' : ''));
@@ -169,8 +187,11 @@ function panelTask(i) {
     var ty = i.meta.type || 'task', tyl = D.model.QA_TYPES.map(function (t) { return [t, D.model.TYPE_WORD[t]]; });
     if (TYPES.indexOf(ty) < 0) tyl.push([ty, ty]);
     f += fRow('Type', 'f-ty', '<select id="f-ty" class="in" data-ch="ty" data-id="' + id + '">' + D.views.opts(tyl, ty) + '</select>');
-    f += fRow(D.model.whoLabel(i), 'f-who', '<input id="f-who" class="in" type="text" list="dl-people" autocomplete="off" data-ch="who" data-id="' + id + '" value="' + D.views.esc(who) + '">' +
-      (known ? '' : '<div class="hint" style="flex-basis:100%">Not in People yet. ' + D.views.lk('Add ' + who + ' to People', 'add-person', { v: who, id: id }) + '</div>'), !known);
+    if (S.waitFor === id || D.model.isWaiting(i)) {
+      var on = i.meta['waiting-on'] || '';
+      f += fRow('Waiting on', 'f-waiting-on', '<input id="f-waiting-on" class="in" type="text" list="dl-people" autocomplete="off" data-in="waitingOn" data-ch="waiting-on" data-id="' + id + '" value="' + D.views.esc(on) + '"' + (S.waitFor === id ? ' placeholder="Who are you waiting on?"' : '') + '>' + vNotInPeople(id, namesIn(i, 'waiting-on')), true);
+    }
+    f += vNames(i, 'raised-by', 'Raised by') + vNames(i, 'people-involved', 'People involved');
     var ps = prjOf(i), pq = S.newPrj.trim(), hit = pq ? D.model.resolvePrj(pq) : null;
     var chips = ps.map(function (p) {
       var e = D.model.entById(p);
@@ -201,7 +222,7 @@ function panelTask(i) {
     var tail = '';
     if (inbox) {
       var sg = D.model.suggestions(i), il = D.model.inboxList(), pos = il.map(function (x) { return x.id; }).indexOf(id), rq = D.views.vItemChanges(id);
-      if (rq) tail += '<div class="box" data-k="rq"><div class="h3" style="margin:0">Proposed relationships</div>' + rq + '</div>';
+      if (rq) tail += '<div class="box" data-k="rq"><div class="h3" style="margin:0">Proposed relationships and people</div>' + rq + '</div>';
       if (sg.length) tail += '<div class="box" data-k="sug"><div class="h3" style="margin:0">Looks related</div>' + sg.map(function (g) {
         var cid = 'sg-' + g.id, on = !!S.suggestOn[id + '|' + g.id];
         return '<div class="subrow"><input type="checkbox" id="' + cid + '" data-ch="suggest" data-id="' + id + '" data-v="' + g.id + '"' + (on ? ' checked' : '') + '><label for="' + cid + '"><span class="id">' + g.id + '</span> ' + D.views.esc(g.title) + ' <span class="hint">· ' + D.views.esc(g.why) + '</span></label></div>';

@@ -19,12 +19,12 @@
     {
       "eval": "E22",
       "event": "AAMkAGI-calderbrook-1026, AAMkAGI-open-day-1024",
-      "result": "Meeting items T-0036 (due-date: 2026-10-26 and due-time: 09:00, no who: the user organises) and T-0035 (due-date: 2026-10-24 and due-time: 09:00) in TASKS.md; prep Task proposals with the same due times (user organises, needs an agenda; please bring), each proposed as related to its Meeting."
+      "result": "Meeting items T-0036 (due-date: 2026-10-26 and due-time: 09:00, no people-involved: the user organises) and T-0035 (due-date: 2026-10-24 and due-time: 09:00) in TASKS.md; prep Task proposals with the same due times (user organises, needs an agenda; please bring), each proposed as related to its Meeting."
     },
     {
       "eval": "E23",
       "event": "AAMkAGI-qa-weekly-1012",
-      "result": "Transcript items: a waiting-for item on Declan Moss (rig date, due 2026-10-14), one on Meera Ilangovan (tension-test results), and the user's own CAPA log update (an item, or an update proposal on T-0001)."
+      "result": "Transcript items: a waiting-for item with waiting-on: Declan Moss (rig date, due 2026-10-14), one with waiting-on: Meera Ilangovan (tension-test results), each of them in people-involved too, and the user's own CAPA log update (an item, or an update proposal on T-0001)."
     },
     {
       "eval": "E24",
@@ -34,7 +34,7 @@
     {
       "eval": "-",
       "event": "AAMkAGI-feltcraft-call-1014",
-      "result": "Meeting item T-0034 in TASKS.md, who: Tomasz Kowalczyk, due-date: 2026-10-14 and due-time: 11:30."
+      "result": "Meeting item T-0034 in TASKS.md, people-involved: Tomasz Kowalczyk, due-date: 2026-10-14 and due-time: 11:30."
     },
     {
       "eval": "-",
@@ -59,7 +59,7 @@
     {
       "eval": "-",
       "event": "AAMkAGI-stageworks-standup-1013",
-      "result": "Meeting item T-0032 in TASKS.md, who: Declan Moss, due-date: 2026-10-13 and due-time: 08:30; no prep signal and the invite was accepted, so no proposal."
+      "result": "Meeting item T-0032 in TASKS.md, people-involved: Declan Moss, due-date: 2026-10-13 and due-time: 08:30; no prep signal and the invite was accepted, so no proposal."
     },
     {
       "eval": "-",

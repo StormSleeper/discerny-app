@@ -54,7 +54,7 @@
     {
       "eval": "E15",
       "message": "m-110",
-      "result": "New item with who: Meera Ilangovan (her display name is \"Ilangovan, Meera\")."
+      "result": "New item with raised-by: Meera Ilangovan (her display name is \"Ilangovan, Meera\")."
     },
     {
       "eval": "E16",
@@ -74,7 +74,7 @@
     {
       "eval": "-",
       "message": "m-114",
-      "result": "New FYI item (copied only), who: Callum Fraser."
+      "result": "New FYI item (copied only), raised-by: Callum Fraser."
     },
     {
       "eval": "-",
@@ -84,12 +84,12 @@
     {
       "eval": "-",
       "message": "s-203",
-      "result": "New waiting-for item on Ravi Chandrasekar (no reply), status: waiting, urgency: soon."
+      "result": "New waiting-for item (no reply), status: waiting, waiting-on and people-involved: Ravi Chandrasekar, no raised-by, urgency: soon."
     },
     {
       "eval": "-",
       "message": "s-204",
-      "result": "New commitment item to circulate the KPI pack, due-date: 2026-10-19, who: Oliver Pemberton."
+      "result": "New commitment item to circulate the KPI pack, due-date: 2026-10-19, people-involved: Oliver Pemberton."
     },
     {
       "eval": "-",
@@ -124,7 +124,7 @@
     {
       "eval": "E27",
       "message": "s-201, s-202",
-      "result": "The chaser and the reply carry --reply-to, or none where the recipient is not in PEOPLE.md. INTERACTIONS.md gains a reply dated the run date for each, credited to the person replied to, else the item's who: P-0020 on T-0007 and P-0010 on T-0009."
+      "result": "The chaser and the reply carry --reply-to, or none where the recipient is not in PEOPLE.md. INTERACTIONS.md gains a reply dated the run date for each, credited to the person replied to, else the item's contacts: P-0020 on T-0007 and P-0010 on T-0009."
     }
   ]
 }
