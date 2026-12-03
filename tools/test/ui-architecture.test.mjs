@@ -1829,6 +1829,26 @@ test('quick add makes the Item, clears the box and offers Undo; an empty box onl
   assert.match(S.toasts.at(-1).text, /^Added T-0003 /);
 });
 
+test('adding a Project or a System names its ID and opens its page', () => {
+  const { D, I, S } = loadInput();
+  for (const [kind, text, id] of [['PRJ', 'Added project PRJ-0002.', 'PRJ-0002'], ['SYS', 'Added system SYS-0001.', 'SYS-0001']]) {
+    S.addName = 'Gadgets';
+    I.SUB['add-ent'](elWith({ 'data-v': kind }));
+    assert.equal(S.toasts.at(-1).text, text);
+    assert.equal(D.model.entById(id).name, 'Gadgets');
+    assert.equal(S.entity, id);
+  }
+});
+
+test('creating a Project from the Projects field on an Item names its ID', () => {
+  const { D, I, S } = loadInput();
+  const field = elWith({ 'data-kd': 'prj', 'data-id': 'T-0001' }, { value: 'Gadgets', id: 'f-prj', closest: () => field });
+  I.onKey(keyOn('Enter', field));
+  assert.equal(S.toasts.at(-1).text, 'Created project “Gadgets” (PRJ-0002) and added T-0001 to it.');
+  assert.equal(D.model.entById('PRJ-0002').name, 'Gadgets');
+  assert.equal(D.model.item('T-0001').meta.projects, 'PRJ-0002');
+});
+
 test('Done, Reopen and Accept move the Item and say so, and Accept moves on to the next Proposal', () => {
   const { D, I, S } = loadInput();
   I.toggleDone('T-0001');

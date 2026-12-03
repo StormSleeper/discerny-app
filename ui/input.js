@@ -626,7 +626,8 @@ function addPrjFrom(el, mayCreate) {
   S.newPrj = ''; D.model.forceClear(el.id);
   if (hit) { if (prjOf(i).indexOf(hit.meta.id) < 0) D.ops.commit(D.ops.OPS.setPrj(id, hit.meta.id, true)); else D.render.render(); return; }
   var name = D.model.cleanName(text), out = {};
-  D.ops.commit(D.ops.OPS.newPrjOnTask(id, name, out), { toast: 'Created project “' + name + '”' + (out.id ? ' (' + out.id + ')' : '') + ' and added ' + id + ' to it.' });
+  D.ops.commit(D.ops.OPS.newPrjOnTask(id, name, out));
+  if (out.id) D.ops.toastShow('Created project “' + name + '” (' + out.id + ') and added ' + id + ' to it.');
 }
 function addTagFrom(el) {
   var id = did(el), t = cleanTag(el.value);
@@ -683,9 +684,12 @@ var SUB = {
     if (ex) { D.ops.toastShow('There is already a ' + kindDef.word + ' called “' + ex.name + '”.'); return; }
     var out = {}, meta = { type: S.addType || kindDef.types[0] };
     if (kind === 'PRJ') meta.status = 'active';
-    D.ops.commit(D.ops.OPS.createEnt(kind, name, meta, out), { toast: 'Added ' + kindDef.word + ' ' + (out.id || '') + '.' });
+    D.ops.commit(D.ops.OPS.createEnt(kind, name, meta, out));
     S.adding = null; S.addName = '';
-    if (out.id) { go(kind === 'PRJ' ? 'project' : 'system', out.id); select(out.id); }
+    if (!out.id) return;
+    D.ops.toastShow('Added ' + kindDef.word + ' ' + out.id + '.');
+    go(kind === 'PRJ' ? 'project' : 'system', out.id);
+    select(out.id);
   },
   'add-person': function () {
     var name = D.model.cleanName(S.addName), grp = D.model.cleanName(S.addGrp) || 'Other';
