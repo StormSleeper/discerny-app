@@ -26,6 +26,7 @@ var ICONS = {
   next: '<path d="m3 6 1.5 1.5L7 5M3 12l1.5 1.5L7 11M3 18l1.5 1.5L7 17M11 6h10M11 12h10M11 18h10"/>',
   waiting: '<path d="M5 22h14M5 2h14M17 22v-4.2a2 2 0 0 0-.6-1.4L12 12l-4.4 4.4a2 2 0 0 0-.6 1.4V22M7 2v4.2a2 2 0 0 0 .6 1.4L12 12l4.4-4.4a2 2 0 0 0 .6-1.4V2"/>',
   upcoming: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+  calendar: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01M16 18h.01"/>',
   fyi: '<circle cx="12" cy="12" r="9"/><path d="M12 16v-5M12 8h.01"/>',
   all: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 13h8M8 17h5"/>',
   projects: '<path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-.9l-.8-1.2A2 2 0 0 0 7.9 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2z"/>',
@@ -85,18 +86,21 @@ function agentBadges(id) {
   var n = D.model.asksFor(id).length;
   return (n ? badge(n + ' for agent', 'claude') : '') + (D.model.draftsFor(id).length ? badge('Draft ready', 'claude') : '');
 }
-// the words on an Event's row: that it's cancelled, or else any answer but accepted, and that a Meeting takes none of the User's time
-function evBadges(ev) {
+// The words on an Event's row: that it's cancelled, or else any answer but accepted, and that a Meeting takes none of the User's time.
+// On the Calendar View (all), each of them that is known.
+function evBadges(ev, all) {
   var m = ev.meta;
+  if (all) return (m.status === 'cancelled' ? badge('Cancelled', 'warn') : '') + (m.response ? badge(D.model.cap(m.response)) : '') + (m['show-as'] === 'free' ? badge('Free') : '');
   if (m.status === 'cancelled') return badge('Cancelled', 'warn');
   return (m.response && m.response !== 'accepted' ? badge(D.model.cap(m.response)) : '') + (D.model.isMeeting(ev) && m['show-as'] === 'free' ? badge('Free') : '');
 }
-// An Event's row: no box to tick, as it is never done
+// An Event's row: no box to tick, as it is never done. On the Calendar View (o.calendar), one that is cancelled or declined is struck through.
 function vEvRow(ev, o) {
   var id = ev.id, meta = projectsLine(ev, o), names = peopleOn(ev).filter(function (n) { return n !== o.hidePerson; }), sel = S.sel === id && S.panel;
+  var off = o.calendar && (ev.meta.status === 'cancelled' || ev.meta.response === 'declined');
   if (names.length) meta.push(names.join(', '));
-  var badges = (S.fresh.has(id) ? badge('Updated', 'info') : '') + evBadges(ev) + agentBadges(id);
-  return '<div class="row' + (sel ? ' sel' : '') + (S.cur === id ? ' cur' : '') + '" data-k="r-' + id + '" data-row="' + id + '"><div class="lead"><span class="pip grey" aria-hidden="true"></span></div>' +
+  var badges = (S.fresh.has(id) ? badge('Updated', 'info') : '') + evBadges(ev, o.calendar) + agentBadges(id);
+  return '<div class="row' + (off ? ' off' : '') + (sel ? ' sel' : '') + (S.cur === id ? ' cur' : '') + '" data-k="r-' + id + '" data-row="' + id + '"><div class="lead"><span class="pip grey" aria-hidden="true"></span></div>' +
     '<div class="body"><button type="button" class="t" data-act="open" data-id="' + id + '"' + (sel ? ' aria-current="true"' : '') + '>' + typeIc(ev) + (o.timeFirst ? '<span class="tm">' + esc(D.model.evTimes(ev)) + '</span>' : '') + esc(ev.title) + '</button>' +
     (meta.length ? '<div class="meta">' + esc(meta.join(' · ')) + '</div>' : '') + (D.model.firstLine(ev) ? '<div class="sum">' + esc(D.model.clip(D.model.firstLine(ev), 140)) + '</div>' : '') + '</div>' +
     '<div class="right">' + badges + (o.hideWhen ? '' : '<span class="b when">' + esc(D.model.dayLabel(ev)) + '</span>') + '<span class="id">' + id + '</span></div></div>';
@@ -177,7 +181,7 @@ function rowsOf(list, o) { return list.map(function (i) { return vRow(i, o); });
 
 /* ===================== shell ===================== */
 var NAV = [
-  ['Focus', [['today', 'Today'], ['inbox', 'Inbox'], ['next', 'Next actions'], ['waiting', 'Waiting for'], ['upcoming', 'Upcoming'], ['fyi', 'FYI'], ['all', 'All items']]],
+  ['Focus', [['today', 'Today'], ['inbox', 'Inbox'], ['next', 'Next actions'], ['waiting', 'Waiting for'], ['upcoming', 'Upcoming'], ['calendar', 'Calendar'], ['fyi', 'FYI'], ['all', 'All items']]],
   ['Knowledge base', [['projects', 'Projects'], ['people', 'People'], ['systems', 'Systems']]],
   ['Reflect', [['review', 'Weekly review'], ['done', 'Done'], ['claude', 'Agent']]]
 ];
@@ -233,6 +237,7 @@ function viewFor() {
     case 'next': return D.views.viewNext();
     case 'waiting': return D.views.viewWaiting();
     case 'upcoming': return D.views.viewUpcoming();
+    case 'calendar': return D.views.viewCalendar();
     case 'fyi': return D.views.viewFyi();
     case 'all': return D.views.viewAll();
     case 'done': return D.views.viewDone();
@@ -275,7 +280,7 @@ function vPalette() {
     bt('Esc', 'dlg-close', { cls: 'sm', attrs: ' aria-label="Close search"' }) + '</div><div class="dlg-b" id="pal-list" role="listbox" aria-label="Results">' + body + '</div>' +
     '<div class="dlg-f" aria-hidden="true"><span>↑ ↓ to move</span><span>Enter to open</span><span>Esc to close</span></div></div></div>';
 }
-var KEYMAP = [['Ctrl K or /', 'Search everything and run commands'], ['N', 'Add an item (quick add)'], ['J  K', 'Move down and up the list'], ['Enter', 'Open the highlighted item'], ['X', 'Mark done or reopen (Undo appears)'], ['A  D', 'Accept or dismiss in the inbox'], ['C', 'Ask the agent about the open item'], ['G then T I N W U F A', 'Go to Today, Inbox, Next, Waiting, Upcoming, FYI, All items'], ['G then P E S R C', 'Go to Projects, People, Systems, Review, Agent'], ['Ctrl Z', 'Undo the last change (outside text boxes)'], ['Esc', 'Close the dialog, then the panel'], ['?', 'This list']];
+var KEYMAP = [['Ctrl K or /', 'Search everything and run commands'], ['N', 'Add an item (quick add)'], ['J  K', 'Move down and up the list'], ['Enter', 'Open the highlighted item'], ['X', 'Mark done or reopen (Undo appears)'], ['A  D', 'Accept or dismiss in the inbox'], ['C', 'Ask the agent about the open item'], ['G then T I N W U L F A', 'Go to Today, Inbox, Next, Waiting, Upcoming, Calendar, FYI, All items'], ['G then P E S R C', 'Go to Projects, People, Systems, Review, Agent'], ['Ctrl Z', 'Undo the last change (outside text boxes)'], ['Esc', 'Close the dialog, then the panel'], ['?', 'This list']];
 function vKeys() {
   return '<div class="dlg-scrim" data-k="dlg-keys" data-act="dlg-bg"><div class="dlg" role="dialog" aria-modal="true" aria-labelledby="keys-h"><div class="dlg-h"><h2 id="keys-h" style="margin:0;flex:1;font-size:16px">Keyboard shortcuts</h2>' +
     '<button type="button" class="xbtn" data-act="dlg-close" aria-label="Close">' + ic('x') + '</button></div><div class="dlg-pad"><div class="kgrid">' +

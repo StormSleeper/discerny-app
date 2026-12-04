@@ -34,15 +34,16 @@ async function poll() {
   } catch (e) { if (D.files.isMoved(e)) { S.moved = true; D.render.render(); } else if (D.files.isPermErr(e)) { S.lost = true; D.render.render(); } }
 }
 
-/* ===================== the Next actions and All items filters ===================== */
+/* ===================== the Next actions, Calendar and All items filters ===================== */
 function setNf(p) { Object.assign(S.nf, p); D.model.lsSet('discerny-next', JSON.stringify(S.nf)); D.render.render(); }
+function setCf(p) { Object.assign(S.cf, p); D.model.lsSet('discerny-calendar', JSON.stringify(S.cf)); calScroll = true; D.render.render(); }
 function setWb(p) { for (var k in p) S.wb[k] = p[k]; D.model.lsSet('discerny-wb', JSON.stringify(S.wb)); D.render.render(); }
 
 /* ===================== acting on a Link ===================== */
 // sets the View's state from the Link, a key it leaves out to its default, and names what this version doesn't know.
 // -> the Side panel's tab for the Item the Link names
 function openState(pairs, withItem) {
-  var keys = D.links.LINK_STATE[S.view] || {}, own = function (o, k) { return Object.prototype.hasOwnProperty.call(o, k); }, tab = 'details', bad = [];
+  var keys = D.links.LINK_STATE[S.view] || {}, own = function (o, k) { return Object.prototype.hasOwnProperty.call(o, k); }, tab = 'details', bad = [], cf = JSON.stringify(S.cf);
   Object.keys(keys).forEach(function (k) { keys[k].set(keys[k].def); });
   pairs.forEach(function (p) {
     var k = p[0], v = p[1], d = own(keys, k) ? keys[k] : null;
@@ -50,6 +51,7 @@ function openState(pairs, withItem) {
     else if (d && (!d.vals || own(d.vals, v))) d.set(d.vals ? d.vals[v] : v);
     else bad.push(k + (v ? '=' + v : ''));
   });
+  if (JSON.stringify(S.cf) !== cf) calScroll = true;
   if (bad.length) D.ops.toastShow('This version doesn’t know ' + bad.join(', ') + ' in this Link, so it opened without ' + (bad.length > 1 ? 'them.' : 'it.'));
   return tab;
 }
@@ -72,7 +74,7 @@ function openLink(link, state) {
   var parts = link.split('/'), it = (parts[1] || '').toUpperCase(), bare = parts[0].toUpperCase(), tab, to;
   if (!it && /^(T|EV)-\d+$/.test(bare)) {
     to = linkTarget(bare);
-    if (to) { go(homeOf(to)); tab = openState(state, true); select(to, { tab: tab }); }
+    if (to) { go(homeOf(to)); tab = openState(state, true); calendarTo(to); select(to, { tab: tab }); }
     else { go('today'); D.ops.toastShow(bare + ' isn’t in this Data folder, so here’s Today.'); openState(state, true); }
     return;
   }
@@ -81,8 +83,17 @@ function openLink(link, state) {
   if (!it) return;
   to = linkTarget(it);
   if (!to) { D.ops.toastShow(it + ' isn’t in this Data folder.'); return; }
+  calendarTo(to);
   select(to, { tab: tab });
   if (named && !onThisView(to)) D.links.nav.offView = to;
+}
+// where the Event is in the list the Calendar View would have it on, -1 when a filter hides it
+function calendarAt(id) { return D.model.calendarEvents(D.model.isArchived(id)).map(function (e) { return e.id; }).indexOf(id); }
+// on the Calendar View, shows the Event where it is: among the rest, or in the archive, loading that as far as its row
+function calendarTo(id) {
+  if (S.view !== 'calendar' || kindOf(id) !== 'EV') return;
+  S.calOld = D.model.isArchived(id); S.scrollRow = id;
+  if (S.calOld) S.doneLimit = Math.max(S.doneLimit, 60 * Math.ceil((calendarAt(id) + 1) / 60));
 }
 // -> whether the View the Link names is the one that opened
 function openView(link) {
@@ -112,6 +123,8 @@ function go(view, entity) {
   S.view = view; S.entity = entity || null;
   S.panel = false; S.sel = null; S.cur = null; S.dismissFor = null; S.dupFor = null; S.mergeFor = null; S.confirm = null; S.adding = null; S.linkQ = ''; S.tab = 'details'; S.editAsk = null; S.dialog = null;
   if (changed) { S.eq = ''; S.pq = ''; S.pf = 'all'; S.psort = 'name'; S.doneLimit = 60; }
+  S.calOld = false;
+  if (!D.links.nav.landing) calScroll = true;
   D.links.nav.autoOpen = null; D.links.nav.offView = null;
   if (view === 'inbox' && !D.model.isDrawer()) { var l = D.model.inboxList(); if (l.length) { S.sel = D.links.nav.autoOpen = l[0].id; S.panel = true; S.cur = l[0].id; } }
   if (changed) { var m = document.getElementById('main'); if (m) m.scrollTop = 0; S.scrolled = false; }
@@ -144,22 +157,45 @@ function closePanel() {
   if (id && inRows(id) && document.querySelector('.main [data-row="' + id + '"] .t')) D.render.focusLater('.main [data-row="' + id + '"] .t');
   else D.render.render();
 }
+// clear of the View's header, which stays in view above the rows
+function scrollTo(el, block) {
+  var m = document.getElementById('main'), h = document.querySelector('.main .head');
+  if (m && h) m.style.scrollPaddingTop = h.offsetHeight + 'px';
+  if (el && el.scrollIntoView) el.scrollIntoView({ block: block });
+}
+// The Calendar View opens at today, and the archive at its top: when it wasn't what the last draw showed, or calScroll asks.
+// Any other draw leaves the page where the User has scrolled it.
+var calScroll = false, calDrawn = '';
+function scrollCalendar() {
+  if (!S.ready || !S.m) return;
+  var now = S.view !== 'calendar' ? '' : S.calOld ? 'archive' : 'days', m = document.getElementById('main');
+  if (now && (calScroll || now !== calDrawn)) {
+    if (now === 'archive') { if (m) m.scrollTop = 0; }
+    else scrollTo(document.querySelector('.main [data-k="s-c-' + D.model.todayStr() + '"]'), 'start');
+  }
+  calScroll = false; calDrawn = now;
+}
 function rowIds() {
   var out = [];
   document.querySelectorAll('.main [data-row]').forEach(function (el) { var id = el.getAttribute('data-row'); if (out.indexOf(id) < 0) out.push(id); });
   return out;
 }
 function neighbour(id) { var r = rowIds(), k = r.indexOf(id); if (k < 0) return null; return r[k + 1] || r[k - 1] || null; }
+// where in the Calendar View's rows the first Event from today on is, or would be
+function fromToday(rows) {
+  var t = D.model.todayStr(), d = D.model.calendarDays().filter(function (x) { return x.events.length && (!x.day || x.day >= t); })[0];
+  return d ? rows.indexOf(d.events[0].id) : rows.length;
+}
 function moveCursor(step) {
   var rows = rowIds();
   if (!rows.length) return;
   var cur = S.cur && rows.indexOf(S.cur) >= 0 ? S.cur : (S.sel && rows.indexOf(S.sel) >= 0 ? S.sel : null);
-  var k = cur ? rows.indexOf(cur) + step : (step > 0 ? 0 : rows.length - 1);
+  var k = cur ? rows.indexOf(cur) + step : S.view === 'calendar' && !S.calOld ? fromToday(rows) + (step > 0 ? 0 : -1) : (step > 0 ? 0 : rows.length - 1);
   k = Math.max(0, Math.min(rows.length - 1, k));
   S.cur = rows[k];
   S.scrollRow = rows[k];
   var rowEl = document.querySelector('.main [data-row="' + rows[k] + '"]');
-  if (rowEl && rowEl.scrollIntoView) rowEl.scrollIntoView({ block: 'nearest' });
+  scrollTo(rowEl, 'nearest');
   if (S.panel && S.sel && inRows(S.sel)) { select(rows[k], { move: true, focus: '.main [data-row="' + rows[k] + '"] .t' }); return; }
   D.render.focusLater('.main [data-row="' + rows[k] + '"] .t');
 }
@@ -404,7 +440,12 @@ var ACT = {
   open: function (el) { var id = did(el); if (inRows(id)) { if (S.panel && S.sel === id && !D.model.isDrawer()) { D.render.focusLater('#panel-top'); return; } select(id); } else goAny(id); },
   any: function (el) { goAny(did(el)); },
   'any-page': function (el) { goAny(did(el)); },
-  'home-view': function (el) { var id = did(el); go(homeOf(id)); select(id); },
+  'home-view': function (el) {
+    var id = did(el);
+    go(homeOf(id));
+    if (S.view === 'calendar' && calendarAt(id) < 0) Object.assign(S.cf, { kind: '', prj: '' });
+    calendarTo(id); select(id);
+  },
   person: function (el) { if (did(el)) go('person', did(el)); },
   ent: function (el) { goAny(did(el)); },
   close: function () { closePanel(); },
@@ -545,6 +586,11 @@ var ACT = {
   'add-open': function (el) { S.adding = dvv(el); S.addName = ''; S.addGrp = ''; S.addType = ''; D.render.focusLater('#add-name'); },
   'add-cancel': function () { S.adding = null; D.render.render(); },
   'review-reset': function () { D.model.lsSet('discerny-review', JSON.stringify({ week: D.model.isoWeek(D.model.todayStr()), done: {} })); D.render.render(); },
+  'cal-show': function (el) {
+    var old = dvv(el) === 'archive';
+    if (old !== S.calOld) { S.panel = false; S.sel = null; }
+    S.calOld = old; S.doneLimit = 60; S.cur = null; D.render.render();
+  },
   'done-more': function () { S.doneLimit += 60; D.render.render(); },
   'edit-ent': function (el) { select(did(el)); },
   'ask-ent': function (el) { select(did(el), { tab: 'claude', focus: '#f-composer' }); },
@@ -642,6 +688,8 @@ var CH = {
   'wb-tag': function (el) { setWb({ tag: el.value }); },
   'nf-prj': function (el) { setNf({ prj: el.value }); },
   'nf-tag': function (el) { setNf({ tag: el.value }); },
+  'cf-kind': function (el) { setCf({ kind: el.value }); },
+  'cf-prj': function (el) { setCf({ prj: el.value }); },
   'qa-urg': function (el) { S.qaUrg = el.value; D.render.render(); },
   addType: function (el) { S.addType = el.value; }
 };
@@ -837,7 +885,7 @@ function trapTab(ev) {
   if (ev.shiftKey && document.activeElement === first) { ev.preventDefault(); last.focus(); }
   else if (!ev.shiftKey && document.activeElement === last) { ev.preventDefault(); first.focus(); }
 }
-var GO_KEYS = { t: 'today', i: 'inbox', n: 'next', w: 'waiting', u: 'upcoming', f: 'fyi', a: 'all', p: 'projects', e: 'people', s: 'systems', r: 'review', c: 'claude', d: 'done' };
+var GO_KEYS = { t: 'today', i: 'inbox', n: 'next', w: 'waiting', u: 'upcoming', l: 'calendar', f: 'fyi', a: 'all', p: 'projects', e: 'people', s: 'systems', r: 'review', c: 'claude', d: 'done' };
 function onKey(ev) {
   var t = ev.target;
   var kd = t && t.closest ? t.closest('[data-kd]') : null;
@@ -967,10 +1015,11 @@ D.input = {
 };
 // The page-meaning half of drawing, set off by render after each frame.
 D.files.install('afterDraw', function () {
+  scrollCalendar();
   if (S.scrollRow) {
     var r = document.querySelector('.main [data-row="' + S.scrollRow + '"]');
     S.scrollRow = null;
-    if (r && r.scrollIntoView) r.scrollIntoView({ block: 'nearest' });
+    scrollTo(r, 'nearest');
   }
   if (D.links.nav.offView && document.querySelector('.main [data-row="' + D.links.nav.offView + '"], .main [data-k="ack-' + D.links.nav.offView + '"]')) { D.links.nav.offView = null; D.render.render(); }
   var n = S.ready && S.m ? D.model.inboxCount() : 0, h1 = document.getElementById('page-title');

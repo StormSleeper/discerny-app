@@ -24,7 +24,7 @@ How the GTD steps map onto Discerny:
 | Clarify | You clarify each proposal in the UI's inbox: correct a new item if need be, then accept or dismiss it; answer Yes or No to a proposed relationship, person, email address or Priority person; acknowledge new meetings and the news a skill added, or undo a change it made to a Due date, status or person |
 | Organise | Items carry a type, urgency, person, project and tags; people, projects and systems have their own records, with relationships between them |
 | Reflect | Weekly review page |
-| Engage | Today, Next actions, Waiting for and Upcoming views, and an All items page that groups, sorts, filters and searches everything open |
+| Engage | Today, Next actions, Waiting for and Upcoming views, a Calendar view of your meetings, focus blocks and personal events, and an All items page that groups, sorts, filters and searches everything open |
 
 ## Works with any agent and any connector
 
@@ -88,10 +88,10 @@ Every view in the UI, and every item you open in the side panel, has a short Lin
 
 | Link | Opens |
 |---|---|
-| `today`, `next-actions`, `waiting-for` | That view, named as you see it |
+| `today`, `next-actions`, `waiting-for`, `calendar` | That view, named as you see it |
 | `PRJ-0003`, `P-0007`, `SYS-0002` | That project's, person's or system's page |
 | `T-0142` | That item, on the view it belongs on |
-| `EV-0003` | That meeting or other event in your calendar |
+| `EV-0003` | That meeting or other event, on the Calendar view |
 | `waiting-for/T-0142` | That item, on that view |
 | `next-actions?group=kind` | That view as you had set it up: its search, filters, grouping and sorting, and the side panel's tab |
 
@@ -139,7 +139,7 @@ A Link's view and item keep working in later versions of the app. If the item ha
 | `new_discerny_repo/` | The blank starter files a new data folder is copied from |
 | `config.toml` | The app folder's settings, per computer. Settings for how your data is read are in `SETTINGS.toml`, in your data folder. `data_folder` says where your data folder is, so your agent and the skills can find it; `discern connect` and `discern new` write it, and leave the rest of the file as you wrote it |
 
-`discerny.html`, with `ui/`, is the UI: Today, Inbox, Next actions, Waiting for, Upcoming, FYI, All items, Projects, People, Systems, Weekly review, Done and an Agent page, with search (Ctrl K), undo and dark mode.
+`discerny.html`, with `ui/`, is the UI: Today, Inbox, Next actions, Waiting for, Upcoming, Calendar, FYI, All items, Projects, People, Systems, Weekly review, Done and an Agent page, with search (Ctrl K), undo and dark mode.
 
 When a task or a proposal turns out to need a series of tasks, open it and choose *Convert to Deliverable*. That makes a project of type deliverable, with the item's title, description, URLs and related systems, and the people on the item named in its description. The item stays as the deliverable's first task, to define its scope. Undo puts everything back.
 

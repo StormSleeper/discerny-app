@@ -11,24 +11,24 @@ function viewToday() {
   var dueToday = D.model.sortByDue(open.filter(function (i) { var d = dueOf(i.meta); return D.model.isDay(d) && D.model.dd(d) === 0; }));
   var planned = D.model.sortItems(open.filter(function (i) { return !D.model.isDay(dueOf(i.meta)) && i.meta.urgency === 'today'; }));
   var horizon = D.model.addWorkdays(D.model.todayStr(), 3);
-  var events = D.model.comingEvents(), today = events.filter(function (e) { return D.model.evDay(e) === D.model.todayStr(); });
+  var meetings = D.model.comingMeetings(), today = meetings.filter(function (e) { return D.model.evDay(e) === D.model.todayStr(); });
   var coming = D.model.sortByDay(open.filter(function (i) { var d = dueOf(i.meta); return D.model.isDay(d) && D.model.dd(d) > 0 && d.slice(0, 10) <= horizon; })
-    .concat(events.filter(function (e) { return today.indexOf(e) < 0 && D.model.evDay(e) <= horizon; })));
+    .concat(meetings.filter(function (e) { return today.indexOf(e) < 0 && D.model.evDay(e) <= horizon; })));
   var b = '';
   if (overdue.length) b += D.views.vSec('overdue', 'Overdue', D.views.rowsOf(overdue, { snooze: true }));
-  if (today.length) b += D.views.vSec('cal', 'In your calendar', D.views.rowsOf(today, { timeFirst: true, hideWhen: true }), { hint: 'still to come today' });
+  if (today.length) b += D.views.vSec('cal', 'Meetings', D.views.rowsOf(today, { timeFirst: true, hideWhen: true }), { hint: 'still to come today' });
   b += D.views.vSec('duetoday', 'Due today', D.views.rowsOf(dueToday, { timeFirst: true }), { empty: 'Nothing is due today.' });
   if (planned.length) b += D.views.vSec('planned', 'Planned for today', D.views.rowsOf(planned), { hint: 'marked Today, no date set' });
   b += D.views.vSec('coming', 'Coming up', D.views.rowsOf(coming), { hint: 'next 3 working days', empty: 'Nothing dated in the next 3 working days.', link: D.views.lk('See everything upcoming', 'go', { v: 'upcoming' }) });
   var sub = [D.model.fmtLong(D.model.todayStr())];
   if (overdue.length) sub.push(overdue.length + ' overdue');
-  if (today.length) sub.push(today.length + ' in your calendar');
+  if (today.length) sub.push(D.model.plural(today.length, 'meeting'));
   sub.push(dueToday.length + ' due today', coming.length + ' coming up');
   return { title: 'Today', sub: sub.join(' · '), qa: true, cards: true, body: '<div class="list">' + b + '</div>' };
 }
 function vCards() {
   var open = D.model.openList(), now = D.model.nowStamp(), day = D.model.todayStr();
-  var meetings = D.model.comingEvents().filter(D.model.isMeeting), left = meetings.filter(function (e) { return D.model.evDay(e) === day; }).length;
+  var meetings = D.model.comingMeetings(), left = meetings.filter(function (e) { return D.model.evDay(e) === day; }).length;
   var over = D.model.allEvents().some(function (e) { return D.model.isMeeting(e) && evLastDay(e) === day && evPast(e, now) && e.meta.status !== 'cancelled' && e.meta.response !== 'declined'; });
   // the next to begin, or else the one that is on now
   var nextM = meetings.filter(function (e) { return evStart(e) > now; })[0], onM = nextM || meetings[0];
@@ -175,12 +175,16 @@ function viewInbox() {
   };
 }
 // the project and tag dropdowns over a list, f holding what is chosen. One the folder doesn't have is still offered, so it shows and can be cleared
-function vFilters(pre, f) {
-  var prjs = D.model.entsOf('PRJ').map(function (p) { return p.meta.id; }).filter(Boolean), tags = D.model.allTags();
+function vPrjFilter(pre, f) {
+  var prjs = D.model.entsOf('PRJ').map(function (p) { return p.meta.id; }).filter(Boolean);
   if (f.prj && prjs.indexOf(f.prj) < 0) prjs.push(f.prj);
-  if (f.tag && tags.indexOf(f.tag) < 0) tags.push(f.tag);
   var po = prjs.map(function (p) { return [p, D.model.prjName(p)]; }).sort(function (a, b) { return a[1].localeCompare(b[1]); });
-  return '<label class="sr" for="' + pre + '-prj">Show only one project</label><select id="' + pre + '-prj" class="in prj" data-ch="' + pre + '-prj">' + D.views.opts([['', 'All projects']].concat(po), f.prj) + '</select>' +
+  return '<label class="sr" for="' + pre + '-prj">Show only one project</label><select id="' + pre + '-prj" class="in prj" data-ch="' + pre + '-prj">' + D.views.opts([['', 'All projects']].concat(po), f.prj) + '</select>';
+}
+function vFilters(pre, f) {
+  var tags = D.model.allTags();
+  if (f.tag && tags.indexOf(f.tag) < 0) tags.push(f.tag);
+  return vPrjFilter(pre, f) +
     '<label class="sr" for="' + pre + '-tag">Show only one tag</label><select id="' + pre + '-tag" class="in" data-ch="' + pre + '-tag">' + D.views.opts([['', 'All tags']].concat(tags.map(function (t) { return [t, '#' + t]; })), f.tag) + '</select>';
 }
 // the chosen filters as core reads them: a project counts the projects under it, as its own page does
@@ -233,8 +237,8 @@ function viewWaiting() {
 function viewUpcoming() {
   var list = D.model.openList().filter(function (i) { return D.model.isDay(dueOf(i.meta)) && i.meta.type !== 'fyi'; });
   var overdue = D.model.sortByDue(list.filter(function (i) { return isOverdue(i, D.model.todayStr()); }));
-  var days = {}, order = [], events = D.model.comingEvents(), dated = list.filter(function (i) { return D.model.dd(dueOf(i.meta)) >= 0; });
-  D.model.sortByDay(dated.concat(events)).forEach(function (x) { var k = kindOf(x.id) === 'EV' ? D.model.evDay(x) : x.meta['due-date']; if (!days[k]) { days[k] = []; order.push(k); } days[k].push(x); });
+  var days = {}, order = [], meetings = D.model.comingMeetings(), dated = list.filter(function (i) { return D.model.dd(dueOf(i.meta)) >= 0; });
+  D.model.sortByDay(dated.concat(meetings)).forEach(function (x) { var k = kindOf(x.id) === 'EV' ? D.model.evDay(x) : x.meta['due-date']; if (!days[k]) { days[k] = []; order.push(k); } days[k].push(x); });
   var b = '';
   if (overdue.length) b += D.views.vSec('u-overdue', 'Overdue', D.views.rowsOf(overdue, { snooze: true }));
   order.forEach(function (k) {
@@ -243,8 +247,35 @@ function viewUpcoming() {
   });
   var undated = D.model.nextList().filter(function (i) { return !D.model.isDay(dueOf(i.meta)); }).length;
   if (undated) b += D.views.vSec('u-nodate', 'No date', [], { count: '', hint: D.model.plural(undated, 'action') + ' with no due date', link: D.views.lk('Open Next actions', 'go', { v: 'next' }) });
-  if (!b) b = D.views.vSec('u-none', 'Nothing dated', [], { count: '', empty: 'Nothing is due, and nothing is in your calendar.' });
-  return { title: 'Upcoming', sub: D.model.plural(dated.length, 'dated item') + ' and ' + D.model.plural(events.length, 'event') + ', by day', body: '<div class="list">' + b + '</div>' };
+  if (!b) b = D.views.vSec('u-none', 'Nothing dated', [], { count: '', empty: 'Nothing is due, and you have no meetings coming up.' });
+  return { title: 'Upcoming', sub: D.model.plural(dated.length, 'dated item') + ' and ' + D.model.plural(meetings.length, 'meeting') + ', by day', body: '<div class="list">' + b + '</div>' };
+}
+// Its filters and the switch to the archive are in the header, which stays in view: the page opens at today, part way down.
+function viewCalendar() {
+  var old = S.calOld, all = D.model.calendarEvents(old), narrowed = S.cf.kind || S.cf.prj;
+  var tools = '<div class="seg" role="group" aria-label="Show">' + [['', 'Calendar'], ['archive', 'Archive']].map(function (x) {
+    return '<button type="button" data-act="cal-show" data-v="' + x[0] + '"' + D.views.pressed(old === (x[0] === 'archive')) + '>' + x[1] + '</button>';
+  }).join('') + '</div><label class="sr" for="cf-kind">Show only one kind of event</label><select id="cf-kind" class="in" data-ch="cf-kind">' + D.views.opts([['', 'All kinds']].concat(Object.keys(D.model.EV_WORD).map(function (k) { return [k, D.model.EV_WORD[k] + 's']; })), S.cf.kind) + '</select>' + vPrjFilter('cf', S.cf);
+  if (old) return { title: 'Calendar', sub: D.model.plural(all.length, 'archived event') + ' · newest first', tools: tools, body: '<div class="list">' + vArchive(all, narrowed) + '</div>' };
+  var t = D.model.todayStr(), ahead = 0, past = 0;
+  var b = D.model.calendarDays().map(function (d) {
+    var k = d.day, n = k ? D.model.dd(k) : 0;
+    if (k && k < t) past += d.events.length; else ahead += d.events.length;
+    var title = k ? (n === 0 ? 'Today, ' : n === 1 ? 'Tomorrow, ' : n === -1 ? 'Yesterday, ' : '') + D.model.fmtLong(k) : 'No date';
+    return D.views.vSec('c-' + (k || 'nodate'), title, D.views.rowsOf(d.events, { timeFirst: !!k, hideWhen: true, calendar: true }), { count: '', empty: all.length ? 'Nothing today.' : narrowed ? 'Nothing matches.' : 'Nothing is in your calendar.' });
+  }).join('');
+  return { title: 'Calendar', sub: D.model.plural(ahead, 'event') + ' from today' + (past ? ' · ' + past + ' earlier' : ''), tools: tools, body: '<div class="list">' + b + '</div>' };
+}
+// the archive, loaded in lots as Done is
+function vArchive(list, narrowed) {
+  var groups = [];
+  list.slice(0, S.doneLimit).forEach(function (e) {
+    var x = D.model.isDay(evStart(e)) ? D.model.pd(evStart(e)) : null, k = x ? D.model.MONL[x.getMonth()] + ' ' + x.getFullYear() : 'Undated', g = groups[groups.length - 1];
+    if (!g || g.k !== k) groups.push(g = { k: k, events: [] });
+    g.events.push(e);
+  });
+  if (!list.length) return D.views.vSec('a-none', 'Archive', [], { count: '', empty: narrowed ? 'Nothing matches.' : 'Events move here once they ended more than 30 days ago.' });
+  return groups.map(function (g) { return D.views.vSec('a-' + g.k, g.k, D.views.rowsOf(g.events, { calendar: true })); }).join('') + vMore(list.length);
 }
 function viewFyi() {
   var l = D.model.sortItems(D.model.openList().filter(function (i) { return i.meta.type === 'fyi'; }));
@@ -274,6 +305,11 @@ function viewAll() {
   var sub = narrowed ? [D.model.plural(n, 'open item') + ' match' + (n === 1 ? 'es' : '')].concat(extra).join(' · ') : D.model.plural(n, 'open item');
   return { title: 'All items', sub: sub, tools: tools, qa: true, body: bar + '<div class="list">' + b + '</div>' };
 }
+// for a list of n that shows its first S.doneLimit
+function vMore(n) {
+  var rest = n - S.doneLimit;
+  return rest > 0 ? '<div class="toolbar">' + D.views.bt('Show ' + Math.min(60, rest) + ' more', 'done-more') + '<span class="hint">' + rest + ' older not shown</span></div>' : '';
+}
 function viewDone() {
   var list = S.m.done.items.slice().sort(function (a, b) { return String(b.meta['done-date'] || '').localeCompare(String(a.meta['done-date'] || '')) || (a.id < b.id ? 1 : -1); });
   var mon = D.model.mondayOf(D.model.todayStr()), last = D.model.addDays(mon, -7), groups = [], idx = {};
@@ -288,13 +324,13 @@ function viewDone() {
   });
   var b = groups.map(function (g) { return D.views.vSec('d-' + g.k, g.k, D.views.rowsOf(g.items)); }).join('');
   if (!list.length) b = D.views.vSec('d-none', 'Nothing yet', [], { count: '', empty: 'Completed tasks appear here.' });
-  if (list.length > S.doneLimit) b += '<div class="toolbar">' + D.views.bt('Show ' + Math.min(60, list.length - S.doneLimit) + ' more', 'done-more') + '<span class="hint">' + (list.length - S.doneLimit) + ' older not shown</span></div>';
+  b += vMore(list.length);
   return { title: 'Done', sub: D.model.plural(list.length, 'completed item') + ' · newest first · untick one to reopen it', body: '<div class="list">' + b + '</div>' };
 }
 
 Object.assign(D.views, {
   viewToday: viewToday, vCards: vCards, vQuick: vQuick, vItemChanges: vItemChanges, viewInbox: viewInbox,
-  viewNext: viewNext, viewWaiting: viewWaiting, viewUpcoming: viewUpcoming, viewFyi: viewFyi, viewAll: viewAll,
+  viewNext: viewNext, viewWaiting: viewWaiting, viewUpcoming: viewUpcoming, viewCalendar: viewCalendar, viewFyi: viewFyi, viewAll: viewAll,
   viewDone: viewDone
 });
 })();

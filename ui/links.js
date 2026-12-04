@@ -8,7 +8,7 @@ var S = D.model.S;
 // A Link is the page's hash after "#/": a View's Link name, or a Record's ID for its page, then "/" and the ID of
 // the Item open in the Side panel, if the User opened one, then the View's state after "?" as key=value pairs. Link names
 // last across versions, so they are kept apart from the code's own View names by this two-way table.
-var LINK_VIEW = { today: 'today', inbox: 'inbox', 'next-actions': 'next', 'waiting-for': 'waiting', upcoming: 'upcoming', fyi: 'fyi', 'all-items': 'all', done: 'done', projects: 'projects', people: 'people', systems: 'systems', 'weekly-review': 'review', agent: 'claude' };
+var LINK_VIEW = { today: 'today', inbox: 'inbox', 'next-actions': 'next', 'waiting-for': 'waiting', upcoming: 'upcoming', calendar: 'calendar', fyi: 'fyi', 'all-items': 'all', done: 'done', projects: 'projects', people: 'people', systems: 'systems', 'weekly-review': 'review', agent: 'claude' };
 var VIEW_LINK = {};
 Object.keys(LINK_VIEW).forEach(function (k) { VIEW_LINK[LINK_VIEW[k]] = k; });
 var RECORD_VIEW = { P: 'person', PRJ: 'project', SYS: 'system' };
@@ -22,6 +22,11 @@ var LINK_STATE = {
     group: stateKey(function () { return S.group; }, function (v) { S.group = v; }, 'project', { project: 'project', kind: 'kind', 'one-list': 'none' }),
     project: stateKey(function () { return S.nf.prj; }, function (v) { S.nf.prj = v.toUpperCase(); }, ''),
     tag: stateKey(function () { return S.nf.tag; }, function (v) { S.nf.tag = v; }, '')
+  },
+  calendar: {
+    kind: stateKey(function () { return S.cf.kind; }, function (v) { S.cf.kind = v; }, '', { all: '', meeting: 'meeting', focus: 'focus', personal: 'personal' }),
+    project: stateKey(function () { return S.cf.prj; }, function (v) { S.cf.prj = v.toUpperCase(); }, ''),
+    show: stateKey(function () { return S.calOld; }, function (v) { S.calOld = v; }, false, { calendar: false, archive: true })
   },
   all: {
     q: stateKey(function () { return S.wq; }, function (v) { S.wq = v; D.model.forceClear('wb-q'); }, ''),

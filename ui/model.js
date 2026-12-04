@@ -37,6 +37,7 @@ var S = {
   group: lsGet('discerny-group', 'project'), pf: 'all', pq: '', psort: 'name', pgroup: lsGet('discerny-pgroup', 'none'),
   wb: Object.assign({ group: 'none', sort: 'id', prj: '', tag: '' }, savedWb()), wq: '',
   nf: Object.assign({ prj: '', tag: '' }, lsJson('discerny-next', {})),
+  cf: Object.assign({ kind: '', prj: '' }, lsJson('discerny-calendar', {})), calOld: false,
   qa: '', qaType: null, qaMore: false, qaUrg: '', qaDesc: '', palette: false, palQ: '', palI: 0, dialog: null,
   composer: {}, introOn: {}, subDraft: '', cmtDraft: '', cmtEdit: null, cmtEditText: '', tagDraft: '', waitFor: null, newPrj: '', linkQ: '', linkMode: 'related', linkKind: 'All', linkDone: false, sysQ: '', suggestOn: {},
   dismissFor: null, dupFor: null, dupQ: '', mergeFor: null, mergeQ: '', snoozeFor: null, confirm: null, editAsk: null, editAskText: '', adding: null, addName: '', addGrp: '', addType: '',
@@ -216,7 +217,7 @@ function listName(i) {
 }
 // the View a bare Item or Event ID opens on: an FYI that is also waiting goes to its own View
 function homeView(i) {
-  if (kindOf(i.id) === 'EV') return 'upcoming';
+  if (kindOf(i.id) === 'EV') return 'calendar';
   var w = whereOf(i.id);
   if (w === 'inbox') return 'inbox';
   if (w === 'done') return 'done';
@@ -555,24 +556,46 @@ function evAway(ev) {
   return last < 0 ? (last === -1 ? 'yesterday' : -last + ' days ago') : relDays(Math.max(n, 0));
 }
 function evBefore(a, b) { var x = evStart(a), y = evStart(b); return x < y ? -1 : x > y ? 1 : a.id < b.id ? -1 : 1; }
-// The Events a View that looks ahead shows, in the order they come: not the past, cancelled or declined ones
-function comingEvents() {
+// The Meetings a View that looks ahead shows, in the order they come: not the past, cancelled or declined ones. Other Events are on the Calendar View only.
+function comingMeetings() {
   var now = nowStamp();
-  return allEvents().filter(function (e) { return isDay(evStart(e)) && !evPast(e, now) && e.meta.status !== 'cancelled' && e.meta.response !== 'declined'; }).sort(evBefore);
+  return allEvents().filter(function (e) { return isMeeting(e) && isDay(evStart(e)) && !evPast(e, now) && e.meta.status !== 'cancelled' && e.meta.response !== 'declined'; }).sort(evBefore);
 }
 // the day such a View puts an Event under: its first, or today once it has begun
 function evDay(ev) { var d = evStart(ev).slice(0, 10), t = todayStr(); return d < t ? t : d; }
-// an Event's times under that day: "10:00 to 11:00", "All day", or "Until Wed 11 Mar" for one that began on an earlier day
+// on now, having begun on an earlier day
+function evRunning(ev) { var s = evStart(ev), last = evLastDay(ev); return isDay(s) && dd(s) < 0 && isDay(last) && dd(last) >= 0 && !evPast(ev, nowStamp()); }
+// an Event's times under its day: "10:00 to 11:00", "All day", or "Until Wed 11 Mar" for one that began on an earlier day and isn't over
 function evTimes(ev) {
   var s = evStart(ev), e = evEnd(ev), many = evLastDay(ev) > s.slice(0, 10), to = many ? fmtDT(e) : timeOf(e);
-  if (many && dd(s) < 0) return 'Until ' + to;
+  if (evRunning(ev)) return 'Until ' + to;
   return (timeOf(s) || 'All day') + (to ? ' to ' + to : '');
+}
+// The Calendar View's Events under its filters, in the order it lists them: the archive's, the newest first, or all the others as they come. A project counts those under it.
+function calendarEvents(old) {
+  var f = { prjs: S.cf.prj ? entDesc(S.cf.prj) : null };
+  var dated = function (e) { return isDay(evStart(e)); };
+  var l = allEvents().filter(function (e) { return isArchived(e.id) === old && (!S.cf.kind || e.meta.kind === S.cf.kind) && inFilter(e, f); }).sort(evBefore);
+  return old ? l.filter(dated).reverse().concat(l.filter(function (e) { return !dated(e); })) : l;
+}
+// The days of the Calendar View -> [{day, events}], today always among them, and last the Events with no day that can be read, under ''.
+// An Event is there once: under its first day, or today while it is on.
+function calendarDays() {
+  var t = todayStr(), by = {};
+  by[t] = [];
+  calendarEvents(false).forEach(function (e) {
+    var d = evStart(e).slice(0, 10);
+    if (!isDay(d)) d = '';
+    else if (evRunning(e)) d = t;
+    (by[d] = by[d] || []).push(e);
+  });
+  return Object.keys(by).sort(function (a, b) { return !a ? 1 : !b ? -1 : a < b ? -1 : 1; }).map(function (d) { return { day: d, events: by[d] }; });
 }
 // when an Item or Event is, as a row says it: "Tomorrow 10:00"
 function dayLabel(x) {
   if (kindOf(x.id) !== 'EV') return when(x).label;
   var s = evStart(x), n = dd(s), t = timeOf(s);
-  if (n < 0 && dd(evLastDay(x)) >= 0) return evTimes(x);
+  if (evRunning(x)) return evTimes(x);
   return (n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : fmt(s)) + (t ? ' ' + t : '');
 }
 // Items and Events by day and time, those with no time first
@@ -657,7 +680,7 @@ function forceClear(id) { forced.add(id); }
 /* ===================== search everything ===================== */
 var CMDS = [
   ['Go to Today', 'go', 'today'], ['Go to Inbox', 'go', 'inbox'], ['Go to Next actions', 'go', 'next'], ['Go to Waiting for', 'go', 'waiting'],
-  ['Go to Upcoming', 'go', 'upcoming'], ['Go to FYI', 'go', 'fyi'], ['Go to All items', 'go', 'all'], ['Go to Projects', 'go', 'projects'], ['Go to People', 'go', 'people'],
+  ['Go to Upcoming', 'go', 'upcoming'], ['Go to Calendar', 'go', 'calendar'], ['Go to FYI', 'go', 'fyi'], ['Go to All items', 'go', 'all'], ['Go to Projects', 'go', 'projects'], ['Go to People', 'go', 'people'],
   ['Go to Systems', 'go', 'systems'], ['Start the weekly review', 'go', 'review'], ['Go to Done', 'go', 'done'], ['Open the agent queue', 'go', 'claude'],
   ['Add an item', 'cmd', 'quickadd'], ['Appearance: follow Windows', 'cmd', 'theme-system'], ['Appearance: light', 'cmd', 'theme-light'], ['Appearance: dark', 'cmd', 'theme-dark'],
   ['Sidebar: expand or collapse', 'cmd', 'side'], ['Keyboard shortcuts', 'cmd', 'keys'], ['Read the folder again', 'cmd', 'sync']
@@ -666,7 +689,7 @@ function searchAll(qs) {
   var words = String(qs || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
   var groups = [];
   var cmds = CMDS.map(function (c) { return { label: c[0], sub: 'Command', id: '', act: c[1], arg: c[2] }; });
-  if (!words.length) { groups.push({ title: 'Jump to', items: cmds.slice(0, 12) }); return groups; }
+  if (!words.length) { groups.push({ title: 'Jump to', items: cmds.slice(0, 13) }); return groups; }
   var has = function (hay) { var toks = tokensOf(hay); return words.every(function (w) { return toks.some(function (t) { return t.indexOf(w) === 0; }); }); };
   var tasks = [];
   [['open', S.m.tasks.items], ['inbox', S.m.inbox.items], ['done', S.m.done.items]].forEach(function (src) {
@@ -734,7 +757,7 @@ D.model = {
   textOf: textOf, suggestions: suggestions,
   cleanTitle: cleanTitle, cleanName: cleanName, parseQuick: parseQuick, TYPE_WORD: TYPE_WORD, QA_TYPES: QA_TYPES,
   counts: counts, reviewState: reviewState, reviewSteps: reviewSteps,
-  changeCards: changeCards, inboxCount: inboxCount, ackItems: ackItems, EV_WORD: EV_WORD, isMeeting: isMeeting, evSpan: evSpan, evAway: evAway, evBefore: evBefore, comingEvents: comingEvents, evDay: evDay, evTimes: evTimes, dayLabel: dayLabel, sortByDay: sortByDay, meetingsOn: meetingsOn, prjMeetings: prjMeetings, newEvents: newEvents, canDelete: canDelete, wasTask: wasTask, fromCalendar: fromCalendar, undosOf: undosOf,
+  changeCards: changeCards, inboxCount: inboxCount, ackItems: ackItems, EV_WORD: EV_WORD, isMeeting: isMeeting, evSpan: evSpan, evAway: evAway, evBefore: evBefore, comingMeetings: comingMeetings, evDay: evDay, evTimes: evTimes, calendarEvents: calendarEvents, calendarDays: calendarDays, dayLabel: dayLabel, sortByDay: sortByDay, meetingsOn: meetingsOn, prjMeetings: prjMeetings, newEvents: newEvents, canDelete: canDelete, wasTask: wasTask, fromCalendar: fromCalendar, undosOf: undosOf,
   changesOn: changesOn, changeByLine: changeByLine, relOf: relOf, CHANGE_WORD: CHANGE_WORD, changeVal: changeVal,
   canSnooze: canSnooze, prjName: prjName, cur: cur, recOf: recOf, commentAt: commentAt, personOf: personOf,
   entSnapshot: entSnapshot,

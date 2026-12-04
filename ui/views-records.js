@@ -37,7 +37,7 @@ function entTools(id) {
   return D.views.bt('Edit details', 'edit-ent', { id: id, icon: 'edit' }) + D.views.bt('Ask agent', 'ask-ent', { id: id, icon: 'claude' });
 }
 // the Meetings a Project can count on: not a cancelled or declined one
-function onAhead(list) { var on = D.model.comingEvents(); return list.filter(function (e) { return on.indexOf(e) >= 0; }); }
+function onAhead(list) { var on = D.model.comingMeetings(); return list.filter(function (e) { return on.indexOf(e) >= 0; }); }
 // the Project's next date: an open Item's Due date or a Meeting, whichever comes first
 function nextDated(open, meetings) { return D.model.sortByDay(open.filter(function (i) { var d = dueOf(i.meta); return D.model.isDay(d) && D.model.dd(d) >= 0; }).concat(meetings))[0]; }
 function viewProject(id) {

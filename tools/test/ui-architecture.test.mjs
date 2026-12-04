@@ -1600,12 +1600,12 @@ test('search finds Events in both files, by their title, their people and their 
   assert.deepEqual(M.searchAll('supplier review').filter(g => g.title === 'Tasks'), []);
 });
 
-test('the page has no Meeting among its Types, and a Meeting\'s View is Upcoming', async () => {
+test('the page has no Meeting among its Types, and an Event\'s View is the Calendar', async () => {
   const t = await opened({ folder: calendarFolder() }), M = t.D.model;
   assert.deepEqual(M.QA_TYPES, ['task', 'document', 'process', 'fyi']);
   assert.equal('meeting' in M.TYPE_WORD, false);
   assert.equal(M.parseQuick('Review meeting with Bo tomorrow 10:00').ty, 'task');
-  assert.equal(M.homeView(M.event('EV-0002')), 'upcoming');
+  assert.equal(M.homeView(M.event('EV-0002')), 'calendar');
   assert.equal(M.homeView(M.item('T-0001')), 'next');
 });
 
@@ -1634,9 +1634,9 @@ test('a Link names an Event by its own ID, or by the Task ID it had', () => {
 test('landing on a Link opens the Event it names, and says when a Task is now that Event', () => {
   const at = (hash) => { const t = loadInput({ hash }); t.I.land(); t.said = t.S.toasts.map(x => x.text).join('\n'); t.drawn = t.D.views.vPanel(); return t; };
   const own = at('#/EV-0001');
-  assert.deepEqual([own.S.view, own.S.sel, own.said], ['upcoming', 'EV-0001', '']);
+  assert.deepEqual([own.S.view, own.S.sel, own.said], ['calendar', 'EV-0001', '']);
   const old = at('#/T-0013');
-  assert.deepEqual([old.S.view, old.S.sel], ['upcoming', 'EV-0001']);
+  assert.deepEqual([old.S.view, old.S.sel], ['calendar', 'EV-0001']);
   assert.equal(old.said, 'T-0013 is now the Event EV-0001, so here’s EV-0001.');
   const inView = at('#/today/T-0013');
   assert.deepEqual([inView.S.view, inView.S.sel], ['today', 'EV-0001']);
@@ -1695,7 +1695,7 @@ test('nav holds the Link variables, and they start as a fresh page needs', () =>
 
 test('every View has one Link name, which reads back to that View', () => {
   const { L } = loadLinks();
-  assert.equal(Object.keys(L.LINK_VIEW).length, 13);
+  assert.equal(Object.keys(L.LINK_VIEW).length, 14);
   for (const name of Object.keys(L.LINK_VIEW)) assert.equal(L.VIEW_LINK[L.LINK_VIEW[name]], name);
   assert.equal(L.LINK_VIEW['next-actions'], 'next');
   assert.equal(L.VIEW_LINK.claude, 'agent');
@@ -1923,7 +1923,7 @@ test('a Person\'s page lists every Item that names them, waiting on them or not'
 
 test('every View draws from state alone, and drawing changes nothing', () => {
   const { V, S } = loadViews();
-  const pages = [['today'], ['inbox'], ['next'], ['waiting'], ['upcoming'], ['fyi'], ['all'], ['done'], ['projects'], ['systems'], ['people'], ['project', 'PRJ-0001'], ['system', 'SYS-0009'], ['person', 'P-0001'], ['review'], ['claude']];
+  const pages = [['today'], ['inbox'], ['next'], ['waiting'], ['upcoming'], ['calendar'], ['fyi'], ['all'], ['done'], ['projects'], ['systems'], ['people'], ['project', 'PRJ-0001'], ['system', 'SYS-0009'], ['person', 'P-0001'], ['review'], ['claude']];
   for (const [view, entity] of pages) {
     S.view = view;
     S.entity = entity || null;
@@ -2680,7 +2680,7 @@ test('a Link to an Event that isn\'t on the View says so, and offers the View it
   t.D.links.nav.offView = 'EV-0002';
   const p = panel('EV-0002');
   assert.match(p, /EV-0002 isn’t on this View\./);
-  assert.match(p, /data-act="home-view" data-id="EV-0002"[^>]*>Go to Upcoming</);
+  assert.match(p, /data-act="home-view" data-id="EV-0002"[^>]*>Go to Calendar</);
 });
 
 test('an Event\'s Agent tab offers its own prompts and shows what is queued', () => {
@@ -2876,12 +2876,12 @@ test('an Event\'s row takes the cursor and the focus back, and clicking it when 
   assert.equal(t.focused.at(-1), '.main [data-row="EV-0002"] .t');
 });
 
-test('Go to Upcoming from an Event\'s panel goes there with it open', () => {
+test('Go to Calendar from an Event\'s panel goes there with it open', () => {
   const t = loadInput();
   withEvents(t);
   t.I.select('EV-0002');
   t.I.ACT['home-view'](elWith({ 'data-id': 'EV-0002' }));
-  assert.deepEqual([t.S.view, t.S.sel], ['upcoming', 'EV-0002']);
+  assert.deepEqual([t.S.view, t.S.sel], ['calendar', 'EV-0002']);
 });
 
 test('done, snooze, merge, accept and dismiss do nothing on an Event, nor to the row under the cursor', () => {
@@ -2935,33 +2935,33 @@ const secOf = (html, key) => { const m = new RegExp('<section class="sec" data-k
 const viewOf = (t, view, entity = null) => { t.S.view = view; t.S.entity = entity; return t.V.viewFor(); };
 const TODAY_ALL = { start: '0 00:00', end: '1 00:00' };
 
-test('Today shows today\'s Meetings, Focus blocks and Personal Events, in the order they come', () => {
+test('Today shows today\'s Meetings in the order they come, and no Focus block or Personal Event', () => {
   const t = datedEvents(loadViews(), [
     [1, 'personal', 'Dentist', TODAY_ALL], [2, 'focus', 'Write the report', { start: 0 }], [3, 'meeting', 'Trade fair', { start: -1, end: 1 }],
     [4, 'meeting', 'Tomorrow\'s sync', { start: '1 09:00', end: '1 09:30' }], [5, 'meeting', 'Free talk', { ...TODAY_ALL, 'show-as': 'free' }],
   ], { items: '- [ ] T-0001 Order the widgets {type: task; due-date: {0}}\n' });
   const v = viewOf(t, 'today'), cal = secOf(v.body, 'cal');
-  assert.deepEqual(ids(cal), ['EV-0003', 'EV-0002', 'EV-0001', 'EV-0005']);
-  assert.match(cal, />In your calendar</);
+  assert.deepEqual(ids(cal), ['EV-0003', 'EV-0005']);
+  assert.match(cal, />Meetings</);
   assert.deepEqual(ids(secOf(v.body, 'duetoday')), ['T-0001'], 'an Event isn\'t due');
-  assert.match(v.sub, /4 in your calendar/);
+  assert.match(v.sub, / · 2 meetings · /);
   assert.doesNotMatch(cal, /type="checkbox"|snooze/, 'nothing to tick or put off');
-  for (const w of ['Meeting', 'Focus block', 'Personal event']) assert.match(cal, new RegExp('role="img" aria-label="' + w + '"'));
+  assert.match(cal, /role="img" aria-label="Meeting"/);
 });
 
-test('Today says nothing about the calendar on a day with no Events', () => {
-  const v = viewOf(datedEvents(loadViews(), []), 'today');
+test('Today says nothing about Meetings on a day with none', () => {
+  const v = viewOf(datedEvents(loadViews(), [[1, 'focus', 'Write the report', { start: 0 }]]), 'today');
   assert.equal(secOf(v.body, 'cal'), '');
-  assert.doesNotMatch(v.sub, /calendar/);
+  assert.doesNotMatch(v.sub, /meeting/);
 });
 
-test('Today\'s Coming up mixes Events with Items, by day and time', () => {
+test('Today\'s Coming up mixes Meetings with Items, by day and time', () => {
   const t = datedEvents(loadViews(), [[1, 'meeting', 'Sync', { start: '1 10:00', end: '1 10:30' }], [2, 'personal', 'School run', { start: '1 08:30', end: '1 09:00' }], [3, 'meeting', 'Later', { start: '30 10:00' }]],
     { items: '- [ ] T-0001 Order the widgets {type: task; due-date: {1}; due-time: 09:00}\n- [ ] T-0002 Read the memo {type: document; due-date: {1}}\n' });
   const v = viewOf(t, 'today'), c = secOf(v.body, 'coming');
-  assert.deepEqual(ids(c), ['T-0002', 'EV-0002', 'T-0001', 'EV-0001']);
+  assert.deepEqual(ids(c), ['T-0002', 'T-0001', 'EV-0001']);
   assert.match(c, /class="b when">Tomorrow 10:00</);
-  assert.match(v.sub, /4 coming up/);
+  assert.match(v.sub, /3 coming up/);
 });
 
 test('Today and Upcoming leave out Events that are past, cancelled or declined', () => {
@@ -2972,19 +2972,19 @@ test('Today and Upcoming leave out Events that are past, cancelled or declined',
   for (const view of ['today', 'upcoming']) assert.deepEqual(ids(viewOf(t, view).body), ['EV-0006'], view);
 });
 
-test('Upcoming lists Events among the Items of each day, with their times', () => {
+test('Upcoming lists Meetings among the Items of each day, with their times, and no other Event', () => {
   const t = datedEvents(loadViews(), [
     [1, 'meeting', 'Sync', { start: '1 10:00', end: '1 10:30' }], [2, 'focus', 'Report', { start: '3 14:00' }], [3, 'meeting', 'Trade fair', { start: -1, end: 1 }],
-    [4, 'meeting', 'Conference', { start: 3, end: 5 }], [5, 'personal', 'Night shift', { start: '4 22:00', end: '5 01:00' }], [6, 'personal', 'Day off', { start: 4 }],
+    [4, 'meeting', 'Conference', { start: 3, end: 5 }], [5, 'meeting', 'Night shift', { start: '4 22:00', end: '5 01:00' }], [6, 'meeting', 'Away day', { start: 4 }], [7, 'personal', 'Day off', { start: 6 }],
   ], { items: '- [ ] T-0001 Order the widgets {type: task; due-date: {1}; due-time: 09:00}\n- [ ] T-0002 Pay {type: task; due-date: {2}}\n' });
   const M = t.D.model, v = viewOf(t, 'upcoming'), day = (n) => secOf(v.body, 'u-' + M.addDays(M.todayStr(), n)), tm = (html) => [...html.matchAll(/class="tm">([^<]*)</g)].map(m => m[1]), on = (n) => M.fmt(M.addDays(M.todayStr(), n));
-  assert.deepEqual([0, 1, 2, 3, 4, 5].map(n => ids(day(n))), [['EV-0003'], ['T-0001', 'EV-0001'], ['T-0002'], ['EV-0004', 'EV-0002'], ['EV-0006', 'EV-0005'], []], 'once each, a running one under today');
-  assert.deepEqual([...v.body.matchAll(/data-k="s-u-([^"]+)"/g)].map(m => m[1]), [0, 1, 2, 3, 4].map(n => M.addDays(M.todayStr(), n)), 'in order, with days that only have Events');
+  assert.deepEqual([0, 1, 2, 3, 4, 5].map(n => ids(day(n))), [['EV-0003'], ['T-0001', 'EV-0001'], ['T-0002'], ['EV-0004'], ['EV-0006', 'EV-0005'], []], 'once each, a running one under today');
+  assert.deepEqual([...v.body.matchAll(/data-k="s-u-([^"]+)"/g)].map(m => m[1]), [0, 1, 2, 3, 4].map(n => M.addDays(M.todayStr(), n)), 'in order, with days that only have Meetings, and none with only other Events');
   assert.deepEqual(tm(day(0)), ['Until ' + on(1)]);
   assert.deepEqual(tm(day(1)), ['09:00', '10:00 to 10:30']);
-  assert.deepEqual(tm(day(3)), ['All day to ' + on(5), '14:00']);
+  assert.deepEqual(tm(day(3)), ['All day to ' + on(5)]);
   assert.deepEqual(tm(day(4)), ['All day', '22:00 to ' + on(5) + ', 01:00']);
-  assert.match(v.sub, /2 dated items and 6 events, by day/);
+  assert.match(v.sub, /2 dated items and 5 meetings, by day/);
 });
 
 test('an Event\'s row says who it is with, its projects, what is queued, and opens it', () => {
@@ -3007,10 +3007,10 @@ test('an Event\'s row says who it is with, its projects, what is queued, and ope
 test('a free Meeting\'s row says Free, and it can still be the next one', () => {
   const free = { 'show-as': 'free' }, t = datedEvents(loadViews(), [
     [1, 'meeting', 'Webinar', { start: '1 09:00', ...free }], [2, 'meeting', 'Sync', { start: '1 10:00' }], [3, 'meeting', 'Open day', { start: '1 11:00', response: 'tentative', ...free }],
-    [4, 'personal', 'Birthday', { start: 1, ...free }], [5, 'meeting', 'Off', { start: '1 12:00', status: 'cancelled', projects: 'PRJ-0001', ...free }]]);
+    [5, 'meeting', 'Off', { start: '1 12:00', status: 'cancelled', projects: 'PRJ-0001', ...free }]]);
   const words = (id, html) => [...new RegExp('data-row="' + id + '".*?<span class="id">').exec(html)[0].matchAll(/class="b(?: \w+)?">([^<]*)</g)].map(m => m[1]).filter(w => /^(Free|Tentative|Cancelled)$/.test(w));
   const b = viewOf(t, 'upcoming').body;
-  assert.deepEqual(['EV-0001', 'EV-0002', 'EV-0003', 'EV-0004'].map(id => words(id, b)), [['Free'], [], ['Tentative', 'Free'], []]);
+  assert.deepEqual(['EV-0001', 'EV-0002', 'EV-0003'].map(id => words(id, b)), [['Free'], [], ['Tentative', 'Free']]);
   assert.deepEqual(words('EV-0005', t.V.rowsOf([t.D.model.event('EV-0005')], {}).join('')), ['Cancelled'], 'a cancelled one takes no time anyway');
   t.S.view = 'today';
   assert.match(t.V.page(), /Next: Tomorrow 09:00, Webinar/);
@@ -3029,6 +3029,257 @@ test('the Meetings card counts the Meetings left today and names the next one, a
   assert.deepEqual(card([[1, 'meeting', 'Sync', { start: '1 10:00', end: '1 10:30' }], [2, 'meeting', 'Later', { start: '2 10:00' }], [3, 'meeting', 'Running', TODAY_ALL]]), ['data-act="open" data-id="EV-0001"', '1 today', 'Next: Tomorrow 10:00, Sync']);
   assert.deepEqual(card([[1, 'meeting', 'Running', TODAY_ALL], [2, 'meeting', 'Over', { start: '0 00:00', end: '0 00:00' }]]), ['data-act="open" data-id="EV-0001"', '1 left today', 'Now: Running']);
   assert.deepEqual(card([[2, 'meeting', 'Over', { start: '0 00:00', end: '0 00:00' }]]), ['data-act="go" data-v="upcoming"', 'None left today', 'Nothing scheduled']);
+});
+
+// ---------------------------------------------------------------- the Calendar View
+
+const secKeys = (html) => [...html.matchAll(/<section class="sec" data-k="s-([^"]+)"/g)].map(m => m[1]);
+const dayKey = (t, n) => 'c-' + t.D.model.addDays(t.D.model.todayStr(), n);
+const times = (html) => [...html.matchAll(/class="tm">([^<]*)</g)].map(m => m[1]);
+
+test('the Calendar View lists every Event that is not archived once, by day, the past ones above today', () => {
+  const t = datedEvents(loadViews(), [
+    [1, 'meeting', 'Sync', { start: '2 10:00', end: '2 10:30' }], [2, 'focus', 'Report', { start: '2 14:00' }], [3, 'personal', 'Dentist', { start: 2 }],
+    [4, 'meeting', 'Last week', { start: '-7 09:00', end: '-7 10:00' }], [5, 'meeting', 'Over', { start: '0 00:00', end: '0 00:00' }], [6, 'personal', 'Yesterday', { start: -1 }],
+  ], { old: [[8, 'meeting', 'Long ago', { start: -60 }]], items: '- [ ] T-0001 Order the widgets {type: task; due-date: {2}}\n' });
+  const v = viewOf(t, 'calendar');
+  assert.equal(v.title, 'Calendar');
+  assert.deepEqual(secKeys(v.body), [-7, -1, 0, 2].map(n => dayKey(t, n)));
+  assert.deepEqual([-7, -1, 0, 2].map(n => ids(secOf(v.body, dayKey(t, n)))), [['EV-0004'], ['EV-0006'], ['EV-0005'], ['EV-0003', 'EV-0001', 'EV-0002']]);
+  assert.match(secOf(v.body, dayKey(t, 0)), />Today, /);
+  assert.match(secOf(v.body, dayKey(t, -1)), />Yesterday, /);
+  assert.match(v.sub, /^4 events from today · 2 earlier$/);
+});
+
+test('the Calendar View puts an Event of several days under its first day, or today while it is on', () => {
+  const t = datedEvents(loadViews(), [
+    [1, 'meeting', 'Trade fair', { start: -2, end: 1 }], [2, 'meeting', 'Over', { start: -5, end: -3 }], [3, 'personal', 'Trip', { start: 3, end: 6 }],
+    [4, 'meeting', 'Breakfast', { start: '0 07:00', end: '0 07:30' }], [5, 'personal', 'Birthday', { start: 0 }], [6, 'personal', 'To midnight', { start: '-1 22:00', end: '0 00:00' }], [7, 'focus', 'Late', { start: '3 23:00', end: '4 01:00' }],
+    [8, 'personal', 'Over since', { start: '-2 23:00', end: '0 00:01' }], [9, 'personal', 'All but over', { start: '-2 23:00', end: '0 23:59' }],
+  ]);
+  const b = viewOf(t, 'calendar').body, at = (n) => secOf(b, dayKey(t, n)), on = (n) => t.D.model.fmt(t.D.model.addDays(t.D.model.todayStr(), n));
+  assert.deepEqual([-5, -2, -1, 0, 3].map(n => ids(at(n))), [['EV-0002'], ['EV-0008'], ['EV-0006'], ['EV-0001', 'EV-0009', 'EV-0005', 'EV-0004'], ['EV-0003', 'EV-0007']]);
+  assert.deepEqual(times(at(0)), ['Until ' + on(1), 'Until ' + on(0) + ', 23:59', 'All day', '07:00 to 07:30']);
+  assert.deepEqual(times(at(-2)), ['23:00 to ' + on(0) + ', 00:01'], 'it ended earlier today');
+  assert.deepEqual(times(at(-5)), ['All day to ' + on(-3)], 'it is over, so it isn\'t "Until" anything');
+  assert.deepEqual(times(at(3)), ['All day to ' + on(6), '23:00 to ' + on(4) + ', 01:00']);
+});
+
+test('the Calendar View always has today, and shows an Event with no day it can read', () => {
+  const none = viewOf(datedEvents(loadViews(), []), 'calendar');
+  assert.match(none.body, /class="empty">Nothing is in your calendar\.</);
+  const t = datedEvents(loadViews(), [[1, 'meeting', 'No day yet'], [2, 'meeting', 'Sync', { start: 1 }]]), b = viewOf(t, 'calendar').body;
+  t.D.model.event('EV-0001').meta['start-date'] = 'soon';
+  assert.deepEqual(secKeys(b), [dayKey(t, 0), dayKey(t, 1), 'c-nodate']);
+  assert.match(secOf(b, dayKey(t, 0)), /class="empty">Nothing today\.</);
+  assert.deepEqual(ids(secOf(viewOf(t, 'calendar').body, 'c-nodate')), ['EV-0001']);
+});
+
+test('the Calendar View shows each Event\'s kind and response, and strikes through a cancelled or declined one there only', () => {
+  const t = datedEvents(loadViews(), [
+    [1, 'meeting', 'Yes', { start: '1 10:00', response: 'accepted' }], [2, 'meeting', 'No', { start: '1 11:00', response: 'declined' }], [3, 'focus', 'Off', { start: '1 12:00', status: 'cancelled' }],
+    [4, 'personal', 'Birthday', { start: 1, 'show-as': 'free' }], [5, 'meeting', 'Maybe', { start: '1 13:00', response: 'not responded', 'show-as': 'free' }], [6, 'meeting', 'Called off', { start: '1 14:00', status: 'cancelled', response: 'tentative' }],
+  ]);
+  const b = viewOf(t, 'calendar').body, row = (id) => new RegExp('<div class="row[^>]*data-row="' + id + '".*?<span class="id">').exec(b)[0];
+  const words = (id) => [...row(id).matchAll(/class="b(?: \w+)?">([^<]*)</g)].map(m => m[1]), off = (id) => /^<div class="row[^"]* off[ "]/.test(row(id));
+  assert.deepEqual([1, 2, 3, 4, 5, 6].map(n => words('EV-000' + n)), [['Accepted'], ['Declined'], ['Cancelled'], ['Free'], ['Not responded', 'Free'], ['Cancelled', 'Tentative']]);
+  assert.deepEqual([1, 2, 3, 4, 5, 6].map(n => off('EV-000' + n)), [false, true, true, false, false, true]);
+  for (const [id, w] of [['EV-0001', 'Meeting'], ['EV-0003', 'Focus block'], ['EV-0004', 'Personal event']]) assert.ok(row(id).includes('aria-label="' + w + '"'), w);
+  assert.doesNotMatch(t.V.rowsOf([t.D.model.event('EV-0002')], {}).join(''), / off[ "]/);
+});
+
+test('the Calendar View filters by kind and project, and a project counts those under it', () => {
+  const t = datedEvents(loadViews(), [
+    [1, 'meeting', 'Sync', { start: 1, projects: 'PRJ-0001' }], [2, 'focus', 'Report', { start: 1, projects: 'PRJ-0002' }], [3, 'personal', 'Dentist', { start: 1 }], [4, 'meeting', 'Old sync', { start: -2 }],
+  ]);
+  t.S.m.projects = t.D.core.eParse('# Projects\n\n- Widgets {id: PRJ-0001; type: project; status: active}\n- Widget box {id: PRJ-0002; type: deliverable; status: active; parent: PRJ-0001}\n- Other {id: PRJ-0003; type: project; status: active}\n');
+  t.S.ver++;
+  const shown = (kind, prj) => { t.S.cf = { kind, prj }; return ids(viewOf(t, 'calendar').body); };
+  assert.deepEqual(shown('', ''), ['EV-0004', 'EV-0001', 'EV-0002', 'EV-0003']);
+  assert.deepEqual(shown('meeting', ''), ['EV-0004', 'EV-0001']);
+  assert.deepEqual(shown('focus', ''), ['EV-0002']);
+  assert.deepEqual(shown('personal', ''), ['EV-0003']);
+  assert.deepEqual(shown('', 'PRJ-0001'), ['EV-0001', 'EV-0002']);
+  assert.deepEqual(shown('meeting', 'PRJ-0001'), ['EV-0001']);
+  assert.deepEqual(shown('', 'PRJ-0003'), []);
+  const v = viewOf(t, 'calendar');
+  assert.match(v.body, /class="empty">Nothing matches\.</);
+  assert.match(v.tools, /<select id="cf-kind"[^>]*data-ch="cf-kind">.*All kinds.*Meetings.*Focus blocks.*Personal events/);
+  assert.match(v.tools, /<select id="cf-prj"[^>]*data-ch="cf-prj">.*All projects.*<option value="PRJ-0003" selected>Other</);
+  assert.equal(v.tools.includes('cf-tag'), false, 'an Event has no tags');
+});
+
+test('the archive is the newest first, by month, in lots, and takes the same filters', () => {
+  const old = [[1, 'meeting', 'Older', { start: '2025-01-10' }], [2, 'focus', 'Newer', { start: '2025-03-04' }], [3, 'meeting', 'Newest', { start: '2025-03-20' }], [4, 'meeting', 'No day']];
+  const t = datedEvents(loadViews(), [[9, 'meeting', 'Sync', { start: 1 }]], { old }), M = t.D.model;
+  ['2025-01-10 09:00', '2025-03-04 09:00', '2025-03-20 09:00'].forEach((d, i) => { const m = M.event('EV-000' + (i + 1)).meta; delete m['start-date']; m['start-datetime'] = d; });
+  t.S.calOld = true;
+  let v = viewOf(t, 'calendar');
+  assert.deepEqual(secKeys(v.body), ['a-March 2025', 'a-January 2025', 'a-Undated']);
+  assert.deepEqual(ids(v.body), ['EV-0003', 'EV-0002', 'EV-0001', 'EV-0004']);
+  assert.match(v.sub, /^4 archived events · newest first$/);
+  assert.match(v.body, /class="b when">Thu 20 Mar 2025 09:00</);
+  assert.doesNotMatch(v.body, /done-more/);
+  t.S.cf = { kind: 'focus', prj: '' };
+  assert.deepEqual(ids(viewOf(t, 'calendar').body), ['EV-0002']);
+  t.S.cf = { kind: 'personal', prj: '' };
+  assert.match(viewOf(t, 'calendar').body, /Nothing matches\./);
+  t.S.cf = { kind: '', prj: '' }; t.S.doneLimit = 2;
+  v = viewOf(t, 'calendar');
+  assert.deepEqual(ids(v.body), ['EV-0003', 'EV-0002']);
+  assert.match(v.body, /data-act="done-more"[^>]*>Show 2 more</);
+  const none = datedEvents(loadViews(), []);
+  none.S.calOld = true;
+  assert.match(viewOf(none, 'calendar').body, /Events move here once they ended more than 30 days ago\./);
+});
+
+test('the Calendar View switches between the calendar and the archive', () => {
+  const t = datedEvents(loadViews(), []), seg = () => [...viewOf(t, 'calendar').tools.matchAll(/data-act="cal-show" data-v="(\w*)" aria-pressed="(\w+)">([^<]*)</g)].map(m => m.slice(1));
+  assert.deepEqual(seg(), [['', 'true', 'Calendar'], ['archive', 'false', 'Archive']]);
+  t.S.calOld = true;
+  assert.deepEqual(seg(), [['', 'false', 'Calendar'], ['archive', 'true', 'Archive']]);
+});
+
+test('a Calendar Link carries its filters and whether it shows the archive', () => {
+  const { L, S } = loadLinks();
+  S.view = 'calendar';
+  assert.equal(L.linkNow(), 'calendar');
+  assert.equal(L.linkQuery(), '');
+  S.cf.kind = 'focus'; S.cf.prj = 'PRJ-0001'; S.calOld = true;
+  assert.equal(L.linkQuery(), '?kind=focus&project=PRJ-0001&show=archive');
+});
+
+// The page on a small calendar: one Event yesterday, one tomorrow, one in the archive.
+const onCalendar = (o) => {
+  const t = datedEvents(loadInput(o), [[1, 'meeting', 'Yesterday', { start: '-1 10:00' }], [2, 'focus', 'Tomorrow', { start: '1 10:00' }]], { old: [[3, 'meeting', 'Long ago', { start: '-60 10:00' }]] });
+  t.today = '.main [data-k="s-c-' + t.D.model.todayStr() + '"]';
+  for (const sel of [t.today, '#page-title', '#panel-top']) t.element(sel);
+  for (const n of [1, 2, 3]) t.element('.main [data-row="EV-000' + n + '"]');
+  t.draw = () => { t.scrolled.length = 0; t.D.files.fire('afterDraw'); return t.scrolled.slice(); };
+  return t;
+};
+
+test('landing on a Calendar Link opens it with its filters, or says what it doesn\'t know', () => {
+  const t = onCalendar({ hash: '#/calendar?kind=personal&project=prj-0001&show=archive' });
+  t.I.land();
+  assert.deepEqual([t.S.view, { ...t.S.cf }, t.S.calOld], ['calendar', { kind: 'personal', prj: 'PRJ-0001' }, true]);
+  const bad = onCalendar({ hash: '#/calendar?kind=party' });
+  bad.I.land();
+  assert.deepEqual([bad.S.view, bad.S.cf.kind], ['calendar', '']);
+  assert.match(bad.S.toasts[0].text, /doesn’t know kind=party/);
+});
+
+test('an Event\'s Link opens it on the Calendar View, in the archive if that is where it is', () => {
+  for (const [hash, old] of [['#/EV-0003', true], ['#/calendar/EV-0003', true], ['#/EV-0002', false], ['#/calendar/EV-0002?show=archive', false]]) {
+    const t = onCalendar({ hash, store: { 'discerny-calendar': '{"kind":"personal"}' } });
+    t.I.land();
+    assert.deepEqual([t.S.view, t.S.sel, t.S.calOld, t.S.cf.kind], ['calendar', hash.match(/EV-\d+/)[0], old, ''], hash);
+    assert.equal(t.D.links.nav.offView, null);
+    assert.ok(ids(t.D.views.viewFor().body).includes(t.S.sel), hash);
+    assert.equal(t.draw().at(-1), '.main [data-row="' + t.S.sel + '"]');
+  }
+  const t = onCalendar();
+  t.I.select('EV-0003');
+  t.I.ACT['home-view'](elWith({ 'data-id': 'EV-0003' }));
+  assert.deepEqual([t.S.view, t.S.sel, t.S.calOld], ['calendar', 'EV-0003', true]);
+});
+
+test('Go to Calendar clears filters that hide the Event, and keeps the rest', () => {
+  for (const [kind, after] of [['personal', ''], ['focus', 'focus']]) {
+    const t = onCalendar({ store: { 'discerny-calendar': '{"kind":"' + kind + '"}' } });
+    t.I.select('EV-0002');
+    t.I.ACT['home-view'](elWith({ 'data-id': 'EV-0002' }));
+    assert.equal(t.S.cf.kind, after);
+    assert.ok(ids(t.D.views.viewFor().body).includes('EV-0002'));
+  }
+});
+
+test('a Link to an old archived Event loads the archive as far as its row', () => {
+  const t = datedEvents(loadInput({ hash: '#/EV-0070' }), [], { old: Array.from({ length: 130 }, (_, k) => [k + 1, 'meeting', 'Old', { start: -60 - k }]) });
+  t.I.land();
+  assert.equal(t.S.doneLimit, 120);
+  assert.ok(ids(t.D.views.viewFor().body).includes('EV-0070'));
+});
+
+test('a Link that changes the filters while the Calendar View is showing goes to today', () => {
+  const t = onCalendar({ hash: '#/calendar?kind=focus' });
+  t.I.land();
+  t.draw();
+  t.location.hash = '#/calendar';
+  t.I.land();
+  assert.deepEqual([t.S.cf.kind, t.draw()], ['', [t.today]]);
+});
+
+test('switching between the calendar and the archive closes the Event that was open', () => {
+  const t = onCalendar();
+  t.I.go('calendar');
+  t.I.select('EV-0001');
+  t.I.ACT['cal-show'](elWith({ 'data-v': '' }));
+  assert.equal(t.S.sel, 'EV-0001', 'it is there already');
+  t.I.ACT['cal-show'](elWith({ 'data-v': 'archive' }));
+  assert.deepEqual([t.S.panel, t.S.sel], [false, null]);
+});
+
+test('the Calendar View opens at today, and goes back there when asked, but not on every draw', () => {
+  const t = onCalendar();
+  t.I.go('calendar');
+  assert.deepEqual(t.draw(), [t.today]);
+  assert.deepEqual(t.draw(), [], 'a later draw leaves the page where the User has scrolled it');
+  t.I.select('EV-0001');
+  assert.deepEqual(t.draw(), []);
+  t.I.go('calendar');
+  assert.deepEqual(t.draw(), [t.today], 'choosing Calendar again goes back to today');
+  t.I.CH['cf-kind'](elWith({}, { value: 'focus' }));
+  assert.deepEqual(t.draw(), [t.today]);
+  t.I.go('today');
+  assert.deepEqual(t.draw(), []);
+});
+
+test('going back from an Event on the Calendar View leaves the page where it was', () => {
+  const t = onCalendar({ hash: '#/calendar' });
+  t.I.land();
+  t.draw();
+  t.I.select('EV-0001');
+  t.draw();
+  t.location.hash = '#/calendar';
+  t.I.land();
+  assert.deepEqual([t.S.sel, t.draw()], [null, []]);
+});
+
+test('the Calendar View switches to the archive, from the top, and back to today', () => {
+  const t = onCalendar(), main = t.element('#main', { scrollTop: 300, style: {} });
+  t.I.go('calendar');
+  t.draw();
+  main.scrollTop = 300; t.S.doneLimit = 120;
+  t.I.ACT['cal-show'](elWith({ 'data-v': 'archive' }));
+  assert.deepEqual([t.S.calOld, t.S.doneLimit, t.draw(), main.scrollTop], [true, 60, [], 0]);
+  t.I.ACT['cal-show'](elWith({ 'data-v': '' }));
+  assert.deepEqual([t.S.calOld, t.draw()], [false, [t.today]]);
+  t.I.ACT['cal-show'](elWith({ 'data-v': 'archive' }));
+  t.I.go('calendar');
+  assert.equal(t.S.calOld, false, 'choosing Calendar leaves the archive');
+});
+
+test('the Calendar View\'s filters are kept for next time', () => {
+  const t = onCalendar();
+  t.I.CH['cf-kind'](elWith({}, { value: 'focus' }));
+  t.I.CH['cf-prj'](elWith({}, { value: 'PRJ-0001' }));
+  assert.deepEqual(JSON.parse(t.store['discerny-calendar']), { kind: 'focus', prj: 'PRJ-0001' });
+  assert.deepEqual({ ...onCalendar({ store: t.store }).S.cf }, { kind: 'focus', prj: 'PRJ-0001' });
+});
+
+test('G then L goes to the Calendar View, where J and K start from today', () => {
+  const at = (...keys) => { const t = onCalendar({ rows: ['EV-0001', 'EV-0002'] }); for (const k of keys) t.I.onKey(keyOn(k)); return [t.S.view, t.S.cur]; };
+  assert.deepEqual(at('g', 'l'), ['calendar', null]);
+  assert.deepEqual(at('g', 'l', 'j'), ['calendar', 'EV-0002']);
+  assert.deepEqual(at('g', 'l', 'k'), ['calendar', 'EV-0001']);
+  assert.match(readRepo('ui/views-shell.js'), /G then T I N W U L F A/);
+});
+
+test('search goes to the Calendar View', () => {
+  const t = onCalendar();
+  assert.ok(t.D.model.searchAll('')[0].items.some(x => x.label === 'Go to Calendar' && x.arg === 'calendar'));
+  assert.ok(t.D.model.searchAll('calendar')[0].items.some(x => x.label === 'Go to Calendar'));
 });
 
 const CMT = (text, more = '') => '  - comment: {added-datetime: 2026-01-01 09:00; author: calendar; acknowledged: no' + more + '}\n    ' + text + '\n';

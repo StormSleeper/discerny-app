@@ -72,7 +72,7 @@ svg.i.s{width:13px;height:13px;stroke-width:2.1}
 /* ---------- shell ---------- */
 .app{display:grid;grid-template-columns:var(--side-w) minmax(0,1fr) auto;height:100vh;height:100dvh}
 .app.rail{--side-w:56px}
-.side{grid-column:1;overflow-y:auto;background:var(--side);border-right:1px solid var(--line);display:flex;flex-direction:column;gap:2px;padding:14px 10px 12px}
+.side{grid-column:1;position:relative;overflow-y:auto;background:var(--side);border-right:1px solid var(--line);display:flex;flex-direction:column;gap:2px;padding:14px 10px 12px}
 .main{grid-column:2;overflow-y:auto;min-width:0;position:relative}
 .panel{grid-column:3;width:var(--panel-w);overflow-y:auto;background:var(--surface);border-left:1px solid var(--line)}
 .app.drawer .panel{position:fixed;top:0;right:0;bottom:0;width:min(440px,100vw);z-index:40;box-shadow:var(--shadow)}
@@ -196,7 +196,7 @@ input[type="checkbox"]{width:17px;height:17px;margin:0;accent-color:var(--btn);f
 .t:hover{text-decoration:underline;text-underline-offset:2px}
 .t .ty{display:inline-block;margin-right:7px;color:var(--muted);vertical-align:-3px;line-height:0}
 .t .tm{font-family:var(--mono);font-weight:500;color:var(--accent-ink);margin-right:8px}
-.row.done .t{color:var(--muted);text-decoration:line-through}
+.row.done .t,.row.off .t{color:var(--muted);text-decoration:line-through}
 .meta{font-size:13px;color:var(--muted);margin-top:2px;overflow-wrap:anywhere}
 .row .sum{font-size:13px;color:var(--ink-3);margin-top:2px;overflow-wrap:anywhere}
 .right{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:6px;max-width:min(52cqi,460px)}
@@ -403,6 +403,7 @@ input[type="checkbox"]{width:17px;height:17px;margin:0;accent-color:var(--btn);f
 .f .ctl input[type="time"]{width:7.2em;padding-right:6px}
 .ent-note+.ent-note{margin-top:-4px}
 .head-tools .btn{min-height:32px}
+.head-tools .prj{max-width:200px}
 .head-tools .seg{flex-wrap:wrap;max-width:100%}
 .head-tools .seg button{white-space:nowrap}
 @media (max-height:700px){.pin{padding-top:12px;gap:11px}}
