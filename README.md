@@ -21,7 +21,7 @@ How the GTD steps map onto Discerny:
 | GTD step | In Discerny |
 |---|---|
 | Capture | Feed skills read your mail, chat or other feeds and propose new items into `INBOX.md` |
-| Clarify | You clarify each proposal in the UI's inbox: correct a new item if need be, then accept or dismiss it; answer Yes or No to a proposed relationship, person, email address or Priority person; acknowledge the news a skill added, or undo a change it made to a Due date, status or person |
+| Clarify | You clarify each proposal in the UI's inbox: correct a new item if need be, then accept or dismiss it; answer Yes or No to a proposed relationship, person, email address or Priority person; acknowledge new meetings and the news a skill added, or undo a change it made to a Due date, status or person |
 | Organise | Items carry a type, urgency, person, project and tags; people, projects and systems have their own records, with relationships between them |
 | Reflect | Weekly review page |
 | Engage | Today, Next actions, Waiting for and Upcoming views, and an All items page that groups, sorts, filters and searches everything open |
@@ -40,7 +40,7 @@ Discerny comes with ready-made skills for Claude in `.claude/skills/` (a hidden 
 |---|---|
 | `discern-outlook-mail` | New Outlook mail, and sent mail still waiting for a reply or recording a promise, into your inbox |
 | `discern-teams` | Teams messages that mention or are addressed to you, files shared with you, your own commitments and unanswered asks, and watched channels |
-| `discern-outlook-calendar` | Every meeting in the coming days, straight into your open items and kept in step when it moves or is cancelled; prep items and unanswered invites into your inbox; overlaps; optionally action items from transcripts |
+| `discern-outlook-calendar` | Your calendar, mirrored in `CALENDAR.md` and kept in step: meetings, focus blocks and personal events; prep tasks and unanswered invites into your inbox; overlaps; optionally action items from transcripts. New, moved and cancelled meetings wait in your inbox until you've seen them, and personal events are never named in a report |
 | `discern-refresh` | A refresh: runs every feed skill that has a block in `FEEDS.md`, one after another |
 | `discern-ask-agent` | Works through the agent requests you leave in the UI |
 | `discern-upgrade` | Upgrades a data folder in an older Format, showing you each change before making it |
@@ -91,6 +91,7 @@ Every view in the UI, and every item you open in the side panel, has a short Lin
 | `today`, `next-actions`, `waiting-for` | That view, named as you see it |
 | `PRJ-0003`, `P-0007`, `SYS-0002` | That project's, person's or system's page |
 | `T-0142` | That item, on the view it belongs on |
+| `EV-0003` | That meeting or other event in your calendar |
 | `waiting-for/T-0142` | That item, on that view |
 | `next-actions?group=kind` | That view as you had set it up: its search, filters, grouping and sorting, and the side panel's tab |
 
@@ -110,11 +111,12 @@ A Link's view and item keep working in later versions of the app. If the item ha
 
 | File | What it is |
 |---|---|
-| `TASKS.md` | Your open items: tasks, meetings, processes, documents and FYIs |
+| `TASKS.md` | Your open items: tasks, processes, documents and FYIs |
 | `INBOX.md` | Proposals from feed skills, waiting for you to clarify them: new items, then changes such as a relationship, a new person or a Priority person |
 | `DONE.md` | Completed items |
+| `CALENDAR.md`, `CALENDAR-ARCHIVE.md` | Your meetings, focus blocks and personal events, as a calendar skill last read them, and those that ended more than 30 days ago |
 | `PEOPLE.md`, `PROJECTS.md`, `SYSTEMS.md` | One record each for the people, projects and systems you deal with |
-| `RELATIONSHIPS.md` | Relationships between items and records, such as which task concerns which system |
+| `RELATIONSHIPS.md` | Relationships between items, events and records, such as which task prepares for which meeting |
 | `REFERENCE.md` | Web addresses, people's details and other things you look up often |
 | `ASK-AGENT.md`, `ASK-AGENT-LOG.md` | The agent queue: requests waiting for your agent, and a record of what it did with them |
 | `FEEDS.md`, `IGNORED.md`, `DISMISSED.md` | Bookkeeping for feed skills: shared settings such as your time zone, how far each feed has been read, what was ignored, so it's never proposed again, and what you dismissed, so the same message isn't proposed twice |

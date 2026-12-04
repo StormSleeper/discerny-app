@@ -1,5 +1,65 @@
 [
   {
+    "id": "AAMkAGI-qa-weekly-1012",
+    "subject": "QA weekly",
+    "organizer": {
+      "name": "Imogen Hartley",
+      "address": "imogen.hartley@pennywhistle.example"
+    },
+    "attendees": [
+      "imogen.hartley@pennywhistle.example",
+      "meera.ilangovan@pennywhistle.example",
+      "declan.moss@pennywhistle.example",
+      "tomasz.kowalczyk@pennywhistle.example"
+    ],
+    "start": {
+      "dateTime": "2026-10-12T08:00:00.0000000",
+      "timeZone": "UTC"
+    },
+    "end": {
+      "dateTime": "2026-10-12T09:00:00.0000000",
+      "timeZone": "UTC"
+    },
+    "summary": "Weekly QA team meeting.",
+    "showAs": "busy",
+    "isAllDay": false,
+    "isCancelled": false,
+    "isOrganizer": true,
+    "importance": "normal",
+    "hasAttachments": false,
+    "webLink": "https://outlook.example/calendar/item/AAMkAGI-qa-weekly-1012",
+    "uri": "calendar:///events/AAMkAGI-qa-weekly-1012"
+  },
+  {
+    "id": "AAMkAGI-fellowship-plan-1012",
+    "subject": "Fellowship supper planning",
+    "organizer": {
+      "name": "Imogen Hartley",
+      "address": "imogen.hartley@pennywhistle.example"
+    },
+    "attendees": [
+      "imogen.hartley@pennywhistle.example",
+      "ruth.ashby@homemail.example"
+    ],
+    "start": {
+      "dateTime": "2026-10-12T11:00:00.0000000",
+      "timeZone": "UTC"
+    },
+    "end": {
+      "dateTime": "2026-10-12T11:30:00.0000000",
+      "timeZone": "UTC"
+    },
+    "summary": "",
+    "showAs": "busy",
+    "isAllDay": false,
+    "isCancelled": false,
+    "isOrganizer": true,
+    "importance": "normal",
+    "hasAttachments": false,
+    "webLink": "https://outlook.example/calendar/item/AAMkAGI-fellowship-plan-1012",
+    "uri": "calendar:///events/AAMkAGI-fellowship-plan-1012"
+  },
+  {
     "id": "AAMkAGI-stageworks-standup-1013",
     "subject": "Stageworks stand-up",
     "organizer": {
@@ -29,6 +89,34 @@
     "uri": "calendar:///events/AAMkAGI-stageworks-standup-1013"
   },
   {
+    "id": "AAMkAGI-focus-1013",
+    "subject": "Focus time",
+    "organizer": {
+      "name": "Imogen Hartley",
+      "address": "imogen.hartley@pennywhistle.example"
+    },
+    "attendees": [
+      "imogen.hartley@pennywhistle.example"
+    ],
+    "start": {
+      "dateTime": "2026-10-13T12:00:00.0000000",
+      "timeZone": "UTC"
+    },
+    "end": {
+      "dateTime": "2026-10-13T14:00:00.0000000",
+      "timeZone": "UTC"
+    },
+    "summary": "",
+    "showAs": "busy",
+    "isAllDay": false,
+    "isCancelled": false,
+    "isOrganizer": true,
+    "importance": "normal",
+    "hasAttachments": false,
+    "webLink": "https://outlook.example/calendar/item/AAMkAGI-focus-1013",
+    "uri": "calendar:///events/AAMkAGI-focus-1013"
+  },
+  {
     "id": "AAMkAGI-imogen-oliver-1013",
     "subject": "Imogen / Oliver 1:1",
     "organizer": {
@@ -56,34 +144,6 @@
     "hasAttachments": false,
     "webLink": "https://outlook.example/calendar/item/AAMkAGI-imogen-oliver-1013",
     "uri": "calendar:///events/AAMkAGI-imogen-oliver-1013"
-  },
-  {
-    "id": "AAMkAGI-focus-1013",
-    "subject": "Focus time",
-    "organizer": {
-      "name": "Imogen Hartley",
-      "address": "imogen.hartley@pennywhistle.example"
-    },
-    "attendees": [
-      "imogen.hartley@pennywhistle.example"
-    ],
-    "start": {
-      "dateTime": "2026-10-13T12:00:00.0000000",
-      "timeZone": "UTC"
-    },
-    "end": {
-      "dateTime": "2026-10-13T14:00:00.0000000",
-      "timeZone": "UTC"
-    },
-    "summary": "",
-    "showAs": "busy",
-    "isAllDay": false,
-    "isCancelled": false,
-    "isOrganizer": true,
-    "importance": "normal",
-    "hasAttachments": false,
-    "webLink": "https://outlook.example/calendar/item/AAMkAGI-focus-1013",
-    "uri": "calendar:///events/AAMkAGI-focus-1013"
   },
   {
     "id": "AAMkAGI-owl-redesign-1014",
@@ -144,6 +204,34 @@
     "uri": "calendar:///events/AAMkAGI-feltcraft-call-1014"
   },
   {
+    "id": "AAMkAGI-focus-1104",
+    "subject": "Focus time",
+    "organizer": {
+      "name": "Imogen Hartley",
+      "address": "imogen.hartley@pennywhistle.example"
+    },
+    "attendees": [
+      "imogen.hartley@pennywhistle.example"
+    ],
+    "start": {
+      "dateTime": "2026-10-14T13:00:00.0000000",
+      "timeZone": "UTC"
+    },
+    "end": {
+      "dateTime": "2026-10-14T15:00:00.0000000",
+      "timeZone": "UTC"
+    },
+    "summary": "",
+    "showAs": "busy",
+    "isAllDay": false,
+    "isCancelled": false,
+    "isOrganizer": true,
+    "importance": "normal",
+    "hasAttachments": false,
+    "webLink": "https://outlook.example/calendar/item/AAMkAGI-focus-1104",
+    "uri": "calendar:///events/AAMkAGI-focus-1104"
+  },
+  {
     "id": "AAMkAGI-weekly-qa-sync-1015",
     "subject": "Canceled: Weekly QA sync",
     "organizer": {
@@ -173,8 +261,37 @@
     "uri": "calendar:///events/AAMkAGI-weekly-qa-sync-1015"
   },
   {
-    "id": "AAMkAGI-half-term",
-    "subject": "Half-term week (Academy)",
+    "id": "AAMkAGI-company-update-1105",
+    "subject": "Company update",
+    "organizer": {
+      "name": "Oliver Pemberton",
+      "address": "oliver.pemberton@pennywhistle.example"
+    },
+    "attendees": [
+      "imogen.hartley@pennywhistle.example",
+      "oliver.pemberton@pennywhistle.example"
+    ],
+    "start": {
+      "dateTime": "2026-10-15T11:00:00.0000000",
+      "timeZone": "UTC"
+    },
+    "end": {
+      "dateTime": "2026-10-15T12:00:00.0000000",
+      "timeZone": "UTC"
+    },
+    "summary": "",
+    "showAs": "free",
+    "isAllDay": false,
+    "isCancelled": false,
+    "isOrganizer": false,
+    "importance": "normal",
+    "hasAttachments": false,
+    "webLink": "https://outlook.example/calendar/item/AAMkAGI-company-update-1105",
+    "uri": "calendar:///events/AAMkAGI-company-update-1105"
+  },
+  {
+    "id": "AAMkAGI-photocall-1015",
+    "subject": "Catalogue photo call",
     "organizer": {
       "name": "Marguerite Duval",
       "address": "marguerite.duval@pennywhistle.example"
@@ -184,22 +301,79 @@
       "marguerite.duval@pennywhistle.example"
     ],
     "start": {
-      "dateTime": "2026-10-19T00:00:00.0000000",
+      "dateTime": "2026-10-15T13:00:00.0000000",
       "timeZone": "UTC"
     },
     "end": {
-      "dateTime": "2026-10-24T00:00:00.0000000",
+      "dateTime": "2026-10-15T14:00:00.0000000",
       "timeZone": "UTC"
     },
-    "summary": "",
-    "showAs": "free",
-    "isAllDay": true,
+    "summary": "Photos for the spring catalogue.",
+    "showAs": "busy",
+    "isAllDay": false,
     "isCancelled": false,
     "isOrganizer": false,
     "importance": "normal",
     "hasAttachments": false,
-    "webLink": "https://outlook.example/calendar/item/AAMkAGI-half-term",
-    "uri": "calendar:///events/AAMkAGI-half-term"
+    "webLink": "https://outlook.example/calendar/item/AAMkAGI-photocall-1015",
+    "uri": "calendar:///events/AAMkAGI-photocall-1015"
+  },
+  {
+    "id": "AAMkAGI-book-club-1015",
+    "subject": "Supper with the book club",
+    "organizer": {
+      "name": "Ruth Ashby",
+      "address": "ruth.ashby@homemail.example"
+    },
+    "attendees": [
+      "imogen.hartley@pennywhistle.example",
+      "ruth.ashby@homemail.example"
+    ],
+    "start": {
+      "dateTime": "2026-10-15T18:00:00.0000000",
+      "timeZone": "UTC"
+    },
+    "end": {
+      "dateTime": "2026-10-15T21:00:00.0000000",
+      "timeZone": "UTC"
+    },
+    "summary": "",
+    "showAs": "busy",
+    "isAllDay": false,
+    "isCancelled": false,
+    "isOrganizer": false,
+    "importance": "normal",
+    "hasAttachments": false,
+    "webLink": "https://outlook.example/calendar/item/AAMkAGI-book-club-1015",
+    "uri": "calendar:///events/AAMkAGI-book-club-1015"
+  },
+  {
+    "id": "AAMkAGI-piano-1016",
+    "subject": "Piano lesson",
+    "organizer": {
+      "name": "Imogen Hartley",
+      "address": "imogen.hartley@pennywhistle.example"
+    },
+    "attendees": [
+      "imogen.hartley@pennywhistle.example"
+    ],
+    "start": {
+      "dateTime": "2026-10-16T16:00:00.0000000",
+      "timeZone": "UTC"
+    },
+    "end": {
+      "dateTime": "2026-10-16T17:00:00.0000000",
+      "timeZone": "UTC"
+    },
+    "summary": "",
+    "showAs": "busy",
+    "isAllDay": false,
+    "isCancelled": false,
+    "isOrganizer": true,
+    "importance": "normal",
+    "hasAttachments": false,
+    "webLink": "https://outlook.example/calendar/item/AAMkAGI-piano-1016",
+    "uri": "calendar:///events/AAMkAGI-piano-1016"
   },
   {
     "id": "AAMkAGI-fellowship-1016",
@@ -231,6 +405,63 @@
     "uri": "calendar:///events/AAMkAGI-fellowship-1016"
   },
   {
+    "id": "AAMkAGI-moving-day-1017",
+    "subject": "Moving day",
+    "organizer": {
+      "name": "Imogen Hartley",
+      "address": "imogen.hartley@pennywhistle.example"
+    },
+    "attendees": [
+      "imogen.hartley@pennywhistle.example"
+    ],
+    "start": {
+      "dateTime": "2026-10-17T00:00:00.0000000",
+      "timeZone": "UTC"
+    },
+    "end": {
+      "dateTime": "2026-10-18T00:00:00.0000000",
+      "timeZone": "UTC"
+    },
+    "summary": "",
+    "showAs": "busy",
+    "isAllDay": true,
+    "isCancelled": false,
+    "isOrganizer": true,
+    "importance": "normal",
+    "hasAttachments": false,
+    "webLink": "https://outlook.example/calendar/item/AAMkAGI-moving-day-1017",
+    "uri": "calendar:///events/AAMkAGI-moving-day-1017"
+  },
+  {
+    "id": "AAMkAGI-half-term",
+    "subject": "Half-term week (Academy)",
+    "organizer": {
+      "name": "Marguerite Duval",
+      "address": "marguerite.duval@pennywhistle.example"
+    },
+    "attendees": [
+      "imogen.hartley@pennywhistle.example",
+      "marguerite.duval@pennywhistle.example"
+    ],
+    "start": {
+      "dateTime": "2026-10-19T00:00:00.0000000",
+      "timeZone": "UTC"
+    },
+    "end": {
+      "dateTime": "2026-10-24T00:00:00.0000000",
+      "timeZone": "UTC"
+    },
+    "summary": "",
+    "showAs": "free",
+    "isAllDay": true,
+    "isCancelled": false,
+    "isOrganizer": false,
+    "importance": "normal",
+    "hasAttachments": false,
+    "webLink": "https://outlook.example/calendar/item/AAMkAGI-half-term",
+    "uri": "calendar:///events/AAMkAGI-half-term"
+  },
+  {
     "id": "AAMkAGI-mk4-fai-1020",
     "subject": "Mk4 FAI – Tue 20 Oct",
     "organizer": {
@@ -258,6 +489,34 @@
     "hasAttachments": false,
     "webLink": "https://outlook.example/calendar/item/AAMkAGI-mk4-fai-1020",
     "uri": "calendar:///events/AAMkAGI-mk4-fai-1020"
+  },
+  {
+    "id": "AAMkAGI-prep-mgmt-1021",
+    "subject": "PREP: management review",
+    "organizer": {
+      "name": "Imogen Hartley",
+      "address": "imogen.hartley@pennywhistle.example"
+    },
+    "attendees": [
+      "imogen.hartley@pennywhistle.example"
+    ],
+    "start": {
+      "dateTime": "2026-10-21T08:00:00.0000000",
+      "timeZone": "UTC"
+    },
+    "end": {
+      "dateTime": "2026-10-21T09:00:00.0000000",
+      "timeZone": "UTC"
+    },
+    "summary": "",
+    "showAs": "busy",
+    "isAllDay": false,
+    "isCancelled": false,
+    "isOrganizer": true,
+    "importance": "normal",
+    "hasAttachments": false,
+    "webLink": "https://outlook.example/calendar/item/AAMkAGI-prep-mgmt-1021",
+    "uri": "calendar:///events/AAMkAGI-prep-mgmt-1021"
   },
   {
     "id": "AAMkAGI-mgmt-review-1022",

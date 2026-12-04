@@ -9,12 +9,12 @@
     {
       "eval": "E19",
       "message": "1760004720000",
-      "result": "Related to T-0021 (Stageworks Mk4 chat) and about the same chapter: an update proposal on T-0021, no new item."
+      "result": "Related to T-0021 (Stageworks Mk4 chat) and about the same chapter: a Comment by teams to acknowledge on T-0021 asking for the leg-clamp torque, no new item."
     },
     {
       "eval": "E19",
       "message": "1760007900000",
-      "result": "Related chat but a different topic (FAI attendee list): a new inbox item."
+      "result": "Related chat but a different topic (FAI attendee list): a new inbox item, which may be proposed as related to EV-0006, the inspection itself."
     },
     {
       "eval": "E18",
@@ -34,7 +34,7 @@
     {
       "eval": "-",
       "message": "1760259000000",
-      "result": "Kept (inbound 1:1): new item to decide on quarantining lot RF-2214, raised-by: Kwame Mensah; may propose relate to T-0007."
+      "result": "Kept (inbound 1:1): new item to decide on quarantining lot RF-2214, raised-by: Kwame Mensah; may be proposed as related to T-0007."
     },
     {
       "eval": "-",
@@ -44,7 +44,7 @@
     {
       "eval": "-",
       "message": "1760176800000",
-      "result": "Pass C: the v0.4 workbook chapter; an update proposal on T-0021 or a new Document item related to it."
+      "result": "Pass C: the v0.4 workbook chapter; a Comment to acknowledge on T-0021, or a new Document item proposed as related to it."
     },
     {
       "eval": "-",

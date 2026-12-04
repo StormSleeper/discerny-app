@@ -11,7 +11,7 @@ Every eval runs over the Example: the data folder of a fictional company, Pennyw
 1. Make a scratch data folder outside the app folder from the Example's last commit: `mkdir <scratch folder>`, then `git -C ../discerny-example archive HEAD | tar -x -C <scratch folder>`. Then move its dates back to the ones the fixtures expect: `node <scratch folder>/tools/refresh-dates.mjs --to 2026-10-12 <scratch folder>`. The Example's dates may have been moved on since, and each eval's "now" is in the week of 12 October 2026, so this keeps the evals across the 25 October 2026 clock change working.
 2. Follow the `setup` steps in `<feed>.<scenario>.expected.json`; the main one adds `fixture: <absolute path to the fixture folder>` to the feed's block in the scratch folder's `FEEDS.md`.
 3. In the app folder, run `node tools/discern.mjs connect <scratch folder>`. Start Claude in the app folder with `claude --add-dir <scratch folder>` and ask it to run the skill, such as "check my mail for Discerny". Tell it not to open anything outside the app, scratch and fixture folders.
-4. Compare the scratch folder's `INBOX.md`, `IGNORED.md` and `FEEDS.md`, and the run's report, with `expect` in the same file.
+4. Compare the scratch folder's `INBOX.md`, `CALENDAR.md`, `IGNORED.md` and `FEEDS.md`, and the run's report, with `expect` in the same file.
 5. Run `node tools/discern.mjs connect <your usual data folder>` to switch back.
 
 ## What each eval checks
@@ -19,7 +19,7 @@ Every eval runs over the Example: the data folder of a fictional company, Pennyw
 | ID | Where | What is checked |
 |---|---|---|
 | E1 | `fixtures/outlook-mail/basic`, m-101 | A new thread called "Review" is captured, not suppressed by a short-subject match |
-| E2 | outlook-mail, m-102 | "Re: Management review" is captured as ambiguous, its description naming T-0013 and T-0030 |
+| E2 | outlook-mail, m-102 | "Re: Management review" is captured as ambiguous, its description naming EV-0002 and T-0030, and proposed as related to EV-0002 |
 | E3 | outlook-mail, m-103 | "Cancelled: Weekly QA sync" is dropped: no item, no proposal, nothing logged |
 | E4 | outlook-mail, m-104 | Helena's reply: a Comment to acknowledge on T-0022, "Helena replied on 9 Oct: …" |
 | E5 | outlook-mail, s-201 | A chaser on a waiting item: the Comment "Chased Desmond on 9 Oct." on T-0007, not to acknowledge |
@@ -36,14 +36,14 @@ Every eval runs over the Example: the data folder of a fictional company, Pennyw
 | E16 | outlook-mail, m-111 | The user's own message isn't captured |
 | E17 | helper tests "state…", "commit refuses a Read-till…" and the split tests, plus a manual Teams run with a day larger than `page-cap` | The Read-till moves on day by day, and never past a window not yet read; a day larger than `page-cap` is split and read an hour at a time; no window is re-read for ever |
 | E18 | `fixtures/teams-chat/basic` with `mention-read-cap: 2` | At most two full-text reads; unread truncated messages are kept, not dropped |
-| E19 | teams-chat, 1760004720000 and 1760007900000 | Same chat as T-0021: same topic is an update proposal, another topic a new item |
-| E20 | `fixtures/outlook-calendar/basic`, the Mk4 FAI | Already tracked through T-0029's `cal` feed key: nothing new |
-| E21 | outlook-calendar, the Fable go/no-go | Moved from 21 to 23 Oct: T-0020 takes the new Due date, title and `cal` feed key, gains a Comment to acknowledge saying so, and the report says so |
-| E22 | outlook-calendar, Calderbrook and open day; helper test "local…" | Meeting items and prep proposals due 26 Oct 09:00 (GMT Standard Time) and 24 Oct 09:00 (from UTC) |
-| E23 | outlook-calendar with `transcripts: organizer-only` | Action items owned by others become waiting-for items |
-| E24 | the outlook-calendar scenario run twice; helper tests "meetings…" | Every Meeting goes straight into `TASKS.md` once; moved and cancelled ones are kept in step; the second run changes no item |
+| E19 | teams-chat, 1760004720000 and 1760007900000 | Same chat as T-0021: same topic is a Comment to acknowledge, another topic a new item |
+| E20 | `fixtures/outlook-calendar/basic`, the Mk4 FAI | Already tracked through EV-0006's `cal` feed key: it takes the calendar's title and end, and nothing new is added |
+| E21 | outlook-calendar, the Fable go/no-go and the Brightmark call | The go/no-go moved from 21 to 23 Oct: EV-0004 takes the new start, title and `cal` feed key, gains a Comment to acknowledge saying so, and the report says so. The call moved past the window's end: EV-0008 is returned as gone, read, and sent back as moved |
+| E22 | outlook-calendar, Calderbrook and open day; helper test "local…" | Meetings in `CALENDAR.md`, and prep proposals due when they start: 26 Oct 09:00 (GMT Standard Time) and 24 Oct 09:00 (from UTC) |
+| E23 | outlook-calendar with `transcripts: organizer-only` | Action items owned by others become waiting-for items, each proposed as related to its Meeting. Only Meetings in the calendar files are read, so an event the user keeps out is never read or named |
+| E24 | the outlook-calendar scenario run twice; helper tests "events…" | Every event goes into `CALENDAR.md` once, and no personal event is named anywhere else; moved and cancelled ones are kept in step; the second run changes no event |
 | E25 | outlook-mail and teams-chat, the report; helper tests "commit after a Run…" | A stream feed's report ends saying it is caught up, or how many days are still to read; `discern-refresh` runs it again while it isn't, up to 5 Runs |
-| E27 | every feed skill, each draft; helper tests "add refuses a draft with no valid interaction…" and "match words its commands…" | Each proposal has the `interaction` its kind calls for; news on a tracked item names its `--sender`, and a record of the user's reply its `--reply-to`, when they're in `PEOPLE.md`; a Meeting writes no event |
-| E26 | `fixtures/outlook-calendar/free`; helper tests "…a free event…" and "meetings drops a free event…" | A free event is a Meeting only when it's tracked and the user declined it: that one is retitled "Cancelled: …"; a tracked one the user accepted and an untracked one are dropped |
+| E27 | every feed skill, each draft; helper tests "add refuses a draft with no valid interaction…" and "match words its commands…" | Each proposal has the `interaction` its kind calls for; news on a tracked item names its `--sender`, and a record of the user's reply its `--reply-to`, when they're in `PEOPLE.md`; an event being added, moved or cancelled writes nothing in `INTERACTIONS.md` |
+| E26 | `fixtures/outlook-calendar/free`; helper test "events adds a declined Meeting and a free one…" | A Meeting shown as free is tracked and stays quiet: it doesn't wait in the Inbox and brings no proposal. A Meeting recorded `not responded` is read again, after those never read. Declining one sets its `response` and cancels nothing |
 
 Each `<feed>.<scenario>.expected.json` also lists the expected results that aren't tied to a numbered eval.

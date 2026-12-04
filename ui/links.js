@@ -66,8 +66,10 @@ function stateOfHash(h) {
 // linkPush: the next hash write adds a history entry; hashOwn: the hash the UI wrote last, whose hashchange it ignores;
 // autoOpen: the Item the Inbox opened by itself, which the Link leaves out; offView: the Item a Link opened on a View it isn't on
 var nav = { linkPush: false, hashOwn: '', landing: false, autoOpen: null, offView: null };
-// the Item the Link and the document title name: one open in the Side panel that the User opened
-function linkItem() { return S.panel && S.sel && kindOf(S.sel) === 'T' && S.sel !== nav.autoOpen && D.model.item(S.sel) ? S.sel : null; }
+// the Item or Event the Link and the document title name: one open in the Side panel that the User opened
+function linkItem() { return S.panel && S.sel && S.sel !== nav.autoOpen && entry(S.sel) ? S.sel : null; }
+// an Item or an Event, whichever the ID names
+function entry(id) { return D.model.item(id) || D.model.event(id); }
 function linkNow(it) {
   var v = S.entity || VIEW_LINK[S.view] || 'today';
   return it ? v + '/' + it : v;
@@ -78,12 +80,14 @@ function linkOfHash(h) {
   try { s = decodeURIComponent(s); } catch (e) { /* keep it as typed */ }
   return s.trim();
 }
-// the Item an ID was merged into, found by its Comment
+// what an ID no longer in use became, found by its Comment: the Item it was merged into, or the Event that a Task for a Meeting is now
 function mergedInto(id) {
-  var said = 'Merged ' + id + ' into this.', s = D.model.allItems().filter(function (i) { return commentsOf(i).some(function (c) { return c.v.trim() === said; }); })[0];
+  var saying = function (list, test) { return list.filter(function (x) { return commentsOf(x).some(function (c) { return test(x, c); }); })[0]; };
+  var s = saying(D.model.allItems(), function (x, c) { return c.v.trim() === 'Merged ' + id + ' into this.'; }) ||
+    saying(D.model.allEvents(), function (x, c) { return !!id && D.model.wasTask(x, c) === id; });
   return s ? s.id : null;
 }
-function idShaped(s) { return /^(T|P|PRJ|SYS)-\d+$/.test(s); }
+function idShaped(s) { return /^(T|EV|P|PRJ|SYS)-\d+$/.test(s); }
 // the Link in text in Ctrl K: the text itself, or what follows the #/ of a whole address
 function linkText(text) {
   var s = String(text || '').trim(), at = s.indexOf('#/');
@@ -100,8 +104,8 @@ function linkResult(text) {
   var s = linkText(text);
   var parts = linkOfHash(s).split('/'), head = parts[0], id = head.toUpperCase(), it = (parts[1] || '').toUpperCase(), sub;
   if (parts.length > 2) return null;
-  var itemSub = function (i) { var to = D.model.whereOf(i) ? i : mergedInto(i); return to && D.model.labelOf(to); };
-  if (!it && /^T-\d+$/.test(id)) sub = itemSub(id);
+  var itemSub = function (i) { var to = entry(i) ? i : mergedInto(i); return to && D.model.labelOf(to); };
+  if (!it && /^(T|EV)-\d+$/.test(id)) sub = itemSub(id);
   else {
     var isView = Object.prototype.hasOwnProperty.call(LINK_VIEW, head.toLowerCase()), isRec = RECORD_VIEW[kindOf(id)] && /^[A-Z]+-\d+$/.test(id) && D.model.exists(id);
     if (!isView && !isRec) return null;

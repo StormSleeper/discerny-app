@@ -29,21 +29,37 @@ function vLinked(id) {
       '<button type="button" class="xbtn" data-act="rel-del" data-v="' + D.views.esc(r.raw) + '" aria-label="Remove relationship with ' + r.other + '">' + D.views.ic('x', 's') + '</button></div>';
   }).join('') : '<div class="empty">No relationships yet.</div>') + '</section>';
 }
-// the relate search: o.kind ('All', an Item type, 'Person', 'Project' or 'System') and o.done (search DONE.md too) -> {list, more} or null
-var LINK_KINDS = ['All', 'Task', 'Meeting', 'Process', 'Document', 'FYI', 'Person', 'Project', 'System'], LINK_MAX = 50;
+var ITEM_KINDS = ['Task', 'Process', 'Document', 'FYI'], LINK_KINDS = ['All'].concat(ITEM_KINDS, 'Event', 'Person', 'Project', 'System'), LINK_MAX = 50;
+function isTask(i) { return !!i && (i.meta.type || 'task') === 'task'; }
+// The kinds of Relationship that the Relationships tab can add to id, as [mode, words], the first being what it starts on.
+// Only a Task prepares for something, and only for a Meeting.
+function linkModes(id) {
+  var k = kindOf(id), ev = k === 'EV' ? D.model.event(id) : null;
+  if (k === 'T') return [['related', 'Related'], ['blocked', 'Depends on']].concat(isTask(D.model.item(id)) ? [['prepares', 'Prepares for']] : []);
+  return [['related', 'Related']].concat(ev && D.model.isMeeting(ev) ? [['prepares', 'Prepared by']] : []);
+}
+function linkMode(id) { return linkModes(id).some(function (m) { return m[0] === S.linkMode; }) ? S.linkMode : 'related'; }
+// the relate search: o.kind ('All', or another of LINK_KINDS) and o.done (search done Items and archived Events too) -> {list, more} or null
+// An Item and an Event that are related already are found under the kind they don't have, to change it.
 function linkCands(id, mode, q, o) {
   o = o || {};
   q = String(q || '').trim().toLowerCase();
   if (!q) return null;
-  var linked = {}, blocked = mode === 'blocked', kind = o.kind || 'All';
-  D.model.relsOf(id).forEach(function (r) { linked[r.other] = 1; });
-  var t = kindOf(id) === 'T' ? D.model.item(id) : null;
+  var linked = {}, has = {}, blocked = mode === 'blocked', preps = mode === 'prepares', kind = o.kind || 'All', mine = kindOf(id), now = D.model.nowStamp();
+  function choice(other) { return (mine === 'T' && kindOf(other) === 'EV') || (mine === 'EV' && kindOf(other) === 'T'); }
+  D.model.relsOf(id).forEach(function (r) { if (choice(r.other) && r.type !== (preps ? 'prepares' : 'related')) has[r.other] = D.model.relWord(r) + ' now'; else linked[r.other] = 1; });
+  var t = mine === 'T' ? D.model.item(id) : null;
   if (t) depList(t).forEach(function (x) { linked[x] = 1; });
   var c = [];
-  function addItem(x, done) { if (x.id !== id && !linked[x.id] && (!blocked || !D.model.dependsOn(x.id, id))) c.push({ id: x.id, label: x.title, kind: TYPE_NAME[x.meta.type] || TYPE_NAME.task, done: done, at: String((done ? x.meta['done-date'] : receivedOf(x.meta)) || ''), hay: x.id + ' ' + x.title }); }
+  function addItem(x, done) { if (x.id !== id && !linked[x.id] && (!blocked || !D.model.dependsOn(x.id, id)) && (!preps || (mine === 'EV' && isTask(x)))) c.push({ id: x.id, label: x.title, kind: TYPE_NAME[x.meta.type] || TYPE_NAME.task, done: done, at: String((done ? x.meta['done-date'] : receivedOf(x.meta)) || ''), hay: x.id + ' ' + x.title }); }
   D.model.openList().concat(S.m.inbox.items).forEach(function (x) { addItem(x, false); });
   if (!blocked && o.done) S.m.done.items.forEach(function (x) { addItem(x, true); });
-  if (!blocked) {
+  if (!blocked) D.model.allEvents().forEach(function (e) {
+    var old = D.model.isArchived(e.id);
+    if (linked[e.id] || (old && !o.done) || (preps && !(mine === 'T' && D.model.isMeeting(e)))) return;
+    c.push({ id: e.id, label: e.title, kind: D.model.KIND_WORD.EV, word: D.model.EV_WORD[e.meta.kind], when: D.model.fmtDT(evStart(e)), note: e.meta.status === 'cancelled' ? 'Cancelled' : old ? 'Archived' : '', past: evPast(e, now), at: evStart(e), hay: e.id + ' ' + e.title });
+  });
+  if (!blocked && !preps) {
     D.model.activePeople().forEach(function (p) { if (p.meta.id && !linked[p.meta.id]) c.push({ id: p.meta.id, label: p.name, kind: 'Person', at: '', hay: p.meta.id + ' ' + p.name + ' ' + (p.meta.title || '') }); });
     D.model.entsOf('PRJ').concat(D.model.entsOf('SYS')).forEach(function (x) { if (x.meta.id && !linked[x.meta.id]) c.push({ id: x.meta.id, label: x.name, kind: D.model.KIND_WORD[kindOf(x.meta.id)], at: '', hay: x.meta.id + ' ' + x.name }); });
   }
@@ -54,17 +70,21 @@ function linkCands(id, mode, q, o) {
   });
   function rank(x) { return x.id.toLowerCase() === q ? 0 : (x.label.toLowerCase().indexOf(q) === 0 ? 1 : 2); }
   function num(x) { return parseInt(x.id.split('-')[1], 10) || 0; }
-  c.sort(function (a, b) { return rank(a) - rank(b) || (!!a.done - !!b.done) || (a.at < b.at ? 1 : a.at > b.at ? -1 : 0) || num(b) - num(a); });
+  // the newest Items first, then Events: the next one first, and past ones last, the latest first
+  function group(x) { return x.when === undefined ? (x.done ? 1 : 0) : x.past ? 3 : 2; }
+  c.sort(function (a, b) { return rank(a) - rank(b) || group(a) - group(b) || (a.at < b.at ? 1 : a.at > b.at ? -1 : 0) * (group(a) === 2 ? -1 : 1) || num(b) - num(a); });
+  c.forEach(function (x) { if (has[x.id]) x.has = has[x.id]; });
   return { list: c.slice(0, LINK_MAX), more: Math.max(0, c.length - LINK_MAX) };
 }
 function vPicks(res, act, none) {
   if (!res) return '';
   if (!res.list.length) return '<div class="hint">' + none + '</div>';
   return '<div class="picks" data-k="picks">' + res.list.map(function (x) {
-    return '<button type="button" class="pick" data-act="' + act + '" data-v="' + x.id + '"><span class="kind hint">' + D.views.esc(x.kind) + '</span><span style="flex:1;min-width:0">' + D.views.esc(x.label) + '</span>' + (x.done ? D.views.badge('Done', 'ok') : '') + '<span class="id">' + x.id + '</span></button>';
+    return '<button type="button" class="pick" data-act="' + act + '" data-v="' + x.id + '"><span class="kind hint">' + D.views.esc(x.word || x.kind) + '</span><span style="flex:1;min-width:0">' + D.views.esc(x.label) + (x.when ? ' <span class="hint">' + D.views.esc(x.when) + '</span>' : '') + '</span>' +
+      (x.has ? D.views.badge(x.has, 'info') : '') + (x.note ? D.views.badge(x.note) : '') + (x.done ? D.views.badge('Done', 'ok') : '') + '<span class="id">' + x.id + '</span></button>';
   }).join('') + '</div>' + (res.more ? '<div class="hint">' + res.more + ' more, refine your search.</div>' : '');
 }
-// the Items that can merge with id (not itself, never a Meeting), matching every word of q in their ID or title -> {list, more} or null
+// the Items that can merge with id (not itself), matching every word of q in their ID or title -> {list, more} or null
 function mergeCands(id, q) {
   q = String(q || '').trim().toLowerCase();
   var me = D.model.item(id);
@@ -84,22 +104,28 @@ function vMerge(id) {
   return '<section class="box" data-k="sec-merge"><label class="h3" for="f-mergeq" style="margin:0">Merge a duplicate into this</label>' +
     '<div class="hint">The duplicate goes. Its fields, Description, Comments, URLs and links join this item, which keeps ' + id + '.</div>' +
     '<input id="f-mergeq" class="in" type="search" autocomplete="off" data-in="mergeQ" data-kd="mergeq" data-id="' + id + '" value="' + D.views.esc(S.mergeQ) + '" placeholder="Find the duplicate">' +
-    vPicks(mergeCands(id, S.mergeQ), 'merge-pick', 'No match. Meetings never merge.') + '<div>' + D.views.lk('Cancel', 'merge-cancel') + '</div></section>';
+    vPicks(mergeCands(id, S.mergeQ), 'merge-pick', 'No match.') + '<div>' + D.views.lk('Cancel', 'merge-cancel') + '</div></section>';
 }
-// the kinds a Record or Item can be related to: People are named on an Item, not related to it
-function linkKinds(id) {
-  var k = kindOf(id);
-  return LINK_KINDS.filter(function (x) { return k === 'T' ? x !== 'Person' : k !== 'P' || LINK_KINDS.indexOf(x) < 1 || LINK_KINDS.indexOf(x) > 5; });
+// the kinds to search for an entry of each kind: People are named on an Item or Event, not related to it, and an Event joins a Project in its own field
+var NO_LINK = { T: ['Person'], EV: ['Person', 'Project'], P: ITEM_KINDS.concat('Event'), PRJ: ['Event'] };
+function linkKinds(id, mode) {
+  if (mode === 'prepares') return [];
+  if (mode === 'blocked') return ['All'].concat(ITEM_KINDS);
+  var no = NO_LINK[kindOf(id)] || [];
+  return LINK_KINDS.filter(function (x) { return no.indexOf(x) < 0; });
 }
-function vLinkAdd(id, allowBlocked) {
-  var mode = allowBlocked ? S.linkMode : 'related', blocked = mode === 'blocked';
-  var kinds = blocked ? LINK_KINDS.slice(0, 6) : linkKinds(id), kind = kinds.indexOf(S.linkKind) >= 0 ? S.linkKind : 'All';
+function vLinkAdd(id) {
+  var mode = linkMode(id), modes = linkModes(id), blocked = mode === 'blocked', k = kindOf(id);
+  var kinds = linkKinds(id, mode), kind = kinds.indexOf(S.linkKind) >= 0 ? S.linkKind : 'All';
+  var more = mode === 'prepares' ? (k === 'T' ? 'Include archived' : 'Include done') : kinds.indexOf('Event') >= 0 ? 'Include done and archived' : 'Include done';
+  var hint = mode === 'prepares' ? (k === 'T' ? 'Find the meeting this prepares for' : 'Find the task that prepares for this') :
+    blocked ? 'Find the item this depends on' : { T: 'Find an item, event, project or system', EV: 'Find an item, event or system', P: 'Find a person or system', SYS: 'Find an item, event, person, project or system' }[k] || 'Find an item, person, project or system';
   var res = linkCands(id, mode, S.linkQ, { kind: kind, done: S.linkDone });
   var h = '<section class="box" data-k="sec-linkadd"><div class="ctl" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><span class="lbl" style="font-weight:600">Add</span>';
-  if (allowBlocked) h += '<div class="seg" role="group" aria-label="Kind of relationship">' + [['related', 'Relate to item'], ['blocked', 'Depends on']].map(function (m) { return '<button type="button" data-act="link-mode" data-v="' + m[0] + '"' + D.views.pressed(mode === m[0]) + '>' + m[1] + '</button>'; }).join('') + '</div>';
-  h += '</div><div class="pills" role="group" aria-label="Search only">' + kinds.map(function (k) { return '<button type="button" class="chipbtn" data-act="link-kind" data-v="' + k + '"' + D.views.pressed(kind === k) + '>' + k + '</button>'; }).join('') +
-    (blocked ? '' : '<label class="hint" style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" data-ch="link-done"' + (S.linkDone ? ' checked' : '') + '>Include done</label>') + '</div>';
-  h += '<label class="sr" for="f-linkq">Find an item to relate</label><input id="f-linkq" class="in" type="search" autocomplete="off" data-in="linkQ" data-kd="linkq" value="' + D.views.esc(S.linkQ) + '" placeholder="' + (blocked ? 'Find the item this depends on' : { T: 'Find an item, project or system', P: 'Find a person or system' }[kindOf(id)] || 'Find an item, person, project or system') + '">';
+  if (modes.length > 1) h += '<div class="seg" role="group" aria-label="Kind of relationship">' + modes.map(function (m) { return '<button type="button" data-act="link-mode" data-v="' + m[0] + '"' + D.views.pressed(mode === m[0]) + '>' + m[1] + '</button>'; }).join('') + '</div>';
+  h += '</div><div class="pills" role="group" aria-label="Search only">' + kinds.map(function (x) { return '<button type="button" class="chipbtn" data-act="link-kind" data-v="' + x + '"' + D.views.pressed(kind === x) + '>' + x + '</button>'; }).join('') +
+    (blocked ? '' : '<label class="hint" style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" data-ch="link-done"' + (S.linkDone ? ' checked' : '') + '>' + more + '</label>') + '</div>';
+  h += '<label class="sr" for="f-linkq">' + hint + '</label><input id="f-linkq" class="in" type="search" autocomplete="off" data-in="linkQ" data-kd="linkq" value="' + D.views.esc(S.linkQ) + '" placeholder="' + hint + '">';
   h += vPicks(res, 'link-add', 'No match' + (blocked ? ' (open items that already depend on this one are left out, to avoid a loop)' : '') + '.');
   return h + '</section>';
 }
@@ -117,14 +143,15 @@ function changeText(g) { return (D.model.CHANGE_WORD[g.field] || g.field) + ': '
 function vCmtText(c) { var g = fieldChange(c); return (g ? '<div class="cmt-chg">' + D.views.esc(changeText(g)) + '</div>' : '') + '<div class="cmt-t">' + D.views.esc(c.v) + '</div>'; }
 // the Description on a Project's, System's or Person's page, a paragraph to each block of lines
 function vDescText(x) { return descOf(x).split(/\n\s*\n/).filter(function (p) { return p.trim(); }).map(function (p) { return '<div class="ent-note pre">' + D.views.esc(p) + '</div>'; }).join(''); }
-// the Details tab's Description box and Comments, oldest first, the undated ones shown as Earlier. Edit on the User's own, Delete on any.
+// the Details tab's Description box and Comments, oldest first, the undated ones shown as Earlier. Edit on the User's own, Delete on any but
+// the one that gives a Meeting's old Task ID.
 function vDescComments(id, x, hint) {
   var list = commentsOf(x);
   var d = '<section data-k="sec-desc"><label class="h3" for="f-desc" style="display:block">Description</label><textarea id="f-desc" class="in" rows="4" data-ch="desc" data-id="' + id + '" placeholder="' + D.views.esc(hint) + '">' + D.views.esc(descOf(x)) + '</textarea></section>';
   var rows = byTime(list).map(function (c) {
     var k = list.indexOf(c), editing = S.cmtEdit === id + '|' + k && c.f.author === 'user';
     var head = '<div class="cmt-h"><span>' + D.views.esc(whenOf(c)) + ' · ' + D.views.esc(authorOf(c)) + '</span>' + (toAck(c) ? D.views.badge('New', 'info') : '') +
-      (editing ? '' : '<span class="cmt-a">' + (c.f.author === 'user' ? D.views.lk('Edit', 'cmt-edit', { id: id, v: k }) : '') + D.views.lk('Delete', 'cmt-del', { id: id, v: k, attrs: ' aria-label="Delete the comment from ' + D.views.esc(whenOf(c)) + '"' }) + '</span>') + '</div>';
+      (editing ? '' : '<span class="cmt-a">' + (c.f.author === 'user' ? D.views.lk('Edit', 'cmt-edit', { id: id, v: k }) : '') + (D.model.wasTask(x, c) ? '' : D.views.lk('Delete', 'cmt-del', { id: id, v: k, attrs: ' aria-label="Delete the comment from ' + D.views.esc(whenOf(c)) + '"' })) + '</span>') + '</div>';
     var body = editing ? '<label class="sr" for="cmt-edit">Edit your comment</label><textarea id="cmt-edit" class="in" rows="3" data-in="cmtEditText" data-kd="cmt-edit" data-id="' + id + '" style="width:100%">' + D.views.esc(S.cmtEditText) + '</textarea>' +
       '<div class="reasons">' + D.views.bt('Save', 'cmt-save', { id: id, v: k, cls: 'primary sm' }) + D.views.lk('Cancel', 'cmt-cancel') + '</div>' : vCmtText(c);
     return '<div class="cmt" data-k="cmt-' + k + '-' + D.views.esc(c.f['added-datetime'] || '') + '">' + head + body + '</div>';
@@ -157,13 +184,30 @@ function vNames(i, field, label) {
       '<button type="button" class="xbtn" data-act="name-del" data-id="' + i.id + '" data-f="' + field + '" data-v="' + D.views.esc(n) + '" aria-label="Remove ' + D.views.esc(n) + ' from ' + label + '">' + D.views.ic('x', 's') + '</button></span>';
   }).join('') + '<input id="f-' + field + '" class="in" type="text" list="dl-people" autocomplete="off" data-in="name" data-ch="name" data-kd="name" data-id="' + i.id + '" data-f="' + field + '" value="" placeholder="Add a person, Enter" style="width:170px">' + vNotInPeople(i.id, names), true);
 }
+function vProjects(i) {
+  var id = i.id, ps = prjOf(i), pq = S.newPrj.trim(), hit = pq ? D.model.resolvePrj(pq) : null;
+  var chips = ps.map(function (p) {
+    var e = D.model.entById(p);
+    return '<span class="tag prj">' + (e ? '<button type="button" class="tl" data-act="ent" data-id="' + p + '" title="Open ' + D.views.esc(D.model.entPath(p)) + '">' + D.views.esc(D.model.short(e.name, 34)) + '</button>' : D.views.esc(p) + ' (missing)') +
+      '<button type="button" class="xbtn" data-act="prj-del" data-id="' + id + '" data-v="' + D.views.esc(p) + '" aria-label="Remove from ' + D.views.esc(e ? e.name : p) + '">' + D.views.ic('x', 's') + '</button></span>';
+  }).join('');
+  return fRow('Projects', 'f-prj', chips + '<input id="f-prj" class="in" type="text" list="dl-prj" autocomplete="off" data-in="newPrj" data-kd="prj" data-id="' + id + '" value="' + D.views.esc(S.newPrj) + '" placeholder="Add to a project, Enter" style="width:100%">' +
+    (pq ? '<div class="hint" style="flex-basis:100%">' + (hit ? (ps.indexOf(hit.meta.id) >= 0 ? 'Already in “' + D.views.esc(hit.name) + '”.' : 'Enter adds it to “' + D.views.esc(hit.name) + '”.') : 'Enter creates a new project “' + D.views.esc(D.model.cleanName(pq)) + '”.') + '</div>' : ''), true);
+}
+function vOrigin(x) {
+  var src = D.model.srcOf(x);
+  return src.length ? '<section data-k="sec-ctx">' + src.map(function (t) { return '<div class="ctx src">Origin: ' + D.views.esc(t) + '</div>'; }).join('') + '</section>' : '';
+}
+function noteWith(k, cls, text, btn) { return '<div class="note' + cls + '" data-k="' + k + '" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><span style="flex:1">' + text + '</span>' + btn + '</div>'; }
+// for a Link to something that isn't on the View it named
+function vOffView(x) { return D.links.nav.offView === x.id ? noteWith('note-off-view', ' warn', x.id + ' isn’t on this View.', D.views.bt('Go to ' + D.views.navName(D.model.homeView(x)), 'home-view', { id: x.id, cls: 'sm' })) : ''; }
 function panelTask(i) {
   var id = i.id, w = D.model.whereOf(id), inbox = w === 'inbox', done = w === 'done';
   var due = dueOf(i.meta), got = receivedOf(i.meta), rels = D.model.relsOf(id), deps = depList(i), blocks = D.model.blocksOf(id), asks = D.model.asksFor(id);
   var h = panelHead(id, (inbox ? 'Proposal · ' : '') + (D.model.TYPE_WORD[i.meta.type || 'task'] || i.meta.type) + ' · ' + D.model.listName(i), false);
   if (inbox) h += '<div class="note" data-k="note-inbox">Proposed by the agent from ' + D.views.esc(D.model.srcKind(i)) + (got ? ' on ' + D.views.esc(D.model.fmtDT(got)) : '') + '. Correct anything below, then accept or dismiss.</div>';
-  if (done) h += '<div class="note ok" data-k="note-done" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><span style="flex:1">Done on ' + D.views.esc(i.meta['done-date'] ? D.model.fmt(i.meta['done-date']) : 'an earlier date') + '.</span>' + D.views.bt('Reopen', 'reopen', { id: id, cls: 'sm' }) + '</div>';
-  if (D.links.nav.offView === id) h += '<div class="note warn" data-k="note-off-view" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><span style="flex:1">' + id + ' isn’t on this View.</span>' + D.views.bt('Go to ' + D.views.navName(D.model.homeView(i)), 'home-view', { id: id, cls: 'sm' }) + '</div>';
+  if (done) h += noteWith('note-done', ' ok', 'Done on ' + D.views.esc(i.meta['done-date'] ? D.model.fmt(i.meta['done-date']) : 'an earlier date') + '.', D.views.bt('Reopen', 'reopen', { id: id, cls: 'sm' }));
+  h += vOffView(i);
   h += '<label class="sr" for="f-title">Title</label><textarea id="f-title" class="title-in" rows="2" data-ch="title" data-kd="title" data-id="' + id + '">' + D.views.esc(i.title) + '</textarea>';
   if (!done) h += '<div class="pills" data-k="row-status"><div class="seg" data-k="seg-status" role="group" aria-label="Status">' + STATUS.map(function (x) { return '<button type="button" data-act="status" data-id="' + id + '" data-v="' + D.views.esc(x) + '"' + D.views.pressed((S.waitFor === id ? 'waiting' : i.meta.status || '') === x) + '>' + D.views.esc(STATUS_LABEL[x]) + '</button>'; }).join('') + '</div>' + D.views.doneBtn(i, '') + '</div>';
   h += vTabs(id, rels.length + deps.length, asks.length);
@@ -174,7 +218,7 @@ function panelTask(i) {
         '<button type="button" class="xbtn" data-act="dep-del" data-id="' + id + '" data-v="' + d + '" aria-label="Remove dependency on ' + d + '">' + D.views.ic('x', 's') + '</button></div>';
     }).join('') : '<div class="empty">Nothing. This can start now.</div>') + '</section>';
     x += '<section data-k="sec-blocks"><h3 class="h3">Needed by</h3>' + (blocks.length ? blocks.map(function (b) { return '<div class="lrow" data-k="blk-' + b.id + '"><button type="button" class="grow" data-act="open" data-id="' + b.id + '">' + D.views.esc(b.title) + '</button><span class="id">' + b.id + '</span></div>'; }).join('') : '<div class="empty">Nothing depends on this one.</div>') + '</section>';
-    x += vLinked(id) + vLinkAdd(id, true);
+    x += vLinked(id) + vLinkAdd(id);
     h += tabPanel('links', x);
   } else if (S.tab === 'claude') {
     h += tabPanel('claude', vClaudeTab(id));
@@ -192,14 +236,7 @@ function panelTask(i) {
       f += fRow('Waiting on', 'f-waiting-on', '<input id="f-waiting-on" class="in" type="text" list="dl-people" autocomplete="off" data-in="waitingOn" data-ch="waiting-on" data-id="' + id + '" value="' + D.views.esc(on) + '"' + (S.waitFor === id ? ' placeholder="Who are you waiting on?"' : '') + '>' + vNotInPeople(id, namesIn(i, 'waiting-on')), true);
     }
     f += vNames(i, 'raised-by', 'Raised by') + vNames(i, 'people-involved', 'People involved');
-    var ps = prjOf(i), pq = S.newPrj.trim(), hit = pq ? D.model.resolvePrj(pq) : null;
-    var chips = ps.map(function (p) {
-      var e = D.model.entById(p);
-      return '<span class="tag prj">' + (e ? '<button type="button" class="tl" data-act="ent" data-id="' + p + '" title="Open ' + D.views.esc(D.model.entPath(p)) + '">' + D.views.esc(D.model.short(e.name, 34)) + '</button>' : D.views.esc(p) + ' (missing)') +
-        '<button type="button" class="xbtn" data-act="prj-del" data-id="' + id + '" data-v="' + D.views.esc(p) + '" aria-label="Remove from ' + D.views.esc(e ? e.name : p) + '">' + D.views.ic('x', 's') + '</button></span>';
-    }).join('');
-    f += fRow('Projects', 'f-prj', chips + '<input id="f-prj" class="in" type="text" list="dl-prj" autocomplete="off" data-in="newPrj" data-kd="prj" data-id="' + id + '" value="' + D.views.esc(S.newPrj) + '" placeholder="Add to a project, Enter" style="width:100%">' +
-      (pq ? '<div class="hint" style="flex-basis:100%">' + (hit ? (ps.indexOf(hit.meta.id) >= 0 ? 'Already in “' + D.views.esc(hit.name) + '”.' : 'Enter adds it to “' + D.views.esc(hit.name) + '”.') : 'Enter creates a new project “' + D.views.esc(D.model.cleanName(pq)) + '”.') + '</div>' : ''), true);
+    f += vProjects(i);
     var sysRels = rels.filter(function (r) { return kindOf(r.other) === 'SYS'; });
     f += fRow('Systems', 'f-sys', sysRels.map(function (r) {
       var e = D.model.entById(r.other);
@@ -216,9 +253,7 @@ function panelTask(i) {
       return '<div class="subrow' + (s.x ? ' x' : '') + '" data-k="sub-' + k + '-' + D.views.esc(s.v) + '"><input type="checkbox" id="' + cid + '" data-ch="sub" data-id="' + id + '" data-i="' + k + '"' + (s.x ? ' checked' : '') + '><label for="' + cid + '">' + D.views.esc(s.v) + '</label>' +
         '<button type="button" class="xbtn" data-act="sub-del" data-id="' + id + '" data-i="' + k + '" aria-label="Remove sub-task: ' + D.views.esc(s.v) + '">' + D.views.ic('x', 's') + '</button></div>';
     }).join('') + '<label class="sr" for="f-sub">New sub-task</label><input id="f-sub" class="in" type="text" autocomplete="off" data-in="subDraft" data-kd="sub" data-id="' + id + '" value="' + D.views.esc(S.subDraft) + '" placeholder="Add a sub-task and press Enter" style="width:100%"></section>';
-    var src = D.model.srcOf(i), ls = D.model.linksOf(i);
-    var ctx = (src.length ? '<section data-k="sec-ctx">' + src.map(function (t) { return '<div class="ctx src">Origin: ' + D.views.esc(t) + '</div>'; }).join('') + '</section>' : '') +
-      vDescComments(id, i, 'What this is and anything worth knowing') + vUrls(id, ls);
+    var ctx = vOrigin(i) + vDescComments(id, i, 'What this is and anything worth knowing') + vUrls(id, D.model.linksOf(i));
     var tail = '';
     if (inbox) {
       var sg = D.model.suggestions(i), il = D.model.inboxList(), pos = il.map(function (x) { return x.id; }).indexOf(id), rq = D.views.vItemChanges(id);
@@ -227,15 +262,39 @@ function panelTask(i) {
         var cid = 'sg-' + g.id, on = !!S.suggestOn[id + '|' + g.id];
         return '<div class="subrow"><input type="checkbox" id="' + cid + '" data-ch="suggest" data-id="' + id + '" data-v="' + g.id + '"' + (on ? ' checked' : '') + '><label for="' + cid + '"><span class="id">' + g.id + '</span> ' + D.views.esc(g.title) + ' <span class="hint">· ' + D.views.esc(g.why) + '</span></label></div>';
       }).join('') + '<div class="hint">Tick an item to relate it when you accept.</div></div>';
-      tail += '<div class="foot" data-k="foot-inbox">' + D.views.bt('Accept', 'accept', { id: id, cls: 'primary' }) + D.views.bt('Dismiss…', 'dismiss-open', { id: id, attrs: ' aria-expanded="' + (S.dismissFor === id) + '"' }) + (canConvert(i) ? D.views.bt('Convert to Deliverable', 'convert', { id: id }) : '') + (pos >= 0 ? '<span class="hint">' + (pos + 1) + ' of ' + il.length + ' in the inbox</span>' : '') + '</div>';
+      tail += '<div class="foot" data-k="foot-inbox">' + D.views.bt('Accept', 'accept', { id: id, cls: 'primary' }) + D.views.bt('Dismiss…', 'dismiss-open', { id: id, attrs: ' aria-expanded="' + (S.dismissFor === id) + '"' }) + D.views.bt('Convert to Deliverable', 'convert', { id: id }) + (pos >= 0 ? '<span class="hint">' + (pos + 1) + ' of ' + il.length + ' in the inbox</span>' : '') + '</div>';
       if (S.dismissFor === id && S.dismissAt === 'panel') tail += D.views.vReasons(id);
     } else {
-      var canM = i.meta.type !== 'meeting';
-      if (!done || canM) tail += '<div class="foot" data-k="foot-del">' + (canM ? D.views.bt('Merge a duplicate into this…', 'merge-open', { id: id, cls: 'sm', attrs: ' aria-expanded="' + (S.mergeFor === id) + '"' }) : '') +
-        (done ? '' : (canConvert(i) ? D.views.bt('Convert to Deliverable', 'convert', { id: id, cls: 'sm' }) : '') + D.views.bt('Delete task', 'del', { id: id, cls: 'danger sm' }) + '<span class="hint">You can undo for a few seconds.</span>') + '</div>';
-      if (canM) tail += vMerge(id);
+      tail += '<div class="foot" data-k="foot-del">' + D.views.bt('Merge a duplicate into this…', 'merge-open', { id: id, cls: 'sm', attrs: ' aria-expanded="' + (S.mergeFor === id) + '"' }) +
+        (done ? '' : D.views.bt('Convert to Deliverable', 'convert', { id: id, cls: 'sm' }) + D.views.bt('Delete task', 'del', { id: id, cls: 'danger sm' }) + '<span class="hint">You can undo for a few seconds.</span>') + '</div>';
+      tail += vMerge(id);
     }
     h += tabPanel('details', f + sb + ctx + tail);
+  }
+  return h;
+}
+// The calendar is the record for an Event's title, time, status and response, so they show as text. The rest is the User's.
+function panelEvent(ev) {
+  var id = ev.id, m = ev.meta, rels = D.model.relsOf(id), asks = D.model.asksFor(id), word = D.model.EV_WORD[m.kind] || D.model.KIND_WORD.EV, off = m.status === 'cancelled';
+  var h = panelHead(id, word + (D.model.isArchived(id) ? ' · Archived' : ''), false);
+  if (D.model.newEvents().indexOf(ev) >= 0) {
+    var n = commentsOf(ev).filter(toAck).length;
+    h += noteWith('note-ack', '', (m.acknowledged === 'no' ? 'New in your calendar' + (n ? ', with ' + D.model.plural(n, 'new comment') : '') : D.model.plural(n, 'new comment')) + '.', D.views.bt('Acknowledged', 'cmt-ack', { id: id, cls: 'sm' }));
+  }
+  h += vOffView(ev) + '<h2 data-k="evname" style="margin:0;font:600 18px/1.3 var(--font-d);overflow-wrap:anywhere">' + D.views.esc(ev.title) + '</h2>';
+  h += vTabs(id, rels.length, asks.length);
+  if (S.tab === 'links') h += tabPanel('links', vLinked(id) + vLinkAdd(id));
+  else if (S.tab === 'claude') h += tabPanel('claude', vClaudeTab(id));
+  else {
+    var says = function (label, text, hint) { return fRow(label, '', '<span>' + D.views.esc(text) + '</span>' + (hint ? '<span class="hint">' + D.views.esc(hint) + '</span>' : '')); };
+    var f = says('When', D.model.evSpan(ev), D.model.evAway(ev)) +
+      (off ? fRow('Status', '', D.views.badge('Cancelled', 'warn')) : says('Status', D.model.cap(m.status || 'scheduled'))) +
+      (m.response ? says('Response', D.model.cap(m.response)) : '') + (m['show-as'] ? says('Shows as', D.model.cap(m['show-as'])) : '') +
+      '<div class="hint" data-k="hint-cal">' + (D.model.canDelete(ev) ? 'This ' + word.toLowerCase() + (evPast(ev, D.model.nowStamp()) ? ' was never found in your calendar, so its title and times stay as they were noted.' : ' hasn’t been found in your calendar. Once it’s there, its title and times are taken from it.') : 'These and the title come from your calendar. Change them in your calendar, and they’re updated here the next time it’s checked.') + '</div>';
+    f += vNames(ev, 'people-involved', 'People involved') + vProjects(ev);
+    f += vOrigin(ev) + vDescComments(id, ev, 'What this is about and anything worth knowing') + vUrls(id, D.model.linksOf(ev));
+    if (D.model.canDelete(ev)) f += '<div class="foot" data-k="foot-ev">' + D.views.bt('Delete ' + word.toLowerCase(), 'ev-del', { id: id, cls: 'danger sm' }) + '<span class="hint">You can undo for a few seconds.</span></div>';
+    h += tabPanel('details', f);
   }
   return h;
 }
@@ -244,7 +303,7 @@ function panelPerson(p) {
   var h = panelHead(id, 'Person' + (p.meta.status === 'left' ? ' · left' : ''), !(S.view === 'person' && S.entity === id));
   h += '<h2 data-k="pname" style="margin:0;font:600 18px/1.3 var(--font-d)">' + D.views.esc(p.name) + (D.model.isMe(p) ? ' <span class="hint">(you)</span>' : '') + '</h2>';
   h += vTabs(id, rels.length, asks.length);
-  if (S.tab === 'links') h += tabPanel('links', vLinked(id) + vLinkAdd(id, false));
+  if (S.tab === 'links') h += tabPanel('links', vLinked(id) + vLinkAdd(id));
   else if (S.tab === 'claude') h += tabPanel('claude', vClaudeTab(id));
   else {
     var field = function (k, label, list) { return fRow(label, 'pf-' + k, '<input id="pf-' + k + '" class="in" type="text" autocomplete="off"' + (list ? ' list="' + list + '"' : '') + ' data-ch="pf" data-id="' + id + '" data-f="' + k + '" value="' + D.views.esc(k === 'group' ? p.grp : (p.meta[k] || '')) + '" style="width:100%">'); };
@@ -268,7 +327,7 @@ function panelEnt(e) {
   var h = panelHead(id, kindDef.Word, !(S.entity === id && (S.view === 'project' || S.view === 'system')));
   h += '<label class="sr" for="ef-name">Name</label><input id="ef-name" class="title-in" type="text" data-ch="e-name" data-id="' + id + '" value="' + D.views.esc(e.name) + '">';
   h += vTabs(id, rels.length, asks.length);
-  if (S.tab === 'links') h += tabPanel('links', vLinked(id) + vLinkAdd(id, false));
+  if (S.tab === 'links') h += tabPanel('links', vLinked(id) + vLinkAdd(id));
   else if (S.tab === 'claude') h += tabPanel('claude', vClaudeTab(id));
   else {
     var types = D.model.typesOf(kind); if (e.meta.type && types.indexOf(e.meta.type) < 0) types.push(e.meta.type);
@@ -283,8 +342,8 @@ function panelEnt(e) {
     var ls = D.model.linksOf(e);
     f += vUrls(id, ls) + vDescComments(id, e, 'What this ' + kindDef.word + ' is and anything worth knowing');
     if (S.confirm === 'del:' + id) {
-      var nt = kind === 'PRJ' ? D.model.allItems().filter(function (i) { return prjOf(i).indexOf(id) >= 0; }).length : 0;
-      f += '<div class="confirm" data-k="confirm" role="alert"><span style="flex:1;min-width:200px">Delete ' + id + '? Its ' + D.model.plural(rels.length, 'relationship') + ' will be removed' + (nt ? ' and ' + D.model.plural(nt, 'task') + ' will lose this project' : '') + '. You can undo straight after.</span>' + D.views.bt('Delete', 'e-del-yes', { id: id, cls: 'danger sm' }) + D.views.bt('Cancel', 'e-del-no', { cls: 'sm' }) + '</div>';
+      var inIt = function (x) { return prjOf(x).indexOf(id) >= 0; }, lose = kind !== 'PRJ' ? [] : [[D.model.allItems(), 'task'], [D.model.allEvents(), 'event']].map(function (g) { var n = g[0].filter(inIt).length; return n ? D.model.plural(n, g[1]) : ''; }).filter(Boolean);
+      f += '<div class="confirm" data-k="confirm" role="alert"><span style="flex:1;min-width:200px">Delete ' + id + '? Its ' + D.model.plural(rels.length, 'relationship') + ' will be removed' + (lose.length ? ' and ' + lose.join(' and ') + ' will lose this project' : '') + '. You can undo straight after.</span>' + D.views.bt('Delete', 'e-del-yes', { id: id, cls: 'danger sm' }) + D.views.bt('Cancel', 'e-del-no', { cls: 'sm' }) + '</div>';
     } else f += '<div class="foot" data-k="foot-e">' + D.views.bt('Delete ' + kindDef.word, 'e-del', { id: id, cls: 'danger sm' }) + '</div>';
     h += tabPanel('details', f);
   }
@@ -295,13 +354,14 @@ function vPanel() {
   var k = kindOf(S.sel), body = '', label = D.model.labelOf(S.sel);
   if (label === null) return '';
   if (k === 'T') body = panelTask(D.model.item(S.sel));
+  else if (k === 'EV') body = panelEvent(D.model.event(S.sel));
   else if (k === 'P') body = panelPerson(D.model.personById(S.sel));
   else body = panelEnt(D.model.entById(S.sel));
   return '<aside class="panel" data-k="panel" aria-label="Details: ' + D.views.esc(D.model.clip(label, 60)) + '"><div class="pin" id="panel-top" tabindex="-1" data-k="pin-' + D.views.esc(S.sel) + '">' + body + '</div></aside>';
 }
 
 Object.assign(D.views, {
-  copyId: copyId, linkCands: linkCands, vPicks: vPicks, mergeCands: mergeCands, authorOf: authorOf, whenOf: whenOf,
+  copyId: copyId, linkMode: linkMode, linkCands: linkCands, vPicks: vPicks, mergeCands: mergeCands, authorOf: authorOf, whenOf: whenOf,
   vCmtText: vCmtText, vDescText: vDescText, vPanel: vPanel
 });
 })();

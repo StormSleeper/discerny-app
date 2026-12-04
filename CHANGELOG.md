@@ -19,6 +19,7 @@ What's changed in Discerny, newest first. Each line is one build. A dated sectio
 - Convert to Deliverable turns an open item or a proposal into a project with that item as its first task, and you can add your own project and system types under `[lists]` in `SETTINGS.toml`.
 - Adding a project or system now tells you its ID, as does creating a project from an item's Projects field.
 - An item's one person is now Raised by and People involved, which take as many people as you like, and Waiting on, which a waiting item must have. The Upgrade moves the people on your items across, including what's waiting in your Inbox.
+- Meetings are no longer items to tick off: your calendar now has its own file, `CALENDAR.md`, with meetings, focus blocks and personal events kept in step with Outlook for the next two weeks. New, moved and cancelled meetings wait in your Inbox to be acknowledged, and a task can be marked as preparing for a meeting. The Upgrade moves your meetings across, and turns their sub-tasks into a task to prepare for each.
 
 ## 0.4.0.11 (2026-11-04)
 

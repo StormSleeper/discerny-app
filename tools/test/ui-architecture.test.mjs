@@ -707,7 +707,7 @@ function loadModel(store = {}) {
 
 // A small model: an open Task, a Proposal, a change Proposal, a Comment to acknowledge and two Records.
 function withData(D) {
-  const parse = new Function(`${CORE}\n;return { parse, pParse, eParse, rParse, aParse };`)();
+  const parse = new Function(`${CORE}\n;return { parse, pParse, eParse, rParse, aParse, evParse };`)();
   const inbox = parse.parse('# Inbox\n\n- [ ] T-0002 A proposal {received-datetime: 2026-01-01 09:00}\n\n## Changes\n- Add Ann Example (P-0001) to the people involved in T-0001 {feed: x; received-datetime: 2026-01-01 09:00}\n  - why: y\n');
   D.model.S.m = {
     tasks: parse.parse('# Tasks\n\n<!-- next-id: 3 -->\n- [ ] T-0001 Order the widgets {type: task}\n  - comment: {added-datetime: 2026-01-01 09:00; author: email; acknowledged: no}\n    News\n'),
@@ -715,6 +715,7 @@ function withData(D) {
     people: parse.pParse('# People\n\n## Us\n- Ann Example {id: P-0001}\n'),
     projects: parse.eParse('# Projects\n\n- Widgets {id: PRJ-0001; type: project; status: active}\n'),
     systems: parse.eParse('# Systems\n'),
+    calendar: parse.evParse('# Calendar\n\n- EV-0001 Supplier review {kind: meeting; start-datetime: 2026-03-02 10:00; status: scheduled}\n  - comment: {added-datetime: 2026-01-01 09:00; author: agent}\n    Was T-0013.\n'), calarchive: parse.evParse(''),
     rels: parse.rParse(''), asks: parse.aParse(''), log: [], feeds: [], drafts: [],
     settings: { text: '' }, interactions: { text: '' },
   };
@@ -724,11 +725,11 @@ function withData(D) {
 test('model offers its interface on D.model, and keeps the rest private', () => {
   const D = loadModel();
   assert.deepEqual(Object.keys(D), ['core', 'files', 'model']);
-  for (const n of ['S', 'SET', 'setSettings', 'pauseDays', 'searchAll', 'flatResults', 'ix', 'item', 'allItems', 'entsOf', 'inboxList', 'nextList', 'prjItems', 'scored', 'todayStr', 'whereOf', 'homeView', 'recOf', 'inboxCount', 'changeByLine', 'relOf', 'undosOf', 'CHANGE_WORD', 'changeVal', 'canSnooze', 'prjName', 'commentAt', 'personOf', 'entSnapshot', 'cur', 'panelOpen', 'isRail', 'isDrawer', 'forced', 'forceClear', 'lsSet', 'idNum', 'changesOn']) {
+  for (const n of ['S', 'SET', 'setSettings', 'pauseDays', 'searchAll', 'flatResults', 'ix', 'item', 'allItems', 'entsOf', 'inboxList', 'nextList', 'prjItems', 'scored', 'todayStr', 'whereOf', 'homeView', 'recOf', 'inboxCount', 'changeByLine', 'relOf', 'undosOf', 'CHANGE_WORD', 'changeVal', 'canSnooze', 'prjName', 'commentAt', 'personOf', 'entSnapshot', 'cur', 'panelOpen', 'isRail', 'isDrawer', 'forced', 'forceClear', 'lsSet', 'idNum', 'changesOn', 'CAL', 'fEntry', 'event', 'allEvents', 'isArchived', 'EV_WORD', 'isMeeting', 'evBefore', 'newEvents', 'canDelete']) {
     assert.ok(n in D.model, n);
     assert.notEqual(D.model[n], undefined, n);
   }
-  for (const n of ['IX', 'SCORED', 'STOP', 'search', 'prioMark', 'scoreFact', 'prioToggle', 'scoreCell']) assert.equal(n in D.model, false, n);
+  for (const n of ['IX', 'fEvent', 'SCORED', 'STOP', 'search', 'prioMark', 'scoreFact', 'prioToggle', 'scoreCell']) assert.equal(n in D.model, false, n);
 });
 
 test('SET reads live, and only setSettings changes it', () => {
@@ -863,11 +864,11 @@ async function opened(options) {
 test('ops offers its interface on D.ops, and keeps the rest private', () => {
   const { D, O } = loadOps();
   assert.deepEqual(Object.keys(D), ['core', 'files', 'model', 'ops']);
-  for (const n of ['OPS', 'op', 'LOG_KEYS', 'commit', 'patch', 'loadAll', 'applyLoaded', 'ignorable', 'dismissLine', 'toastShow', 'toastDrop', 'toastUndo', 'undoLast', 'relYes', 'changeNo', 'emailYes', 'prioYes', 'promotePerson', 'demotePerson', 'undoChange', 'markDoneAck', 'personAdd', 'snoozeItem', 'chase', 'gotIt', 'acknowledge', 'makeTask', 'setItemDue', 'saveComment']) {
+  for (const n of ['OPS', 'op', 'LOG_KEYS', 'commit', 'patch', 'loadAll', 'applyLoaded', 'ignorable', 'dismissLine', 'toastShow', 'toastDrop', 'toastUndo', 'undoLast', 'relYes', 'changeNo', 'emailYes', 'prioYes', 'promotePerson', 'demotePerson', 'undoChange', 'markDoneAck', 'personAdd', 'snoozeItem', 'chase', 'gotIt', 'acknowledge', 'makeTask', 'setItemDue', 'saveComment', 'ackMeetings', 'deleteEvent']) {
     assert.ok(n in O, n);
     assert.notEqual(O[n], undefined, n);
   }
-  for (const n of ['persist', 'runJob', 'readStable', 'looksWrong', 'countOf', 'sleep', 'BASE', 'PARSE', 'serKey', 'sigs', 'parseFeeds', 'applyAliasNews', 'duePatch', 'noteAlias', 'undoFns', 'toggleDone', 'accept', 'dismiss', 'mergeItems', 'deleteTask', 'addQuick', 'addCommentFrom']) assert.equal(n in O, false, n);
+  for (const n of ['persist', 'runJob', 'readStable', 'looksWrong', 'countOf', 'sleep', 'BASE', 'PARSE', 'serKey', 'sigs', 'parseFeeds', 'applyAliasNews', 'pairOf', 'putRel', 'unputRel', 'duePatch', 'noteAlias', 'undoFns', 'toggleDone', 'accept', 'dismiss', 'mergeItems', 'deleteTask', 'addQuick', 'addCommentFrom']) assert.equal(n in O, false, n);
   for (const n of ['entGroup', 'newPrjOnTask', 'restoreEnt', 'meta', 'complete', 'ensureIds']) assert.equal(typeof O.OPS[n], 'function', n);
 });
 
@@ -1117,15 +1118,13 @@ test('converting a Proposal accepts it too, and Undo puts it back in the Inbox',
 });
 
 test('a conversion keeps the Projects an Item has, makes it a Task, and never reuses a Record of the same name', async () => {
-  const folder = { ...STARTER, 'TASKS.md': '# Tasks\n\n<!-- next-id: 3 -->\n- [ ] T-0001 Widgets {type: fyi; urgency: fyi; projects: PRJ-0001}\n- [ ] T-0002 Stand-up {type: meeting}\n' };
+  const folder = { ...STARTER, 'TASKS.md': '# Tasks\n\n<!-- next-id: 3 -->\n- [ ] T-0001 Widgets {type: fyi; urgency: fyi; projects: PRJ-0001}\n' };
   const t = await opened({ folder });
   convert(t, 'T-0001');
-  convert(t, 'T-0002');
   await drained(t);
   assert.match(t.folder['TASKS.md'], /T-0001 Define the scope of PRJ-0002 Widgets \{type: task; projects: PRJ-0001, PRJ-0002; urgency: this week\}/);
   assert.match(t.folder['PROJECTS.md'], /- Widgets \{id: PRJ-0001; type: project; status: active\}\r?\n- Widgets \{id: PRJ-0002; type: deliverable; status: active\}/);
-  assert.doesNotMatch(t.folder['PROJECTS.md'], /description|Stand-up/);
-  assert.match(t.folder['TASKS.md'], /T-0002 Stand-up \{type: meeting\}/);
+  assert.doesNotMatch(t.folder['PROJECTS.md'], /description/);
 });
 
 test('a conversion takes the next free number in the files when the one on screen has just been used', async () => {
@@ -1177,7 +1176,7 @@ const peopleFolder = (more = {}) => ({
   'PEOPLE.md': '# People\n\n<!-- next-id: 5 -->\n## Us\n- Ann Example {id: P-0001}\n- Bo Example {id: P-0002}\n- Cy Example {id: P-0003}\n- Dee Example {id: P-0004}\n',
   ...more,
 });
-const credits = (t) => lf(t.folder['INTERACTIONS.md']).split('\n').filter(l => /^- \d/.test(l)).map(l => l.replace(/^- \S+ (\S+) (\S+).*?(T-\d+).*$/, '$1 $2 $3')).sort();
+const credits = (t) => lf(t.folder['INTERACTIONS.md']).split('\n').filter(l => /^- \d/.test(l)).map(l => l.replace(/^- \S+ (\S+) (\S+).*?((?:T|EV)-\d+).*$/, '$1 $2 $3')).sort();
 const metaOf = (t, f, id) => (t.folder[f].match(new RegExp(`${id} [^{\\n]*\\{([^}]*)\\}`)) || [])[1];
 
 test('each field takes the People the User names, and each one added counts once', async () => {
@@ -1267,6 +1266,404 @@ test('undoing a Skill\'s change never leaves an Item waiting on nobody', async (
   await drained(t);
   assert.match(t.S.toasts.at(-1).text, /needs someone to wait on/);
   assert.match(t.folder['TASKS.md'], /waiting-on: Bo Example; status: waiting/);
+});
+
+// ---------------------------------------------------------------- Events
+
+const EV_NEW = '- EV-0002 Supplier review {kind: meeting; start-datetime: 2026-03-02 10:00; end-datetime: 2026-03-02 11:00; status: scheduled; people-involved: Bo Example; acknowledged: no; feed: outlook-calendar; series: abc}\n  - feed-key: cal|2026-03-02|supplier review\n';
+const EV_MOVED = '- EV-0003 Budget meeting {kind: meeting; start-datetime: 2026-03-03 10:00; end-datetime: 2026-03-03 11:00; status: scheduled; people-involved: Bo Example; feed: outlook-calendar}\n  - comment: {added-datetime: 2026-02-01 09:00; author: calendar; acknowledged: no; changed: start-datetime; from: 2026-03-04 10:00; to: 2026-03-03 10:00}\n    The meeting moved\n  - comment: {added-datetime: 2026-02-01 10:00; author: email; acknowledged: no; sender: P-0002}\n    Bo sent the figures\n';
+const EV_FOCUS = '- EV-0004 Focus time {kind: focus; start-datetime: 2026-03-04 13:00; end-datetime: 2026-03-04 15:00; status: scheduled; acknowledged: no; feed: outlook-calendar}\n';
+const EV_MAIL = '- EV-0005 Site visit {kind: meeting; start-date: 2026-03-05; end-date: 2026-03-05; status: scheduled; projects: PRJ-0001}\n  - feed-key: mail|visit-1\n  - feed-key: cal|2026-03-05|site visit\n  - comment: {added-datetime: 2026-01-01 09:00; author: agent}\n    Was T-0013.\n';
+const EV_OLD = '- EV-0001 Kick-off {kind: meeting; start-datetime: 2026-01-02 10:00; end-datetime: 2026-01-02 11:00; status: scheduled; projects: PRJ-0001, PRJ-0002; feed: outlook-calendar}\n  - description: The first one\n';
+const calendarFolder = (more = {}) => ({
+  ...peopleFolder(),
+  'INBOX.md': '# Inbox\n',
+  'CALENDAR.md': '# Calendar\n<!-- next-id: 6 -->\n\n' + EV_NEW + EV_MOVED + EV_FOCUS + EV_MAIL,
+  'CALENDAR-ARCHIVE.md': '# Calendar archive\n\n' + EV_OLD,
+  ...more,
+});
+const onEvent = (t, id) => { const f = ['CALENDAR.md', 'CALENDAR-ARCHIVE.md'].find(n => lf(t.folder[n]).includes('- ' + id + ' ')); return f ? { f, text: '- ' + lf(t.folder[f]).split(/^- (?=EV-)/m).find(x => x.startsWith(id + ' ')) } : null; };
+const unchanged = (t, before) => { for (const f of Object.keys(before)) assert.equal(noBlanks(t.folder[f]), noBlanks(before[f]), f); };
+
+test('a folder opens with its Events, each found once, and one in the archive is found too', async () => {
+  const t = await opened({ folder: calendarFolder({ 'CALENDAR-ARCHIVE.md': '# Calendar archive\n\n' + EV_OLD + EV_FOCUS.replace('Focus time', 'An older copy') }) }), M = t.D.model;
+  assert.deepEqual(M.allEvents().map(e => e.id).sort(), ['EV-0001', 'EV-0002', 'EV-0003', 'EV-0004', 'EV-0005']);
+  assert.equal(M.labelOf('EV-0004'), 'Focus time', 'the one in CALENDAR.md');
+  assert.equal(M.labelOf('EV-0001'), 'Kick-off');
+  assert.deepEqual(['EV-0001', 'EV-0002'].map(M.isArchived), [true, false]);
+  assert.equal(M.item('EV-0002'), null, 'an Event is no Item');
+  assert.equal(M.labelOf('EV-0099'), null);
+  assert.equal(M.draftId('EV-0002-agenda.md'), 'EV-0002');
+  assert.deepEqual(M.promptsFor('EV-0002'), ['Prepare an agenda', 'Draft a pre-read email']);
+});
+
+test('a folder with no calendar files opens, and gets none from a change that has nothing to say in them', async () => {
+  const t = await opened();
+  assert.deepEqual(t.D.model.allEvents(), []);
+  t.O.commit(t.O.OPS.deleteEnt('PRJ', 'PRJ-0001'));
+  await drained(t);
+  assert.equal(t.Q.blocked, null);
+  assert.equal('CALENDAR.md' in t.folder || 'CALENDAR-ARCHIVE.md' in t.folder, false);
+});
+
+test('a calendar file suddenly empty refuses the save', async () => {
+  const t = await opened({ folder: calendarFolder() });
+  t.folder['CALENDAR.md'] = '';
+  t.O.commit(t.O.OPS.desc('EV-0002', 'Notes'));
+  await drained(t, { naps: true });
+  assert.match(t.Q.blocked.msg, /CALENDAR\.md is empty or missing/);
+  assert.deepEqual(t.writes, []);
+});
+
+for (const [id, file] of [['EV-0002', 'CALENDAR.md'], ['EV-0001', 'CALENDAR-ARCHIVE.md']]) {
+  test('what the User writes on an Event is saved in ' + file + ', and each change undoes', async () => {
+    const before = calendarFolder(), t = await opened({ folder: { ...before } }), O = t.O.OPS;
+    const step = async (job, undo, re) => {
+      t.writes.length = 0;
+      t.O.commit(job, { toast: 'x', undo });
+      await drained(t);
+      assert.deepEqual([...new Set(t.writes)].filter(f => f !== 'INTERACTIONS.md'), [file]);
+      assert.match(onEvent(t, id).text, re);
+      t.O.undoLast();
+      await drained(t);
+      const log = t.folder['INTERACTIONS.md'];
+      unchanged(t, { ...before, 'INTERACTIONS.md': log });
+    };
+    const was = t.D.model.recOf(id), desc = t.D.core.descOf(was);
+    await step(O.desc(id, 'What to bring'), O.desc(id, desc), /- description: What to bring/);
+    await step(O.comment(id, { at: '2026-01-05 10:00', author: 'user', text: 'Ask about parking' }), O.delComment(id, 0, 'Ask about parking'), /author: user\}\n    Ask about parking/);
+    await step(O.addEntLink('EV', id, '[Brief](https://example.com)'), O.removeEntLink('EV', id, '[Brief](https://example.com)'), /- link: \[Brief\]/);
+    await step(O.setPrj(id, 'PRJ-0003', true), O.setPrj(id, 'PRJ-0003', false), /projects: [^;]*PRJ-0003/);
+    const st = {};
+    await step(O.addName(id, 'people-involved', 'Cy Example', st), O.removeName(id, 'people-involved', 'Cy Example', st), /people-involved: [^;]*Cy Example/);
+    assert.deepEqual(credits(t), [], 'taken back with the name');
+  });
+}
+
+test('adding someone to an Event counts as a link with them, and its other fields stay as they were', async () => {
+  const t = await opened({ folder: calendarFolder() });
+  t.O.commit(t.O.OPS.addName('EV-0002', 'people-involved', 'Cy Example', {}));
+  await drained(t);
+  assert.deepEqual(credits(t), ['P-0003 linked EV-0002']);
+  assert.equal(onEvent(t, 'EV-0002').text, EV_NEW.replace('Bo Example;', 'Bo Example, Cy Example;'));
+});
+
+test('a new Project can be made from an Event, and Add to People counts on one', async () => {
+  const t = await opened({ folder: calendarFolder({ 'CALENDAR.md': '# Calendar\n<!-- next-id: 6 -->\n\n' + EV_NEW.replace('Bo Example', 'Di Example') }) }), out = {};
+  t.O.commit(t.O.OPS.newPrjOnTask('EV-0002', 'Gadgets', out));
+  t.O.commit(t.O.OPS.addPersonOn('Di Example', 'EV-0002', '2026-01-05'));
+  await drained(t);
+  assert.match(onEvent(t, 'EV-0002').text, new RegExp(`projects: ${out.id}`));
+  assert.deepEqual(credits(t), ['P-0005 linked EV-0002']);
+});
+
+test('an Event changed outside the page is marked and told', async () => {
+  const t = await opened({ folder: calendarFolder() });
+  t.folder['CALENDAR.md'] = t.folder['CALENDAR.md'].replace('2026-03-02 10:00', '2026-03-02 10:30');
+  t.O.applyLoaded(await t.O.loadAll());
+  assert.deepEqual([...t.S.fresh], ['EV-0002']);
+  assert.match(t.S.toasts.at(-1).text, /1 item changed/);
+});
+
+test('a save finds an Event that has gone to the archive since the page read it', async () => {
+  const t = await opened({ folder: calendarFolder() });
+  t.folder['CALENDAR.md'] = t.folder['CALENDAR.md'].replace(EV_NEW, '');
+  t.folder['CALENDAR-ARCHIVE.md'] += EV_NEW;
+  t.O.commit(t.O.OPS.desc('EV-0002', 'What we agreed'));
+  await drained(t);
+  assert.equal(onEvent(t, 'EV-0002').f, 'CALENDAR-ARCHIVE.md');
+  assert.match(onEvent(t, 'EV-0002').text, /What we agreed/);
+});
+
+test('the Inbox counts each Meeting that is new or has news once, and no Focus block or Personal Event', async () => {
+  const t = await opened({ folder: calendarFolder({ 'CALENDAR-ARCHIVE.md': '# Calendar archive\n\n' + EV_OLD.replace('feed:', 'acknowledged: no; feed:') }) }), M = t.D.model;
+  assert.deepEqual(M.newEvents().map(e => e.id), ['EV-0001', 'EV-0002', 'EV-0003'], 'the earliest first, the archive included');
+  assert.equal(M.inboxCount(), 3);
+  assert.deepEqual(M.ackItems(), [], 'they wait as Meetings, not under New comments');
+});
+
+test('acknowledging a Meeting clears that it is new and its Comments, and Undo brings both back', async () => {
+  const both = EV_MOVED.replace('feed: outlook', 'acknowledged: no; feed: outlook'), before = calendarFolder({ 'CALENDAR.md': '# Calendar\n<!-- next-id: 6 -->\n\n' + EV_NEW + both }), t = await opened({ folder: { ...before } });
+  t.O.ackMeetings(['EV-0003']);
+  await drained(t);
+  assert.doesNotMatch(onEvent(t, 'EV-0003').text, /acknowledged/);
+  assert.match(onEvent(t, 'EV-0002').text, /acknowledged: no/);
+  assert.deepEqual(credits(t), ['P-0002 comment EV-0003'], 'the mail from Bo, not the move');
+  assert.match(t.S.toasts.at(-1).text, /Acknowledged Budget meeting/);
+  t.O.undoLast();
+  await drained(t);
+  unchanged(t, { 'CALENDAR.md': before['CALENDAR.md'] });
+  assert.deepEqual(credits(t), []);
+});
+
+test('acknowledging a Meeting that is only new logs nothing', async () => {
+  const t = await opened({ folder: calendarFolder() });
+  t.O.ackMeetings(['EV-0002']);
+  await drained(t);
+  assert.equal(onEvent(t, 'EV-0002').text, EV_NEW.replace('acknowledged: no; ', ''));
+  assert.deepEqual(credits(t), []);
+});
+
+test('Acknowledge all takes every Meeting waiting, in both files, and one Undo brings them back', async () => {
+  const before = calendarFolder({ 'CALENDAR-ARCHIVE.md': '# Calendar archive\n\n' + EV_OLD.replace('feed:', 'acknowledged: no; feed:') }), t = await opened({ folder: { ...before } });
+  t.O.ackMeetings();
+  await drained(t);
+  assert.equal(t.D.model.inboxCount(), 0);
+  for (const id of ['EV-0001', 'EV-0002', 'EV-0003']) assert.doesNotMatch(onEvent(t, id).text, /acknowledged/, id);
+  assert.match(onEvent(t, 'EV-0004').text, /acknowledged: no/, 'a Focus block never waited');
+  assert.match(t.S.toasts.at(-1).text, /Acknowledged 3 meetings/);
+  t.O.undoLast();
+  await drained(t);
+  assert.equal(t.D.model.inboxCount(), 3);
+  unchanged(t, { 'CALENDAR.md': before['CALENDAR.md'], 'CALENDAR-ARCHIVE.md': before['CALENDAR-ARCHIVE.md'] });
+  assert.deepEqual(credits(t), []);
+  t.writes.length = 0;
+  t.O.ackMeetings([]);
+  await drained(t);
+  assert.deepEqual(t.writes, [], 'nothing to acknowledge');
+});
+
+test('a change made from the calendar shows no Undo on an Event, and one from mail does', async () => {
+  const moved = EV_MOVED.replace('author: email; acknowledged: no; sender: P-0002}', 'author: email; acknowledged: no; changed: people-involved; from: ; to: Bo Example}');
+  const t = await opened({ folder: calendarFolder({ 'CALENDAR.md': '# Calendar\n<!-- next-id: 6 -->\n\n' + moved }) }), M = t.D.model;
+  assert.deepEqual(M.undosOf(M.event('EV-0003')).map(u => u.field), ['people-involved']);
+  assert.equal(M.CHANGE_WORD['start-datetime'], 'Start');
+  assert.match(M.changeVal('start-datetime', '2026-03-04 10:00'), /^4 Mar.* 10:00$/);
+  t.O.undoChange('EV-0003', 'people-involved');
+  await drained(t);
+  assert.doesNotMatch(onEvent(t, 'EV-0003').text, /people-involved: Bo/);
+});
+
+const REL_TOP = '# Relationships\n\n';
+const relLinesOf = (t) => lf(t.folder['RELATIONSHIPS.md'] || '').split('\n').filter(l => /^- /.test(l));
+test('Prepares for takes the place of Related between the same two, and Undo puts Related back', async () => {
+  const was = '- EV-0002 ~ T-0001 {kind: related}', now = '- T-0001 -> EV-0002 {kind: prepares}', other = '- T-0001 ~ T-0002 {kind: related}';
+  const t = await opened({ folder: calendarFolder({ 'RELATIONSHIPS.md': REL_TOP + was + '\n' + other + '\n' }) }), st = {};
+  t.O.commit(t.O.OPS.addRel(now, st), { toast: 'x', undo: t.O.OPS.removeRel(now, st) });
+  await drained(t);
+  assert.deepEqual(relLinesOf(t), [now, other]);
+  assert.deepEqual(t.D.model.relsOf('EV-0002').map(r => [r.other, t.D.model.relWord(r)]), [['T-0001', 'Prepared by']]);
+  assert.deepEqual(t.D.model.relsOf('T-0001').map(r => t.D.model.relWord(r)), ['Prepares for', 'Related']);
+  t.O.undoLast();
+  await drained(t);
+  assert.deepEqual(relLinesOf(t), [was, other]);
+});
+
+test('an undo leaves a Relationship that was there before', async () => {
+  const line = '- EV-0002 ~ T-0001 {kind: related}', t = await opened({ folder: calendarFolder({ 'RELATIONSHIPS.md': REL_TOP + line + '\n' }) }), st = {};
+  t.O.commit(t.O.OPS.addRel(line, st), { toast: 'x', undo: t.O.OPS.removeRel(line, st) });
+  t.O.undoLast();
+  await drained(t);
+  assert.deepEqual(relLinesOf(t), [line]);
+});
+
+const withChange = (line, more) => calendarFolder({ 'INBOX.md': '# Inbox\n\n## Changes\n' + line + '\n  - why: an email said so\n', ...more });
+test('Yes to a Task preparing for a Meeting relates them so, and Undo asks again', async () => {
+  const line = '- Relate T-0001 and EV-0002 {kind: prepares; feed: outlook-email; received-datetime: 2026-01-01 09:00}', before = withChange(line);
+  const t = await opened({ folder: { ...before } });
+  t.O.relYes(line);
+  await drained(t);
+  assert.deepEqual(relLinesOf(t), ['- T-0001 -> EV-0002 {kind: prepares}']);
+  assert.doesNotMatch(t.folder['INBOX.md'], /Relate/);
+  assert.match(t.S.toasts.at(-1).text, /T-0001 prepares for EV-0002/);
+  t.O.undoLast();
+  await drained(t);
+  assert.deepEqual(relLinesOf(t), []);
+  assert.equal(noBlanks(t.folder['INBOX.md']), noBlanks(before['INBOX.md']));
+});
+
+test('Yes to Related leaves a Task that already prepares for the Meeting as it is, and so does its Undo', async () => {
+  const line = '- Relate T-0001 and EV-0002 {feed: outlook-email; received-datetime: 2026-01-01 09:00}', has = '- T-0001 -> EV-0002 {kind: prepares}';
+  const t = await opened({ folder: withChange(line, { 'RELATIONSHIPS.md': REL_TOP + has + '\n' }) });
+  t.O.relYes(line);
+  await drained(t);
+  assert.deepEqual(relLinesOf(t), [has]);
+  assert.doesNotMatch(t.folder['INBOX.md'], /Relate/);
+  t.O.undoLast();
+  await drained(t);
+  assert.deepEqual(relLinesOf(t), [has]);
+});
+
+test('a Proposal to prepare for an Event that is no Meeting any more is asked as Related', async () => {
+  const line = '- Relate T-0001 and EV-0004 {kind: prepares; feed: outlook-email; received-datetime: 2026-01-01 09:00}', t = await opened({ folder: withChange(line) });
+  assert.equal(t.D.model.relOf(t.D.model.changeByLine(line)).line, '- EV-0004 ~ T-0001 {kind: related}');
+});
+
+test('accepting a Proposal with a Relationship to a Meeting keeps one between them', async () => {
+  const was = '- EV-0002 ~ T-0005 {kind: related}', now = '- T-0005 -> EV-0002 {kind: prepares}';
+  const t = await opened({ folder: calendarFolder({ 'INBOX.md': peopleFolder()['INBOX.md'], 'RELATIONSHIPS.md': REL_TOP + was + '\n' }) }), st = {};
+  t.O.commit(t.O.OPS.accept('T-0005', [now], st), { toast: 'x', undo: t.O.OPS.unaccept('T-0005', [now], st) });
+  await drained(t);
+  assert.deepEqual(relLinesOf(t), [now]);
+  t.O.undoLast();
+  await drained(t);
+  assert.deepEqual(relLinesOf(t), [was]);
+});
+
+test('Yes to someone being involved in an Event adds them there, and Undo asks again', async () => {
+  const line = '- Add Cy Example (P-0003) to the people involved in EV-0001 {feed: outlook-email; received-datetime: 2026-01-01 09:00}', before = withChange(line), t = await opened({ folder: { ...before } });
+  t.O.involvedYes(line);
+  await drained(t);
+  assert.match(onEvent(t, 'EV-0001').text, /people-involved: Cy Example/);
+  assert.equal(onEvent(t, 'EV-0001').f, 'CALENDAR-ARCHIVE.md');
+  assert.deepEqual(credits(t), ['P-0003 linked EV-0001']);
+  assert.doesNotMatch(t.folder['INBOX.md'], /Cy Example/);
+  t.O.undoLast();
+  await drained(t);
+  unchanged(t, { 'INBOX.md': before['INBOX.md'], 'CALENDAR-ARCHIVE.md': before['CALENDAR-ARCHIVE.md'] });
+  assert.deepEqual(credits(t), []);
+});
+
+test('a new Person from a Meeting is involved in it, with an introduction related to it, and Undo takes it all back', async () => {
+  const line = '- New person Di Example {email: di@example.com; items: T-0001, EV-0002; feed: outlook-calendar; received-datetime: 2026-01-01 09:00}', before = withChange(line), t = await opened({ folder: { ...before } });
+  t.S.introOn[t.D.core.changeKey(t.D.model.changeByLine(line))] = true;
+  t.O.personAdd(line, false);
+  await drained(t);
+  assert.match(onEvent(t, 'EV-0002').text, /people-involved: Bo Example, Di Example;/);
+  assert.doesNotMatch(onEvent(t, 'EV-0002').text, /raised-by/);
+  const task = /- \[ \] (T-\d+) Set up an introduction/.exec(t.folder['TASKS.md'])[1], pid = /Di Example \{id: (P-\d+)/.exec(t.folder['PEOPLE.md'])[1];
+  assert.deepEqual(relLinesOf(t).sort(), ['- EV-0002 ~ ' + task + ' {kind: related}', '- T-0001 ~ ' + task + ' {kind: related}']);
+  assert.ok(credits(t).includes(pid + ' linked EV-0002'));
+  t.O.undoLast();
+  await drained(t);
+  unchanged(t, { 'CALENDAR.md': before['CALENDAR.md'], 'INBOX.md': before['INBOX.md'] });
+  assert.deepEqual([relLinesOf(t), credits(t)], [[], []]);
+});
+
+test('deleting a Project takes it off Events in both files, and Undo puts it back', async () => {
+  const before = calendarFolder({ 'PROJECTS.md': '# Projects\n\n- Widgets {id: PRJ-0001; type: project; status: active}\n- Gadgets {id: PRJ-0002; type: project; status: active}\n' }), t = await opened({ folder: { ...before } });
+  const snap = t.D.model.entSnapshot('PRJ-0001');
+  t.O.commit(t.O.OPS.deleteEnt('PRJ', 'PRJ-0001'), { toast: 'x', undo: t.O.OPS.restoreEnt('PRJ', snap) });
+  await drained(t);
+  assert.doesNotMatch(onEvent(t, 'EV-0005').text, /projects/);
+  assert.match(onEvent(t, 'EV-0001').text, /projects: PRJ-0002;/);
+  t.O.undoLast();
+  await drained(t);
+  assert.match(onEvent(t, 'EV-0005').text, /projects: PRJ-0001\}/);
+  assert.match(onEvent(t, 'EV-0001').text, /projects: PRJ-0002, PRJ-0001;/);
+});
+
+test('an Event the calendar never held can be deleted, with what names it, and Undo puts it all back', async () => {
+  const req = (id, text) => '- ' + id + ' {requested-datetime: 2026-01-01 09:00}\n    ' + text + '\n', mine = req('EV-0005', 'Draft an agenda.\n    Keep it short.'), kept = req('T-0001', 'Find out who goes to EV-0005.');
+  const ask = '- Relate T-0002 and EV-0005 {feed: outlook-email; received-datetime: 2026-01-01 09:00}', rel = '- T-0001 -> EV-0005 {kind: prepares}', other = '- T-0001 ~ T-0002 {kind: related}';
+  const before = withChange(ask, { 'RELATIONSHIPS.md': REL_TOP + rel + '\n' + other + '\n', 'ASK-AGENT.md': '# Ask\n\n' + mine + kept + req('EV-0005', 'Book the room.') }), t = await opened({ folder: { ...before } });
+  assert.equal(t.D.model.canDelete(t.D.model.event('EV-0005')), true);
+  t.O.deleteEvent('EV-0005');
+  await drained(t);
+  assert.equal(onEvent(t, 'EV-0005'), null);
+  assert.match(t.folder['CALENDAR.md'], /next-id: 6\b/, 'its ID is never given again');
+  assert.deepEqual(relLinesOf(t), [other]);
+  assert.doesNotMatch(t.folder['INBOX.md'], /EV-0005/);
+  assert.equal(lf(t.folder['ASK-AGENT.md']), '# Ask\n\n' + kept, 'its requests for the agent go, and no other');
+  assert.deepEqual(t.D.model.asksFor('EV-0005'), []);
+  assert.match(t.folder['IGNORED.md'], /^- mail\|visit-1 \{.*deleted by user \(EV-0005\)/m);
+  assert.doesNotMatch(t.folder['IGNORED.md'], /cal\|/, 'the calendar can still bring it in');
+  t.O.undoLast();
+  await drained(t);
+  assert.doesNotMatch(t.folder['IGNORED.md'], /visit-1/);
+  unchanged(t, { 'CALENDAR.md': before['CALENDAR.md'], 'INBOX.md': before['INBOX.md'], 'RELATIONSHIPS.md': before['RELATIONSHIPS.md'] });
+  assert.equal(lf(t.folder['ASK-AGENT.md']), before['ASK-AGENT.md'], 'byte for byte');
+});
+
+test('deleting the last Event made keeps its number from being used again', async () => {
+  const t = await opened({ folder: calendarFolder({ 'CALENDAR.md': '# Calendar\n\n' + EV_MAIL }) });
+  t.O.deleteEvent('EV-0005');
+  await drained(t);
+  assert.match(t.folder['CALENDAR.md'], /next-id: 6\b/);
+});
+
+test('an Event from the calendar can\'t be deleted, not even one it has only just brought in', async () => {
+  const before = calendarFolder(), t = await opened({ folder: { ...before } });
+  assert.equal(t.D.model.canDelete(t.D.model.event('EV-0002')), false);
+  t.O.deleteEvent('EV-0002');
+  await drained(t);
+  assert.deepEqual(t.writes, []);
+  t.folder['CALENDAR.md'] = t.folder['CALENDAR.md'].replace('projects: PRJ-0001}', 'projects: PRJ-0001; feed: outlook-calendar}');
+  t.O.deleteEvent('EV-0005');
+  await drained(t);
+  assert.ok(onEvent(t, 'EV-0005'), 'the calendar has it now');
+  assert.doesNotMatch(t.folder['IGNORED.md'] || '', /visit-1/);
+  assert.deepEqual(t.S.toasts.map(x => [x.text, x.undo]), [['EV-0005 is in your calendar now, so it wasn’t deleted.', false]], 'it says so, and no longer says Deleted');
+  assert.equal(t.O.undoLast(), false);
+});
+
+test('search finds Events in both files, by their title, their people and their Comments', async () => {
+  const t = await opened({ folder: calendarFolder({ 'CALENDAR-ARCHIVE.md': '# Calendar archive\n\n' + EV_OLD.replace('status: scheduled', 'status: cancelled') }) }), M = t.D.model;
+  const found = (q) => (M.searchAll(q).find(g => g.title === 'Events') || { items: [] }).items;
+  assert.deepEqual(found('supplier review').map(x => [x.label, x.id, x.act, x.arg]), [['Supplier review', 'EV-0002', 'open', 'EV-0002']]);
+  assert.match(found('supplier review')[0].sub, /^Meeting · .*2 Mar.*, 10:00$/);
+  assert.match(found('kick-off')[0].sub, /^Meeting · .*2 Jan.*, 10:00 · Cancelled · Archived$/);
+  assert.match(found('focus')[0].sub, /^Focus block · /);
+  assert.deepEqual(found('figures').map(x => x.id), ['EV-0003']);
+  assert.match(found('figures')[0].sub, /matched in comments/);
+  assert.equal(M.searchAll('EV-0002')[0].title, 'Events');
+  assert.deepEqual(M.searchAll('supplier review').filter(g => g.title === 'Tasks'), []);
+});
+
+test('the page has no Meeting among its Types, and a Meeting\'s View is Upcoming', async () => {
+  const t = await opened({ folder: calendarFolder() }), M = t.D.model;
+  assert.deepEqual(M.QA_TYPES, ['task', 'document', 'process', 'fyi']);
+  assert.equal('meeting' in M.TYPE_WORD, false);
+  assert.equal(M.parseQuick('Review meeting with Bo tomorrow 10:00').ty, 'task');
+  assert.equal(M.homeView(M.event('EV-0002')), 'upcoming');
+  assert.equal(M.homeView(M.item('T-0001')), 'next');
+});
+
+test('people named on a Meeting and not in People are offered for it', async () => {
+  const t = await opened({ folder: calendarFolder({ 'CALENDAR.md': '# Calendar\n\n' + EV_NEW.replace('Bo Example', 'Bo Example, Di Example') + EV_FOCUS.replace('acknowledged', 'people-involved: Ed Example; acknowledged'), 'CALENDAR-ARCHIVE.md': '# Calendar archive\n\n' + EV_OLD.replace('projects', 'people-involved: Flo Example; projects') }) });
+  assert.deepEqual(t.D.model.unknownWhos(), [{ name: 'Di Example', n: 1 }]);
+});
+
+test('a Link names an Event by its own ID, or by the Task ID it had', () => {
+  const { D, L, S } = loadLinks();
+  assert.equal(L.mergedInto('T-0013'), 'EV-0001');
+  assert.equal(L.mergedInto('T-0001'), null);
+  S.panel = true; S.sel = 'EV-0001';
+  assert.equal(L.linkItem(), 'EV-0001');
+  S.sel = 'EV-0099';
+  assert.equal(L.linkItem(), null);
+  assert.equal(L.missingId('ev-0099'), 'EV-0099');
+  const row = (q) => { const g = L.search(q); return g[0] && g[0].title === 'Link' ? g[0].items[0] : null; };
+  assert.deepEqual(row('EV-0001'), { label: 'Go to EV-0001', sub: D.model.labelOf('EV-0001'), id: '', act: 'link', arg: 'EV-0001' });
+  assert.equal(row('T-0013').sub, D.model.labelOf('EV-0001'));
+  assert.equal(row('upcoming/EV-0001').sub, D.model.labelOf('EV-0001'));
+  assert.equal(row('upcoming/EV-0099').sub, 'EV-0099 isn’t in this Data folder');
+  assert.equal(row('EV-0099'), null, 'a bare ID with nothing behind it stays a search');
+});
+
+test('landing on a Link opens the Event it names, and says when a Task is now that Event', () => {
+  const at = (hash) => { const t = loadInput({ hash }); t.I.land(); t.said = t.S.toasts.map(x => x.text).join('\n'); t.drawn = t.D.views.vPanel(); return t; };
+  const own = at('#/EV-0001');
+  assert.deepEqual([own.S.view, own.S.sel, own.said], ['upcoming', 'EV-0001', '']);
+  const old = at('#/T-0013');
+  assert.deepEqual([old.S.view, old.S.sel], ['upcoming', 'EV-0001']);
+  assert.equal(old.said, 'T-0013 is now the Event EV-0001, so here’s EV-0001.');
+  const inView = at('#/today/T-0013');
+  assert.deepEqual([inView.S.view, inView.S.sel], ['today', 'EV-0001']);
+  const gone = at('#/EV-0099');
+  assert.deepEqual([gone.S.view, gone.S.sel], ['today', null]);
+  assert.match(gone.said, /EV-0099 isn’t in this Data folder, so here’s Today/);
+});
+
+test('opening an Event goes to it without leaving the View, with its own place in the history', () => {
+  const t = loadInput(), replaced = [];
+  t.location.replace = (h) => replaced.push(h);
+  t.I.goAny('EV-0001');
+  assert.deepEqual([t.S.view, t.S.sel, t.S.panel], ['today', 'EV-0001', true]);
+  assert.deepEqual([t.location.hash, replaced], ['#/today/EV-0001', []]);
+  assert.match(t.document.title, /^Supplier review · /);
+});
+
+test('an Agent request on an Event is written, found on it and taken back', async () => {
+  const before = calendarFolder(), t = await opened({ folder: { ...before } }), line = '- EV-0002 {requested-datetime: 2026-10-12 09:00}\n    Prepare an agenda';
+  t.O.commit(t.O.OPS.addAsk(line), { toast: 'x', undo: t.O.OPS.removeAsk(line) });
+  await drained(t);
+  assert.ok(lf(t.folder['ASK-AGENT.md']).includes(line));
+  assert.equal(t.D.model.asksFor('EV-0002').length, 1);
+  t.O.undoLast();
+  await drained(t);
+  assert.equal(lf(t.folder['ASK-AGENT.md']).includes('EV-0002'), false);
+  assert.equal(t.D.model.asksFor('EV-0002').length, 0);
 });
 
 // ---------------------------------------------------------------- links as it runs
@@ -1488,16 +1885,13 @@ test('the page offers the User\'s own types wherever it offers a type, and keeps
   }
 });
 
-test('the Side panel offers Convert to Deliverable on an open Item and a Proposal, but not a Meeting or a done Item', () => {
+test('the Side panel offers Convert to Deliverable on an open Item and a Proposal, but not a done Item', () => {
   const { D, V, S } = loadViews();
   const offers = (id) => { S.sel = id; S.panel = true; S.tab = 'details'; const p = V.page(); assert.match(p, /id="f-title"/, id); return p.includes('data-act="convert" data-id="' + id + '"'); };
   S.view = 'all';
   assert.equal(offers('T-0001'), true);
   assert.equal(offers('T-0002'), true);
-  D.model.item('T-0001').meta.type = 'meeting';
-  D.model.item('T-0002').meta.type = 'meeting';
-  assert.equal(offers('T-0001'), false);
-  assert.equal(offers('T-0002'), false);
+
   S.m.done = D.core.parse('# Done\n\n- [x] T-0009 Sent {type: task; done-date: 2026-01-01}\n');
   S.ver++;
   assert.equal(offers('T-0009'), false);
@@ -1563,7 +1957,7 @@ function loadLists() {
     '- [ ] T-0001 Order the widgets {type: task; urgency: later; projects: PRJ-0001; tags: Lab}',
     '- [ ] T-0002 Read the widget spec {type: document; urgency: today; projects: PRJ-0002}',
     '- [ ] T-0003 Run the fire drill {type: process; urgency: this week; projects: PRJ-0003; tags: Lab}',
-    '- [ ] T-0004 Meet the supplier {type: meeting; due-date: 2030-01-01}',
+    '- [ ] T-0004 The supplier has moved {type: fyi; due-date: 2030-01-01}',
     '- [ ] T-0005 Office closed {type: fyi; tags: Lab}',
     '- [ ] T-0006 Paint the widgets {projects: PRJ-0001; tags: Lab; dependencies: T-0001}',
   ].join('\n') + '\n');
@@ -1577,14 +1971,14 @@ test('every row shows an icon for its Item\'s type before the title, labelled wi
   const { body } = loadLists();
   const types = Object.fromEntries([...body('all').matchAll(/data-act="open" data-id="(T-\d+)"><span class="ty" role="img" aria-label="([^"]+)" title="([^"]+)"><svg/g)].map(m => [m[1], [m[2], m[3]]]));
   const twice = (w) => [w, w];
-  assert.deepEqual(types, { 'T-0001': twice('Task'), 'T-0002': twice('Document'), 'T-0003': twice('Process'), 'T-0004': twice('Meeting'), 'T-0005': twice('FYI'), 'T-0006': twice('Task') });
+  assert.deepEqual(types, { 'T-0001': twice('Task'), 'T-0002': twice('Document'), 'T-0003': twice('Process'), 'T-0004': twice('FYI'), 'T-0005': twice('FYI'), 'T-0006': twice('Task') });
 });
 
 test('each type has an icon of its own', () => {
   const { body } = loadLists();
   const icons = new Map([...body('all').matchAll(/class="ty" role="img" aria-label="([^"]+)"[^>]*>(<svg.*?<\/svg>)/g)].map(m => [m[1], m[2]]));
-  assert.equal(icons.size, 5);
-  assert.equal(new Set(icons.values()).size, 5);
+  assert.equal(icons.size, 4);
+  assert.equal(new Set(icons.values()).size, 4);
   for (const svg of icons.values()) assert.match(svg, /<(path|rect|circle)/);
 });
 
@@ -2070,10 +2464,7 @@ test('Convert to Deliverable says what it made, undoes, and moves on to the next
   assert.deepEqual([S.sel, S.dismissFor], [null, null], 'nothing left to clarify');
   D.ops.undoLast();
   assert.equal(D.model.whereOf('T-0002'), 'inbox');
-  D.model.item('T-0001').meta.type = 'meeting';
-  const toasts = S.toasts.length;
-  I.ACT.convert(el('T-0001'));
-  assert.equal(S.toasts.length, toasts, 'a Meeting can\'t be converted');
+
 });
 
 test('Dismiss as Duplicate only opens the search; Already handled accepts and completes', () => {
@@ -2188,6 +2579,596 @@ test('Change folder, on a served page: opens the dialog, and a switch reloads on
   t.S.folderPath = '/good';
   await t.I.SUB['folder-switch']();
   assert.equal(t.location.reloaded, 1);
+});
+
+// ---------------------------------------------------------------- an Event's panel
+
+const EV_ALLDAY = '- EV-0006 Trade fair {kind: meeting; start-date: 2026-03-09; end-date: 2026-03-11; status: cancelled; response: not responded; show-as: free; feed: outlook-calendar}\n';
+const EV_SELF = '- EV-0007 Dentist {kind: personal; start-datetime: 2026-03-10 09:00; end-datetime: 2026-03-10 09:30; status: scheduled; feed: outlook-calendar}\n';
+// Puts the Events of calendarFolder in what a concern reads, with Items of three types and a done one, and gives what draws the panel.
+function withEvents(t, { rels = '' } = {}) {
+  const { S, D } = t, C = D.core, f = calendarFolder();
+  S.m.calendar = C.evParse(f['CALENDAR.md'] + EV_ALLDAY + EV_SELF);
+  S.m.calarchive = C.evParse(f['CALENDAR-ARCHIVE.md']);
+  S.m.tasks = C.parse('# Tasks\n\n<!-- next-id: 9 -->\n- [ ] T-0001 Order the widgets {type: task}\n- [ ] T-0003 Read the supplier memo {type: document}\n- [ ] T-0004 Supplier news {type: fyi}\n');
+  S.m.done = C.parse('# Done\n\n- [x] T-0005 Supplier figures {type: task; done-date: 2026-01-01}\n');
+  S.m.systems = C.eParse('# Systems\n\n- Supplier portal {id: SYS-0001; type: platform; status: live}\n');
+  S.m.rels = C.rParse('# Relationships\n' + rels);
+  S.ver++;
+  return (id, tab = 'details') => { S.sel = id; S.panel = true; S.tab = tab; return D.views.vPanel(); };
+}
+const rowOf = (html, label) => { const m = new RegExp('<span class="lbl">' + label + '</span><div class="ctl">(.*?)</div></div>').exec(html); return m ? m[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() : null; };
+const picks = (html) => [...html.matchAll(/class="pick" data-act="link-add" data-v="([^"]+)"/g)].map(m => m[1]);
+
+test('an Event\'s panel shows what the calendar says as text, and says where to change it', () => {
+  const t = loadViews(), panel = withEvents(t), p = panel('EV-0002');
+  assert.match(p, /aria-label="Details: Supplier review"/);
+  assert.match(p, /<h2[^>]*>Supplier review<\/h2>/);
+  assert.match(p, />Meeting</);
+  assert.match(rowOf(p, 'When'), /^Mon 2 Mar( \d{4})?, 10:00 to 11:00\b/);
+  assert.equal(rowOf(p, 'Status'), 'Scheduled');
+  assert.equal(rowOf(p, 'Response'), null, 'none is known');
+  assert.equal(rowOf(p, 'Shows as'), null, 'busy, as most are');
+  assert.match(p, /Change (it|them) in your calendar/);
+  for (const id of ['f-title', 'f-due', 'f-time', 'f-urg', 'f-p', 'f-ty', 'f-tag', 'f-sub', 'f-raised-by', 'f-asg']) assert.equal(p.includes('id="' + id + '"'), false, id);
+  for (const act of ['status', 'done', 'snooze', 'merge-open', 'convert', 'del', 'accept', 'dismiss-open']) assert.equal(p.includes('data-act="' + act + '"'), false, act);
+});
+
+test('an Event\'s panel reads right all day, cancelled, free, of each kind, and in the archive', () => {
+  const t = loadViews(), panel = withEvents(t), fair = panel('EV-0006');
+  assert.match(rowOf(fair, 'When'), /^Mon 9 Mar( \d{4})? to Wed 11 Mar( \d{4})?, all day\b/);
+  assert.equal(rowOf(fair, 'Status'), 'Cancelled');
+  assert.equal(rowOf(fair, 'Response'), 'Not responded');
+  assert.equal(rowOf(fair, 'Shows as'), 'Free');
+  assert.match(rowOf(panel('EV-0005'), 'When'), /^Thu 5 Mar( \d{4})?, all day\b/);
+  assert.match(panel('EV-0004'), />Focus block</);
+  assert.match(panel('EV-0007'), />Personal event</);
+  assert.match(panel('EV-0001'), />Meeting · Archived</);
+  t.S.m.calendar.events[0].meta = { kind: 'meeting', 'start-datetime': '2026-03-02 22:00', 'end-datetime': '2026-03-03 01:00', status: 'scheduled' };
+  assert.match(rowOf(panel('EV-0002'), 'When'), /^Mon 2 Mar( \d{4})?, 22:00 to Tue 3 Mar( \d{4})?, 01:00\b/);
+  t.S.m.calendar.events[0].meta = { kind: 'meeting', 'start-datetime': '2026-03-02 22:00', status: 'scheduled' };
+  assert.match(rowOf(panel('EV-0002'), 'When'), /^Mon 2 Mar( \d{4})?, 22:00( |$)(?!to)/, 'an end nobody gave isn\'t made up');
+});
+
+test('an Event\'s Description, Comments, URLs, people and projects can be changed in its panel', () => {
+  const t = loadViews(), panel = withEvents(t), p = panel('EV-0001');
+  assert.match(p, /<textarea id="f-desc"[^>]*data-id="EV-0001"[^>]*>The first one<\/textarea>/);
+  assert.match(p, /<textarea id="f-cmt"[^>]*data-id="EV-0001"/);
+  assert.match(p, /data-act="e-link-add" data-id="EV-0001"/);
+  assert.match(p, /<input id="f-people-involved"[^>]*data-id="EV-0001"/);
+  assert.match(p, /<input id="f-prj"[^>]*data-id="EV-0001"/);
+  assert.match(p, /data-act="prj-del" data-id="EV-0001" data-v="PRJ-0001"/);
+  assert.match(panel('EV-0002'), /data-act="name-del" data-id="EV-0002" data-f="people-involved" data-v="Bo Example"/);
+  assert.match(panel('EV-0003'), /The meeting moved/);
+  t.S.newPrj = 'Widg';
+  assert.match(panel('EV-0002'), /Enter (adds it to|creates a new project)/);
+});
+
+test('an Event\'s panel acknowledges a Meeting that waits, and nothing else', () => {
+  const t = loadViews(), panel = withEvents(t), asks = (id) => panel(id).includes('data-act="cmt-ack" data-id="' + id + '"');
+  assert.deepEqual(['EV-0001', 'EV-0002', 'EV-0003', 'EV-0004', 'EV-0005'].map(asks), [false, true, true, false, false]);
+  assert.match(panel('EV-0002'), /New in your calendar/);
+  assert.match(panel('EV-0003'), /2 new comments/);
+});
+
+test('only an Event the calendar never held has a Delete button', () => {
+  const t = loadViews(), panel = withEvents(t), has = (id) => panel(id).includes('data-act="ev-del" data-id="' + id + '"');
+  assert.deepEqual(['EV-0001', 'EV-0002', 'EV-0004', 'EV-0005'].map(has), [false, false, false, true]);
+  Object.assign(t.D.model.event('EV-0005').meta, { 'start-date': '2099-01-06', 'end-date': '2099-01-06' });
+  assert.match(panel('EV-0005'), /hasn’t been found in your calendar[.] Once it’s there, its title and times are taken from it[.]</);
+  assert.match(panel('EV-0002'), /Change them in your calendar, and/, 'only one that is there can be changed there');
+  Object.assign(t.D.model.event('EV-0005').meta, { 'start-date': '2020-01-06', 'end-date': '2020-01-06' });
+  assert.match(panel('EV-0005'), /was never found in your calendar/, 'not one that is over');
+});
+
+test('the Comment that gives a Meeting\'s old Task ID has no Delete, as its old Links are read from it', () => {
+  const t = loadInput(), panel = withEvents(t), { S, D } = t, dels = (id) => (panel(id).match(/data-act="cmt-del"/g) || []).length;
+  const put = (id, ...cs) => { D.model.event(id).subs = cs.map(([author, v]) => ({ k: 'comment', f: { 'added-datetime': '2026-01-01 09:00', author }, v })); S.ver++; };
+  assert.equal(dels('EV-0005'), 0);
+  assert.equal(D.links.mergedInto('T-0013'), 'EV-0005');
+  t.I.ACT['cmt-del'](elWith({ 'data-id': 'EV-0005', 'data-v': '0' }));
+  assert.equal(D.links.mergedInto('T-0013'), 'EV-0005', 'nor can it be deleted some other way');
+  put('EV-0005', ['agent', 'Was T-0013. See the notes.'], ['agent', 'It was T-0013.'], ['user', 'Was T-0013.']);
+  assert.equal(dels('EV-0005'), 3, 'any other Comment can be deleted');
+  assert.equal(D.links.mergedInto('T-0013'), null, 'and no Link is read from it');
+  D.model.item('T-0001').subs = [{ k: 'comment', f: { 'added-datetime': '2026-01-01 09:00', author: 'agent' }, v: 'Was T-0013.' }]; S.ver++;
+  assert.equal(dels('T-0001'), 1, 'on an Item it means nothing');
+});
+
+test('a Link to an Event that isn\'t on the View says so, and offers the View it is on', () => {
+  const t = loadViews(), panel = withEvents(t);
+  t.D.links.nav.offView = 'EV-0002';
+  const p = panel('EV-0002');
+  assert.match(p, /EV-0002 isn’t on this View\./);
+  assert.match(p, /data-act="home-view" data-id="EV-0002"[^>]*>Go to Upcoming</);
+});
+
+test('an Event\'s Agent tab offers its own prompts and shows what is queued', () => {
+  const t = loadViews(), panel = withEvents(t);
+  assert.match(panel('EV-0002', 'claude'), /Prepare an agenda.*Draft a pre-read email/);
+  assert.match(panel('EV-0002', 'claude'), /Nothing queued for this event\./);
+  t.S.m.asks = t.D.core.aParse('# Ask\n\n- EV-0002 {requested-datetime: 2026-01-01 09:00}\n    Book the room\n');
+  t.S.ver++;
+  assert.match(panel('EV-0002', 'claude'), /Agent \(1\)[^]*Book the room/);
+});
+
+test('a Task can prepare for a Meeting, a Meeting can be prepared by a Task, and nothing else offers it', () => {
+  const t = loadViews(), panel = withEvents(t), modes = (id) => [...panel(id, 'links').matchAll(/data-act="link-mode" data-v="(\w+)"[^>]*>([^<]+)</g)].map(m => m[1] + ': ' + m[2]);
+  assert.deepEqual(modes('T-0001'), ['related: Related', 'blocked: Depends on', 'prepares: Prepares for']);
+  assert.deepEqual(modes('T-0003'), ['related: Related', 'blocked: Depends on'], 'a Document');
+  assert.deepEqual(modes('EV-0002'), ['related: Related', 'prepares: Prepared by']);
+  for (const id of ['EV-0004', 'EV-0007', 'PRJ-0001', 'P-0001', 'SYS-0001']) assert.deepEqual(modes(id), [], id);
+  // a choice that isn't offered here is as good as none
+  t.S.linkMode = 'prepares'; t.S.linkQ = 'supplier';
+  assert.deepEqual(picks(panel('EV-0004', 'links')).sort(), ['EV-0002', 'SYS-0001', 'T-0003', 'T-0004']);
+});
+
+test('the Relationship search finds Events, each with its kind and day, and says which are archived or cancelled', () => {
+  const t = loadViews(), panel = withEvents(t), V = t.V, S = t.S, find = (id, mode, q, o) => V.linkCands(id, mode, q, o).list.map(x => x.id);
+  assert.deepEqual(find('T-0001', 'related', 'supplier').sort(), ['EV-0002', 'SYS-0001', 'T-0003', 'T-0004']);
+  assert.deepEqual(find('T-0001', 'blocked', 'supplier').sort(), ['T-0003', 'T-0004'], 'nothing waits on an Event');
+  assert.deepEqual(find('T-0001', 'related', 'e', { kind: 'Event' }).sort(), ['EV-0002', 'EV-0003', 'EV-0004', 'EV-0005', 'EV-0006', 'EV-0007']);
+  assert.deepEqual(find('T-0001', 'related', 'kick'), []);
+  assert.deepEqual(find('T-0001', 'related', 'kick', { done: true }), ['EV-0001']);
+  assert.deepEqual(find('P-0001', 'related', 'supplier'), ['SYS-0001'], 'a person is named on an Event, not related to it');
+  assert.deepEqual(find('PRJ-0001', 'related', 'supplier'), ['SYS-0001']);
+  assert.deepEqual(find('SYS-0001', 'related', 'review'), ['EV-0002']);
+  S.linkQ = 'fair';
+  assert.match(panel('T-0001', 'links'), /class="pick"[^>]*data-v="EV-0006".*?Meeting.*?Trade fair.*?9 Mar.*?Cancelled/);
+  S.linkQ = 'kick'; S.linkDone = true;
+  assert.match(panel('T-0001', 'links'), /class="pick"[^>]*data-v="EV-0001".*?Archived/);
+  const kinds = (id) => [...panel(id, 'links').matchAll(/data-act="link-kind" data-v="([^"]+)"/g)].map(m => m[1]);
+  S.linkDone = false;
+  assert.deepEqual(kinds('T-0001'), ['All', 'Task', 'Process', 'Document', 'FYI', 'Event', 'Project', 'System']);
+  assert.deepEqual(kinds('EV-0002'), ['All', 'Task', 'Process', 'Document', 'FYI', 'Event', 'System']);
+  assert.deepEqual(kinds('P-0001'), ['All', 'Person', 'Project', 'System']);
+  assert.equal(kinds('PRJ-0001').includes('Event'), false);
+  S.linkMode = 'blocked';
+  assert.deepEqual(kinds('T-0001'), ['All', 'Task', 'Process', 'Document', 'FYI']);
+});
+
+test('Prepares for offers only Meetings to a Task, and only Tasks to a Meeting', () => {
+  const t = loadViews(), panel = withEvents(t), find = (id, q, o) => t.V.linkCands(id, 'prepares', q, o).list.map(x => x.id);
+  assert.deepEqual(find('T-0001', 'e').sort(), ['EV-0002', 'EV-0003', 'EV-0005', 'EV-0006']);
+  assert.deepEqual(find('EV-0002', 'e'), ['T-0001']);
+  assert.deepEqual(find('EV-0002', 'supplier', { done: true }), ['T-0005']);
+});
+
+test('the Relationship search puts the next Events first, and past ones after', () => {
+  const t = loadViews(), C = t.D.core;
+  withEvents(t);
+  const at = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+  t.S.m.calendar = C.evParse('# Calendar\n\n' + [[1, -20], [2, 20], [3, -3], [4, 4]].map(([n, d]) => '- EV-000' + n + ' Weekly sync {kind: meeting; start-date: ' + at(d) + '; status: scheduled}\n').join(''));
+  t.S.m.calarchive = C.evParse('');
+  t.S.ver++;
+  assert.deepEqual(t.V.linkCands('T-0001', 'prepares', 'weekly').list.map(x => x.id), ['EV-0004', 'EV-0002', 'EV-0003', 'EV-0001']);
+});
+
+test('a Task and a Meeting already related can be found again to change the kind between them', () => {
+  const t = loadViews(), panel = withEvents(t, { rels: '- T-0001 -> EV-0002 {kind: prepares}\n- EV-0003 ~ T-0001 {kind: related}\n' }), find = (id, mode, q) => t.V.linkCands(id, mode, q).list.map(x => x.id);
+  assert.deepEqual([find('T-0001', 'prepares', 'review'), find('T-0001', 'related', 'review')], [[], ['EV-0002']]);
+  assert.deepEqual([find('T-0001', 'prepares', 'budget'), find('T-0001', 'related', 'budget')], [['EV-0003'], []]);
+  assert.deepEqual([find('EV-0002', 'prepares', 'order'), find('EV-0002', 'related', 'order')], [[], ['T-0001']]);
+  t.S.linkQ = 'review';
+  assert.match(panel('T-0001', 'links'), /class="pick"[^>]*data-v="EV-0002".*?Prepares for now/);
+  t.S.linkQ = '';
+  assert.match(panel('T-0001', 'links'), /<span class="kind">Prepares for<\/span><button[^>]*data-id="EV-0002">Supplier review/);
+  assert.match(panel('EV-0002', 'links'), /Relationships \(1\).*<span class="kind">Prepared by<\/span><button[^>]*data-id="T-0001">Order the widgets/);
+});
+
+test('a Proposal that a Task prepares for a Meeting asks about the Meeting by its title, and shows when it is', () => {
+  const t = loadViews(), C = t.D.core;
+  withEvents(t);
+  t.S.m.inbox = C.parse('# Inbox\n\n## Changes\n- Relate T-0001 and EV-0002 {kind: prepares; feed: x; received-datetime: 2026-01-01 09:00}\n- Relate T-0001 and EV-0006 {kind: related; feed: x; received-datetime: 2026-01-01 09:00}\n');
+  t.S.ver++; t.S.view = 'inbox';
+  const p = t.V.viewFor().body;
+  assert.match(p, /Does T-0001 prepare for Supplier review\?/);
+  assert.match(p, /data-k="end-EV-0002"><div class="k">Meeting · Mon 2 Mar[^<]*10:00 to 11:00 <span class="id">EV-0002/);
+  assert.match(p, /data-k="end-EV-0006"><div class="k">Meeting · Mon 9 Mar[^<]* · cancelled <span/);
+});
+
+test('deleting a Project says how many Items and Events lose it', () => {
+  const t = loadViews(), panel = withEvents(t), ask = () => { t.S.confirm = 'del:PRJ-0001'; return panel('PRJ-0001'); };
+  assert.match(ask(), /and 2 events will lose this project/);
+  t.S.m.tasks.items[0].meta.projects = 'PRJ-0001';
+  t.S.ver++;
+  assert.match(ask(), /and 1 task and 2 events will lose this project/);
+});
+
+test('each kind of Event has an icon and a label of its own', () => {
+  const t = loadViews();
+  withEvents(t);
+  const seen = ['EV-0002', 'EV-0004', 'EV-0007'].map(id => /aria-label="([^"]+)"[^>]*>(<svg.*<\/svg>)/.exec(t.V.typeIc(t.D.model.event(id))));
+  assert.deepEqual(seen.map(m => m[1]), ['Meeting', 'Focus block', 'Personal event']);
+  assert.equal(new Set(seen.map(m => m[2])).size, 3);
+  assert.match(t.V.typeIc({ id: 'T-0001', meta: { type: 'meeting' } }), /aria-label="Task"/);
+});
+
+test('adding a person or a Project from an Event\'s panel puts them on the Event', () => {
+  const t = loadInput();
+  withEvents(t);
+  t.S.m.people = t.D.core.pParse('# People\n\n## Us\n- Ann Example {id: P-0001}\n');
+  t.S.ver++;
+  t.I.select('EV-0002');
+  const name = elWith({ 'data-id': 'EV-0002', 'data-f': 'people-involved' }, { value: 'ann example', id: 'f-people-involved' });
+  t.I.CH.name(name);
+  assert.equal(t.D.model.event('EV-0002').meta['people-involved'], 'Bo Example, Ann Example');
+  const field = (v) => { const el = elWith({ 'data-id': 'EV-0002', 'data-kd': 'prj' }, { value: v, id: 'f-prj', tagName: 'INPUT', type: 'text' }); el.closest = () => el; return el; };
+  t.I.onKey(keyOn('Enter', field('Widgets')));
+  assert.equal(t.D.model.event('EV-0002').meta.projects, 'PRJ-0001');
+  t.I.onKey(keyOn('Enter', field('Brand new')));
+  assert.match(t.D.model.event('EV-0002').meta.projects, /^PRJ-0001, PRJ-\d+$/);
+  assert.match(t.S.toasts.at(-1).text, /Created project “Brand new”.*added EV-0002 to it/);
+});
+
+test('the Relationships tab writes Prepares for from either end, and Enter writes the kind chosen', () => {
+  const t = loadInput(), lines = () => t.S.m.rels.lines.filter(l => /^- /.test(l));
+  withEvents(t);
+  t.I.select('T-0001', { tab: 'links' });
+  t.I.ACT['link-mode'](elWith({ 'data-v': 'prepares' }));
+  t.I.ACT['link-add'](elWith({ 'data-v': 'EV-0002' }));
+  assert.deepEqual(lines(), ['- T-0001 -> EV-0002 {kind: prepares}']);
+  assert.equal(t.S.toasts.at(-1).text, 'Relationship added.');
+  t.I.select('EV-0003', { tab: 'links' });
+  assert.equal(t.S.linkMode, 'related', 'another entry starts again');
+  t.I.ACT['link-mode'](elWith({ 'data-v': 'prepares' }));
+  const box = { tagName: 'INPUT', type: 'search', value: 'order', id: 'f-linkq', getAttribute: (k) => (k === 'data-kd' ? 'linkq' : null) };
+  box.closest = () => box;
+  t.S.linkQ = 'order';
+  t.I.onKey(keyOn('Enter', box));
+  assert.deepEqual(lines().at(-1), '- T-0001 -> EV-0003 {kind: prepares}');
+  t.I.ACT['link-mode'](elWith({ 'data-v': 'related' }));
+  t.S.linkQ = 'order';
+  t.I.onKey(keyOn('Enter', box));
+  assert.deepEqual(lines(), ['- T-0001 -> EV-0002 {kind: prepares}', '- EV-0003 ~ T-0001 {kind: related}'], 'the kind is changed, not added to');
+  assert.equal(t.S.toasts.at(-1).text, 'Relationship changed.');
+  t.D.ops.undoLast();
+  assert.equal(lines()[1], '- T-0001 -> EV-0003 {kind: prepares}');
+});
+
+test('a prompt on an Event names the people in it', () => {
+  const t = loadInput();
+  withEvents(t);
+  t.I.select('EV-0002', { tab: 'claude' });
+  t.I.ACT.prompt(elWith({ 'data-v': 'Prepare an agenda' }));
+  assert.equal(t.S.composer['EV-0002'], 'Prepare an agenda (Bo Example): Supplier review');
+});
+
+test('Acknowledged on an Event says it has been seen, with its Comments, and Undo brings it back', () => {
+  const t = loadInput();
+  withEvents(t);
+  const waits = () => t.D.model.newEvents().map(e => e.id);
+  t.I.ACT['cmt-ack'](elWith({ 'data-id': 'EV-0002' }));
+  assert.deepEqual(waits(), ['EV-0003'], 'one with no Comments');
+  t.I.ACT['cmt-ack'](elWith({ 'data-id': 'EV-0003' }));
+  assert.deepEqual(waits(), []);
+  t.D.ops.undoLast();
+  assert.deepEqual(waits(), ['EV-0003']);
+});
+
+test('Delete on an Event closes its panel and can be undone', () => {
+  const t = loadInput();
+  withEvents(t);
+  t.I.select('EV-0005');
+  t.I.ACT['ev-del'](elWith({ 'data-id': 'EV-0005' }));
+  assert.deepEqual([t.D.model.event('EV-0005'), t.S.sel, t.S.panel], [null, null, false]);
+  t.D.ops.undoLast();
+  assert.equal(t.D.model.event('EV-0005').title, 'Site visit');
+  t.I.select('EV-0002');
+  t.I.ACT['ev-del'](elWith({ 'data-id': 'EV-0002' }));
+  assert.deepEqual([t.D.model.event('EV-0002').title, t.S.sel], ['Supplier review', 'EV-0002'], 'the calendar holds this one');
+});
+
+test('an Event\'s row takes the cursor and the focus back, and clicking it when it is open keeps it', () => {
+  const t = loadInput({ rows: ['T-0001', 'EV-0002', 'EV-0003'] });
+  withEvents(t);
+  t.element('.main [data-row="EV-0002"] .t');
+  t.element('#panel-top');
+  t.I.ACT.open(elWith({ 'data-id': 'EV-0002' }));
+  assert.deepEqual([t.S.sel, t.S.cur], ['EV-0002', 'EV-0002']);
+  t.S.tab = 'links'; t.S.linkQ = 'half typed';
+  t.I.ACT.open(elWith({ 'data-id': 'EV-0002' }));
+  assert.deepEqual([t.S.tab, t.S.linkQ, t.focused.at(-1)], ['links', 'half typed', '#panel-top']);
+  t.I.onKey(keyOn('j'));
+  assert.equal(t.S.sel, 'EV-0003', 'J moves on to the next row with the panel open');
+  t.I.onKey(keyOn('k'));
+  t.I.closePanel();
+  assert.equal(t.focused.at(-1), '.main [data-row="EV-0002"] .t');
+});
+
+test('Go to Upcoming from an Event\'s panel goes there with it open', () => {
+  const t = loadInput();
+  withEvents(t);
+  t.I.select('EV-0002');
+  t.I.ACT['home-view'](elWith({ 'data-id': 'EV-0002' }));
+  assert.deepEqual([t.S.view, t.S.sel], ['upcoming', 'EV-0002']);
+});
+
+test('done, snooze, merge, accept and dismiss do nothing on an Event, nor to the row under the cursor', () => {
+  const t = loadInput({ rows: ['T-0001'] });
+  withEvents(t);
+  t.S.cur = 'T-0001';
+  t.I.goAny('EV-0002');
+  t.S.cur = 'T-0001';
+  const before = t.S.ver, said = t.S.toasts.length, text = t.D.core.evSerialize(t.S.m.calendar);
+  for (const k of ['x', 'a', 'd']) t.I.onKey(keyOn(k));
+  for (const [act, more] of [['done-now', {}], ['snooze', { 'data-v': '1' }], ['convert', {}], ['status', { 'data-v': 'in progress' }], ['del', {}]]) t.I.ACT[act](elWith({ 'data-id': 'EV-0002', ...more }));
+  t.I.mergeItems('EV-0002', 'T-0001');
+  t.I.mergeItems('T-0001', 'EV-0002');
+  assert.deepEqual([t.S.ver, t.S.toasts.length, t.D.core.evSerialize(t.S.m.calendar), t.D.model.whereOf('T-0001')], [before, said, text, 'open']);
+  assert.match(t.D.views.vPanel(), /Supplier review/, 'its panel is as it was');
+});
+
+test('search finds an Event and opens it', () => {
+  const t = loadInput();
+  withEvents(t);
+  t.S.dialog = 'palette'; t.S.palQ = 'supplier rev';
+  assert.match(t.D.views.page(), /Events<\/div><div class="res"[^>]*>.*?Supplier review.*?Meeting · Mon 2 Mar/);
+  assert.match(t.D.views.page(), /Search tasks, events, people, projects and systems/);
+  t.I.ACT['pal-pick'](elWith({ 'data-i': '0' }));
+  assert.deepEqual([t.S.sel, t.S.dialog], ['EV-0002', null]);
+  assert.match(t.D.views.vPanel(), /Supplier review/);
+});
+
+// ---------------------------------------------------------------- Events in the Views
+
+// Puts Events and Items in what a concern reads, dated from today. Each spec is [n, kind, title, fields]; start and end are 'day' or 'day time', with the day counted from today.
+function datedEvents(t, specs, { items = '', old = [] } = {}) {
+  const { S, D } = t, C = D.core, M = D.model, at = (s) => { const [n, time] = String(s).split(' '); return M.addDays(M.todayStr(), +n) + (time ? ' ' + time : ''); };
+  const line = ([n, kind, title, f = {}, subs = '']) => {
+    const { start, end, ...more } = f, m = { kind };
+    if (start !== undefined) m[String(start).includes(' ') ? 'start-datetime' : 'start-date'] = at(start);
+    if (end !== undefined) m[String(end).includes(' ') ? 'end-datetime' : 'end-date'] = at(end);
+    Object.assign(m, { status: 'scheduled', feed: 'outlook-calendar' }, more);
+    return '- EV-' + String(n).padStart(4, '0') + ' ' + title + ' {' + Object.entries(m).map(([k, v]) => k + ': ' + v).join('; ') + '}\n' + subs;
+  };
+  S.m.calendar = C.evParse('# Calendar\n\n' + specs.map(line).join(''));
+  S.m.calarchive = C.evParse('# Calendar archive\n\n' + old.map(line).join(''));
+  S.m.tasks = C.parse('# Tasks\n\n<!-- next-id: 9 -->\n' + items.replace(/\{(-?\d+)\}/g, (_, n) => at(n)));
+  S.m.inbox = C.parse('# Inbox\n');
+  S.ver++;
+  return t;
+}
+const ids = (html) => [...html.matchAll(/data-row="([A-Z]+-\d+)"/g)].map(m => m[1]);
+// one section of a View, by its key
+const secOf = (html, key) => { const m = new RegExp('<section class="sec" data-k="s-' + key + '".*?</section>').exec(html); return m ? m[0] : ''; };
+const viewOf = (t, view, entity = null) => { t.S.view = view; t.S.entity = entity; return t.V.viewFor(); };
+const TODAY_ALL = { start: '0 00:00', end: '1 00:00' };
+
+test('Today shows today\'s Meetings, Focus blocks and Personal Events, in the order they come', () => {
+  const t = datedEvents(loadViews(), [
+    [1, 'personal', 'Dentist', TODAY_ALL], [2, 'focus', 'Write the report', { start: 0 }], [3, 'meeting', 'Trade fair', { start: -1, end: 1 }],
+    [4, 'meeting', 'Tomorrow\'s sync', { start: '1 09:00', end: '1 09:30' }], [5, 'meeting', 'Free talk', { ...TODAY_ALL, 'show-as': 'free' }],
+  ], { items: '- [ ] T-0001 Order the widgets {type: task; due-date: {0}}\n' });
+  const v = viewOf(t, 'today'), cal = secOf(v.body, 'cal');
+  assert.deepEqual(ids(cal), ['EV-0003', 'EV-0002', 'EV-0001', 'EV-0005']);
+  assert.match(cal, />In your calendar</);
+  assert.deepEqual(ids(secOf(v.body, 'duetoday')), ['T-0001'], 'an Event isn\'t due');
+  assert.match(v.sub, /4 in your calendar/);
+  assert.doesNotMatch(cal, /type="checkbox"|snooze/, 'nothing to tick or put off');
+  for (const w of ['Meeting', 'Focus block', 'Personal event']) assert.match(cal, new RegExp('role="img" aria-label="' + w + '"'));
+});
+
+test('Today says nothing about the calendar on a day with no Events', () => {
+  const v = viewOf(datedEvents(loadViews(), []), 'today');
+  assert.equal(secOf(v.body, 'cal'), '');
+  assert.doesNotMatch(v.sub, /calendar/);
+});
+
+test('Today\'s Coming up mixes Events with Items, by day and time', () => {
+  const t = datedEvents(loadViews(), [[1, 'meeting', 'Sync', { start: '1 10:00', end: '1 10:30' }], [2, 'personal', 'School run', { start: '1 08:30', end: '1 09:00' }], [3, 'meeting', 'Later', { start: '30 10:00' }]],
+    { items: '- [ ] T-0001 Order the widgets {type: task; due-date: {1}; due-time: 09:00}\n- [ ] T-0002 Read the memo {type: document; due-date: {1}}\n' });
+  const v = viewOf(t, 'today'), c = secOf(v.body, 'coming');
+  assert.deepEqual(ids(c), ['T-0002', 'EV-0002', 'T-0001', 'EV-0001']);
+  assert.match(c, /class="b when">Tomorrow 10:00</);
+  assert.match(v.sub, /4 coming up/);
+});
+
+test('Today and Upcoming leave out Events that are past, cancelled or declined', () => {
+  const t = datedEvents(loadViews(), [
+    [1, 'meeting', 'Over', { start: '0 00:00', end: '0 00:00' }], [2, 'meeting', 'Yesterday', { start: -1 }], [3, 'meeting', 'Off', { start: 0, status: 'cancelled' }],
+    [4, 'meeting', 'Not going', { start: '1 10:00', response: 'declined' }], [5, 'focus', 'No longer', { start: 1, status: 'cancelled' }], [6, 'meeting', 'Invited', { start: 1, response: 'not responded' }], [7, 'meeting', 'No day yet'],
+  ], { old: [[8, 'meeting', 'Long ago', { start: -60 }]] });
+  for (const view of ['today', 'upcoming']) assert.deepEqual(ids(viewOf(t, view).body), ['EV-0006'], view);
+});
+
+test('Upcoming lists Events among the Items of each day, with their times', () => {
+  const t = datedEvents(loadViews(), [
+    [1, 'meeting', 'Sync', { start: '1 10:00', end: '1 10:30' }], [2, 'focus', 'Report', { start: '3 14:00' }], [3, 'meeting', 'Trade fair', { start: -1, end: 1 }],
+    [4, 'meeting', 'Conference', { start: 3, end: 5 }], [5, 'personal', 'Night shift', { start: '4 22:00', end: '5 01:00' }], [6, 'personal', 'Day off', { start: 4 }],
+  ], { items: '- [ ] T-0001 Order the widgets {type: task; due-date: {1}; due-time: 09:00}\n- [ ] T-0002 Pay {type: task; due-date: {2}}\n' });
+  const M = t.D.model, v = viewOf(t, 'upcoming'), day = (n) => secOf(v.body, 'u-' + M.addDays(M.todayStr(), n)), tm = (html) => [...html.matchAll(/class="tm">([^<]*)</g)].map(m => m[1]), on = (n) => M.fmt(M.addDays(M.todayStr(), n));
+  assert.deepEqual([0, 1, 2, 3, 4, 5].map(n => ids(day(n))), [['EV-0003'], ['T-0001', 'EV-0001'], ['T-0002'], ['EV-0004', 'EV-0002'], ['EV-0006', 'EV-0005'], []], 'once each, a running one under today');
+  assert.deepEqual([...v.body.matchAll(/data-k="s-u-([^"]+)"/g)].map(m => m[1]), [0, 1, 2, 3, 4].map(n => M.addDays(M.todayStr(), n)), 'in order, with days that only have Events');
+  assert.deepEqual(tm(day(0)), ['Until ' + on(1)]);
+  assert.deepEqual(tm(day(1)), ['09:00', '10:00 to 10:30']);
+  assert.deepEqual(tm(day(3)), ['All day to ' + on(5), '14:00']);
+  assert.deepEqual(tm(day(4)), ['All day', '22:00 to ' + on(5) + ', 01:00']);
+  assert.match(v.sub, /2 dated items and 6 events, by day/);
+});
+
+test('an Event\'s row says who it is with, its projects, what is queued, and opens it', () => {
+  const t = datedEvents(loadViews(), [[1, 'meeting', 'Budget <review>', { start: '1 10:00', projects: 'PRJ-0001', 'people-involved': 'Ann Example, Bo Example', response: 'tentative' }, '  - description: Agree the figures\n']]);
+  t.S.m.asks = t.D.core.aParse('# Ask\n\n- EV-0001 {requested-datetime: 2026-01-01 09:00}\n    Book the room\n');
+  t.S.m.drafts = [{ name: 'EV-0001-agenda.md' }];
+  t.S.ver++;
+  let r = secOf(viewOf(t, 'today').body, 'coming');
+  assert.match(r, /class="t" data-act="open" data-id="EV-0001">.*Budget &lt;review&gt;/);
+  assert.match(r, /class="meta">Widgets · Ann Example, Bo Example</);
+  assert.match(r, /class="sum">Agree the figures</);
+  for (const w of ['1 for agent', 'Draft ready', 'Tentative']) assert.ok(r.includes(w), w);
+  assert.match(r, /<span class="id">EV-0001</);
+  t.S.sel = 'EV-0001'; t.S.panel = true;
+  r = secOf(viewOf(t, 'today').body, 'coming');
+  assert.match(r, /class="row sel" data-k="r-EV-0001" data-row="EV-0001"/);
+  assert.match(r, /aria-current="true"/);
+});
+
+test('a free Meeting\'s row says Free, and it can still be the next one', () => {
+  const free = { 'show-as': 'free' }, t = datedEvents(loadViews(), [
+    [1, 'meeting', 'Webinar', { start: '1 09:00', ...free }], [2, 'meeting', 'Sync', { start: '1 10:00' }], [3, 'meeting', 'Open day', { start: '1 11:00', response: 'tentative', ...free }],
+    [4, 'personal', 'Birthday', { start: 1, ...free }], [5, 'meeting', 'Off', { start: '1 12:00', status: 'cancelled', projects: 'PRJ-0001', ...free }]]);
+  const words = (id, html) => [...new RegExp('data-row="' + id + '".*?<span class="id">').exec(html)[0].matchAll(/class="b(?: \w+)?">([^<]*)</g)].map(m => m[1]).filter(w => /^(Free|Tentative|Cancelled)$/.test(w));
+  const b = viewOf(t, 'upcoming').body;
+  assert.deepEqual(['EV-0001', 'EV-0002', 'EV-0003', 'EV-0004'].map(id => words(id, b)), [['Free'], [], ['Tentative', 'Free'], []]);
+  assert.deepEqual(words('EV-0005', t.V.rowsOf([t.D.model.event('EV-0005')], {}).join('')), ['Cancelled'], 'a cancelled one takes no time anyway');
+  t.S.view = 'today';
+  assert.match(t.V.page(), /Next: Tomorrow 09:00, Webinar/);
+});
+
+test('an Event is in no list of things to do', () => {
+  const t = datedEvents(loadViews(), [[1, 'meeting', 'Sync', { start: 0 }], [2, 'meeting', 'Old sync', { start: -3 }], [3, 'focus', 'Report', { start: 1 }]]);
+  for (const view of ['next', 'waiting', 'all', 'done', 'fyi', 'review']) assert.doesNotMatch(viewOf(t, view).body, /EV-\d/, view);
+  assert.equal(t.D.model.counts().today, 0);
+});
+
+test('the Meetings card counts the Meetings left today and names the next one, and only Meetings', () => {
+  const card = (specs) => { const t = datedEvents(loadViews(), specs); t.S.view = 'today'; const m = /<button type="button" class="card"([^>]*)><span class="k">Meetings<\/span><span class="v">([^<]*)<\/span><span class="s">([^<]*)</.exec(t.V.page()); return [m[1].trim(), m[2], m[3]]; };
+  assert.deepEqual(card([]), ['data-act="go" data-v="upcoming"', 'None today', 'Nothing scheduled']);
+  assert.deepEqual(card([[1, 'focus', 'Report', { start: 0 }], [2, 'personal', 'Dentist', TODAY_ALL], [3, 'meeting', 'Off', { start: 0, status: 'cancelled' }]]), ['data-act="go" data-v="upcoming"', 'None today', 'Nothing scheduled']);
+  assert.deepEqual(card([[1, 'meeting', 'Sync', { start: '1 10:00', end: '1 10:30' }], [2, 'meeting', 'Later', { start: '2 10:00' }], [3, 'meeting', 'Running', TODAY_ALL]]), ['data-act="open" data-id="EV-0001"', '1 today', 'Next: Tomorrow 10:00, Sync']);
+  assert.deepEqual(card([[1, 'meeting', 'Running', TODAY_ALL], [2, 'meeting', 'Over', { start: '0 00:00', end: '0 00:00' }]]), ['data-act="open" data-id="EV-0001"', '1 left today', 'Now: Running']);
+  assert.deepEqual(card([[2, 'meeting', 'Over', { start: '0 00:00', end: '0 00:00' }]]), ['data-act="go" data-v="upcoming"', 'None left today', 'Nothing scheduled']);
+});
+
+const CMT = (text, more = '') => '  - comment: {added-datetime: 2026-01-01 09:00; author: calendar; acknowledged: no' + more + '}\n    ' + text + '\n';
+const newsEvents = (t) => {
+  const M = t.D.model, on = (n, time) => M.addDays(M.todayStr(), n) + ' ' + time;
+  return datedEvents(t, [
+    [1, 'meeting', 'Kick-off', { start: '2 10:00', end: '2 11:00', acknowledged: 'no', 'people-involved': 'Ann Example', projects: 'PRJ-0001' }],
+    [2, 'meeting', 'Budget', { start: '1 15:00', end: '1 16:00' }, CMT('Moved in the calendar.', '; changed: start-datetime; from: ' + on(1, '14:00') + '; to: ' + on(1, '15:00'))],
+    [3, 'meeting', 'Off', { start: '3 09:00', status: 'cancelled', acknowledged: 'no' }, CMT('Cancelled in the calendar.')],
+    [4, 'focus', 'Report', { start: '1 09:00' }], [5, 'personal', 'Dentist', { start: '1 09:00' }], [6, 'meeting', 'Free talk', { start: '1 12:00', 'show-as': 'free' }], [7, 'meeting', 'Known', { start: '1 13:00' }],
+    [8, 'meeting', 'Supplier', { start: '4 09:00' }, '  - comment: {added-datetime: 2026-01-01 09:00; author: email; acknowledged: no}\n    Bo sent the agenda.\n'],
+  ], { items: '- [ ] T-0001 Order the widgets {type: task}\n  - comment: {added-datetime: 2026-01-01 09:00; author: email; acknowledged: no}\n    News\n' });
+};
+const cards = (html) => Object.fromEntries([...html.matchAll(/<div class="row chg[^"]*" data-k="ack-([A-Z]+-\d+)".*?<span class="id">\1<\/span><\/div><\/div>/g)].map(m => [m[1], m[0]]));
+
+test('the Inbox has a card for each Meeting that is new, moved or cancelled, and for no other Event', () => {
+  const t = newsEvents(loadViews()), M = t.D.model, v = viewOf(t, 'inbox'), s = secOf(v.body, 'calnew'), c = cards(s);
+  assert.match(s, />New in your calendar</);
+  assert.deepEqual(Object.keys(c), ['EV-0002', 'EV-0001', 'EV-0003', 'EV-0008'], 'the earliest first, once each');
+  const word = (id) => (/class="b (?:info|warn)">(New|Moved|Cancelled)</.exec(c[id]) || [])[1];
+  assert.deepEqual(['EV-0001', 'EV-0002', 'EV-0003', 'EV-0008'].map(word), ['New', 'Moved', 'Cancelled', undefined]);
+  assert.ok(c['EV-0001'].includes(M.evSpan(M.event('EV-0001')) + ' · Widgets · Ann Example'), 'when, for what and with whom');
+  assert.match(c['EV-0002'], /Moved in the calendar\./);
+  assert.match(c['EV-0002'], />If this is wrong, change it in your calendar\.</);
+  assert.match(c['EV-0008'], /Bo sent the agenda\./);
+  for (const id of Object.keys(c)) {
+    assert.match(c[id], new RegExp('data-act="cmt-ack" data-id="' + id + '"[^>]*aria-label="Acknowledged: '), id);
+    assert.match(c[id], new RegExp('data-row="' + id + '"'), 'the arrow keys reach it');
+    assert.doesNotMatch(c[id], /data-act="(chg-undo|accept|dismiss-open|done-now)"/, id);
+  }
+  assert.deepEqual(Object.keys(cards(secOf(v.body, 'acks'))), ['T-0001']);
+  assert.match(v.sub, /0 proposals · 4 meetings to acknowledge · 1 item with new comments/);
+  assert.match(secOf(v.body, 'triage'), /No new items to clarify\./);
+});
+
+test('Today\'s Inbox card says how many wait, as not all of them are to clarify', () => {
+  const t = newsEvents(loadViews()), says = () => /<span class="k">Inbox<\/span><span class="v[^"]*">([^<]*)</.exec(t.V.page())[1];
+  t.S.view = 'today';
+  assert.equal(says(), '5 waiting');
+  datedEvents(t, []);
+  assert.equal(says(), 'Clear');
+});
+
+test('Acknowledge all shows when more than one Meeting waits, and the section goes when none does', () => {
+  const t = newsEvents(loadViews()), all = () => secOf(viewOf(t, 'inbox').body, 'calnew');
+  assert.match(all(), /class="sech">.*data-act="ev-ack-all"[^>]*>.*?Acknowledge all</);
+  datedEvents(t, [[1, 'meeting', 'Kick-off', { start: 2, acknowledged: 'no' }]]);
+  assert.match(all(), /ack-EV-0001/);
+  assert.doesNotMatch(all(), /ev-ack-all/);
+  assert.match(viewOf(t, 'inbox').sub, /1 meeting to acknowledge/);
+  datedEvents(t, [[1, 'meeting', 'Kick-off', { start: 2 }], [2, 'focus', 'Report', { start: 2, acknowledged: 'no' }]]);
+  assert.equal(all(), '');
+  assert.match(viewOf(t, 'inbox').body, /Inbox zero/);
+  assert.doesNotMatch(viewOf(t, 'inbox').sub, /acknowledge/);
+});
+
+test('acknowledging a Meeting moves the focus to the next one waiting, then to the page\'s title', () => {
+  const t = newsEvents(loadInput()), { I, S, focused, element, D } = t, acked = [];
+  S.view = 'inbox';
+  const main = { closest: (s) => (s === '.main' ? {} : null) };
+  for (const id of ['EV-0001', 'EV-0002', 'EV-0003', 'EV-0008']) element('.main [data-k="ack-' + id + '"] [data-act="cmt-ack"]');
+  element('#page-title'); element('#panel-top');
+  const ack = (id, at = main) => { focused.length = 0; I.ACT['cmt-ack'](elWith({ 'data-id': id }, at)); acked.push(id); return focused.slice(); };
+  assert.deepEqual(ack('EV-0001'), ['.main [data-k="ack-EV-0003"] [data-act="cmt-ack"]'], 'the one after it');
+  assert.deepEqual(D.model.newEvents().map(e => e.id), ['EV-0002', 'EV-0003', 'EV-0008']);
+  assert.deepEqual(ack('EV-0008'), ['.main [data-k="ack-EV-0003"] [data-act="cmt-ack"]'], 'or the one before the last');
+  S.sel = 'EV-0003'; S.panel = true;
+  assert.deepEqual(ack('EV-0003', {}), ['#panel-top'], 'in the panel');
+  assert.deepEqual(ack('EV-0002'), ['#page-title']);
+});
+
+test('Acknowledge all acknowledges every Meeting waiting, with one Undo', () => {
+  const t = newsEvents(loadInput()), { I, S, D, focused, element } = t, wait = () => D.model.newEvents().map(e => e.id), before = wait();
+  element('#page-title'); S.view = 'inbox';
+  I.ACT['ev-ack-all'](elWith({}));
+  assert.deepEqual(wait(), []);
+  assert.deepEqual(focused, ['#page-title']);
+  assert.match(S.toasts.at(-1).text, /Acknowledged 4 meetings\./);
+  assert.deepEqual(D.model.ackItems().map(i => i.id), ['T-0001'], 'other news still waits');
+  S.toasts.at(-1).undo ? D.ops.undoLast() : assert.fail('no Undo');
+  assert.deepEqual(wait(), before);
+});
+
+const PRJS = '# Projects\n\n- Widgets {id: PRJ-0001; type: project; status: active}\n- Specs {id: PRJ-0002; type: workstream; status: active; parent: PRJ-0001}\n- Safety {id: PRJ-0003; type: project; status: active}\n';
+const aboutEvents = (t) => {
+  t.S.m.projects = t.D.core.eParse(PRJS);
+  const bo = { 'people-involved': 'Bo Example, Ann Example', projects: 'PRJ-0002' }, ann = { 'people-involved': 'Ann Example', projects: 'PRJ-0001' };
+  return datedEvents(t, [
+    [1, 'meeting', 'Second', { start: '3 10:00', ...ann }], [2, 'meeting', 'First', { start: '1 10:00', end: '1 11:00', ...bo }], [3, 'meeting', 'Last week', { start: '-7 10:00', ...ann }],
+    [4, 'meeting', 'Off', { start: '2 10:00', status: 'cancelled', ...ann }], [5, 'focus', 'Report', { start: 1, ...ann }], [6, 'personal', 'Lunch', { start: 1, ...ann }], [7, 'meeting', 'Someone else', { start: 1, projects: 'PRJ-0003' }],
+  ], { old: [[8, 'meeting', 'Long ago', { start: '-60 10:00', ...ann }]], items: '- [ ] T-0001 Order the widgets {type: task; due-date: {2}; projects: PRJ-0001; people-involved: Ann Example}\n' });
+};
+
+test('a Person\'s page lists the Meetings with them, coming ones first, and no other Event', () => {
+  const t = aboutEvents(loadViews()), b = viewOf(t, 'person', 'P-0001').body, coming = secOf(b, 'pm'), past = secOf(b, 'pmp');
+  assert.match(coming, />Meetings with Ann</);
+  assert.deepEqual(ids(coming), ['EV-0002', 'EV-0004', 'EV-0001'], 'the next first');
+  assert.match(past, />Past meetings with Ann</);
+  assert.deepEqual(ids(past), ['EV-0003', 'EV-0008'], 'the latest first, archived ones too');
+  assert.deepEqual(ids(b).filter(id => id.startsWith('EV')).length, 5);
+  assert.match(coming, /class="meta">Specs · Bo Example</, 'and who else is there');
+  assert.match(coming, /class="b when">Tomorrow 10:00</);
+  assert.match(coming, />Cancelled</);
+  assert.doesNotMatch(past, /[Oo]verdue/);
+  assert.deepEqual(ids(secOf(b, 'po')), ['T-0001']);
+  assert.equal(secOf(viewOf(datedEvents(t, []), 'person', 'P-0001').body, 'pm'), '');
+});
+
+test('a Project\'s page lists its Meetings with those of the projects under it, and counts them in its facts', () => {
+  const t = aboutEvents(loadViews()), page = () => viewOf(t, 'project', 'PRJ-0001').body, b = page(), fact = (html, k) => new RegExp('<div class="k">' + k + '</div><div class="v">(.*?)</div></div>').exec(html)[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  assert.deepEqual(ids(secOf(b, 'pm')), ['EV-0002', 'EV-0004', 'EV-0001']);
+  assert.match(secOf(b, 'pm'), />Meetings</);
+  assert.deepEqual(ids(secOf(b, 'pmp')), ['EV-0003', 'EV-0008']);
+  assert.match(b, /data-act="open" data-id="EV-0002"[^>]*>Tomorrow 10:00, First</);
+  assert.equal(fact(b, 'Key meeting'), 'Tomorrow 10:00, First');
+  assert.equal(fact(b, 'Next date'), 'Tomorrow 10:00, First');
+  assert.equal(fact(b, 'People involved'), 'Ann Example Bo Example');
+  assert.deepEqual(ids(secOf(viewOf(t, 'project', 'PRJ-0002').body, 'pm')), ['EV-0002']);
+  t.S.m.calendar.events = t.S.m.calendar.events.filter(e => !['EV-0001', 'EV-0002'].includes(e.id)); t.S.ver++;
+  assert.equal(fact(page(), 'Key meeting'), 'None scheduled', 'not one that is cancelled');
+  assert.match(fact(page(), 'Next date'), /Order the widgets/);
+});
+
+test('a Project\'s card counts its coming Meetings, and takes its next date from them too', () => {
+  const t = aboutEvents(loadViews()), b = viewOf(t, 'projects').body, card = (id) => new RegExp('<article class="ecard" data-k="c-' + id + '".*?</article>').exec(b)[0];
+  assert.match(card('PRJ-0001'), /Next date<\/span> Tomorrow 10:00, First</);
+  assert.match(card('PRJ-0001'), /1 action, 2 meetings, 0 done/);
+  assert.match(card('PRJ-0002'), /0 actions, 1 meeting, 0 done/);
+});
+
+test('no Item is taken for a Meeting anywhere in the page, or can be made one', () => {
+  for (const f of SCRIPTS.filter(f => !f.endsWith('core.js'))) assert.doesNotMatch(readRepo(f), /\btype\s*[!=]==?\s*'meeting'|type:\s*'meeting'|\['meeting'/, f);
+  // an Item someone typed that way by hand reads as a Task, and stays in the lists of things to do
+  const t = datedEvents(loadViews(), [], { items: '- [ ] T-0001 Old sync {type: meeting; due-date: {1}; people-involved: Ann Example; projects: PRJ-0001}\n' });
+  t.S.view = 'today';
+  assert.match(t.V.page(), /<span class="k">Meetings<\/span><span class="v">None today</);
+  assert.deepEqual(ids(secOf(viewOf(t, 'person', 'P-0001').body, 'po')), ['T-0001']);
+  for (const id of ['P-0001', 'PRJ-0001']) assert.equal(secOf(viewOf(t, id[1] === '-' ? 'person' : 'project', id).body, 'pm'), '', id);
+  t.S.qa = 'Order widgets'; t.S.view = 'today';
+  assert.doesNotMatch(t.V.vQuick(), /[Mm]eeting/);
 });
 
 // ---------------------------------------------------------------- start-up as it runs

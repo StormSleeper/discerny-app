@@ -36,21 +36,24 @@ function vAsksBox(id) {
 function entTools(id) {
   return D.views.bt('Edit details', 'edit-ent', { id: id, icon: 'edit' }) + D.views.bt('Ask agent', 'ask-ent', { id: id, icon: 'claude' });
 }
+// the Meetings a Project can count on: not a cancelled or declined one
+function onAhead(list) { var on = D.model.comingEvents(); return list.filter(function (e) { return on.indexOf(e) >= 0; }); }
+// the Project's next date: an open Item's Due date or a Meeting, whichever comes first
+function nextDated(open, meetings) { return D.model.sortByDay(open.filter(function (i) { var d = dueOf(i.meta); return D.model.isDay(d) && D.model.dd(d) >= 0; }).concat(meetings))[0]; }
 function viewProject(id) {
   var e = D.model.entById(id);
   if (!e) return missingEntity('Projects', 'projects');
   var all = D.model.prjItems(id), open = all.filter(function (i) { return D.model.whereOf(i.id) === 'open'; });
-  var dated = D.model.sortByDue(open.filter(function (i) { var d = dueOf(i.meta); return D.model.isDay(d) && D.model.dd(d) >= 0; }));
-  var meeting = dated.filter(function (i) { return i.meta.type === 'meeting'; })[0];
+  var meets = D.model.prjMeetings(id), ahead = onAhead(meets.coming), next = nextDated(open, ahead), meeting = ahead[0];
   var people = [];
-  all.filter(function (i) { return D.model.whereOf(i.id) !== 'done'; }).forEach(function (i) { people = union(people, peopleOn(i)); });
+  all.filter(function (i) { return D.model.whereOf(i.id) !== 'done'; }).concat(ahead).forEach(function (i) { people = union(people, peopleOn(i)); });
   var uses = D.model.relsOf(id).filter(function (r) { return kindOf(r.other) === 'SYS'; }).map(function (r) { return r.other; });
   var hasNext = open.some(D.model.isNext), blocked = open.filter(function (i) { return D.model.openBlockers(i).length; }).length;
   var st = e.meta.status || 'active';
   var pills = D.views.badge(D.model.cap(st), D.model.ST_TONE[st]) + D.views.badge(D.model.cap(e.meta.type || 'project')) + (hasNext ? D.views.badge('Has a next action', 'ok') : D.views.badge('No next action', 'danger')) + (blocked ? D.views.badge(blocked + ' waiting on a dependency', 'danger') : '') + '<span class="sp">' + D.views.copyId(id) + '</span>';
   var parent = e.meta.parent ? D.model.entById(e.meta.parent) : null, kids = D.model.kidsOf(id);
-  var facts = fact('Next date', [dated[0] ? fv(D.model.when(dated[0]).label + ', ' + dated[0].title, 'open', dated[0].id) : fv('Nothing dated')]) +
-    fact('Key meeting', [meeting ? fv(D.model.when(meeting).label + ', ' + meeting.title, 'open', meeting.id) : fv('None scheduled')]) +
+  var facts = fact('Next date', [next ? fv(D.model.dayLabel(next) + ', ' + next.title, 'open', next.id) : fv('Nothing dated')]) +
+    fact('Key meeting', [meeting ? fv(D.model.dayLabel(meeting) + ', ' + meeting.title, 'open', meeting.id) : fv('None scheduled')]) +
     fact('People involved', people.length ? people.map(function (n) { var p = D.model.personByName(n); return p && p.meta.id ? fv(n, 'person', p.meta.id) : fv(n); }) : [fv('Nobody yet')]) +
     fact('Uses', uses.length ? uses.map(function (x) { return fv(D.model.labelOf(x) || x, 'ent', x); }) : [fv('No systems related')]);
   if (parent) facts += fact('Part of', [fv(parent.name, 'ent', parent.meta.id)]);
@@ -62,13 +65,13 @@ function viewProject(id) {
   var b = D.views.vSec('pn', 'Next actions', row(D.model.sortItems(open.filter(D.model.isNext))), { empty: 'No next action. This project is stuck until you add one.' });
   var w = open.filter(D.model.isWaiting);
   if (w.length) b += D.views.vSec('pw', 'Waiting for', row(w, { waiting: true }));
-  var m = D.model.sortByDue(open.filter(function (i) { return i.meta.type === 'meeting' && !D.model.isWaiting(i); }));
-  if (m.length) b += D.views.vSec('pm', 'Meetings', row(m, { timeFirst: true }));
+  if (meets.coming.length) b += D.views.vSec('pm', 'Meetings', row(meets.coming));
   var f = open.filter(function (i) { return i.meta.type === 'fyi' && !D.model.isWaiting(i); });
   if (f.length) b += D.views.vSec('pf', 'FYI', row(f));
   var inb = all.filter(function (i) { return D.model.whereOf(i.id) === 'inbox'; });
   if (inb.length) b += D.views.vSec('pi', 'In your inbox', row(inb));
   var dn = all.filter(function (i) { return D.model.whereOf(i.id) === 'done'; });
+  if (meets.past.length) b += D.views.vSec('pmp', 'Past meetings', row(meets.past));
   if (dn.length) b += D.views.vSec('pd', 'Done', row(dn));
   return { title: e.name, sub: [D.model.cap(e.meta.type || 'project'), parent ? 'part of ' + D.model.entPath(parent.meta.id) : ''].filter(Boolean).join(' · '), crumb: ['Projects', 'projects'], tools: entTools(id), body: box + '<div class="list">' + b + '</div>' };
 }
@@ -125,11 +128,11 @@ function viewPerson(id) {
   // an Item waiting on someone else is still open with this Person
   var onThem = function (i) { return D.model.isWaiting(i) && D.model.waitingOn(i) === name; };
   var open = theirs.filter(function (i) { return D.model.whereOf(i.id) === 'open'; });
-  var b = D.views.vSec('po', 'Open with ' + first, D.views.rowsOf(D.model.sortItems(open.filter(function (i) { return !onThem(i) && i.meta.type !== 'meeting'; })), { hidePerson: name }), { empty: 'Nothing open with ' + first + '.' });
+  var b = D.views.vSec('po', 'Open with ' + first, D.views.rowsOf(D.model.sortItems(open.filter(function (i) { return !onThem(i); })), { hidePerson: name }), { empty: 'Nothing open with ' + first + '.' });
   var waiting = theirs.filter(function (i) { return onThem(i) && D.model.whereOf(i.id) !== 'done'; });
   if (waiting.length) b += D.views.vSec('pw', 'Waiting on ' + first, waiting.map(function (i) { return D.views.vRow(i, { hidePerson: name, waiting: D.model.whereOf(i.id) === 'open' }); }));
-  var meetings = D.model.sortByDue(open.filter(function (i) { return i.meta.type === 'meeting' && !onThem(i); }));
-  if (meetings.length) b += D.views.vSec('pm', 'Meetings with ' + first, D.views.rowsOf(meetings, { hidePerson: name, timeFirst: true }));
+  var meets = D.model.meetingsOn(function (e) { return peopleOn(e).indexOf(name) >= 0; });
+  if (meets.coming.length) b += D.views.vSec('pm', 'Meetings with ' + first, D.views.rowsOf(meets.coming, { hidePerson: name }));
   var inbox = theirs.filter(function (i) { return D.model.whereOf(i.id) === 'inbox' && !onThem(i); });
   if (inbox.length) b += D.views.vSec('pi', 'In your inbox', D.views.rowsOf(inbox, { hidePerson: name }));
   var linked = D.model.relsOf(id).filter(function (r) { return kindOf(r.other) === 'T'; }).map(function (r) { return D.model.item(r.other); }).filter(function (i) { return i && D.model.whereOf(i.id) === 'open' && theirs.indexOf(i) < 0; });
@@ -140,6 +143,7 @@ function viewPerson(id) {
   var mentioned = D.model.openList().filter(function (i) { return !shown[i.id] && re.test(D.model.textOf(i)); });
   if (mentioned.length) b += D.views.vSec('pmn', 'Mentioned in', D.views.rowsOf(mentioned), { hint: 'name appears in notes or sub-tasks' });
   var dn = theirs.filter(function (i) { return D.model.whereOf(i.id) === 'done'; });
+  if (meets.past.length) b += D.views.vSec('pmp', 'Past meetings with ' + first, D.views.rowsOf(meets.past, { hidePerson: name }));
   if (dn.length) b += D.views.vSec('pd', 'Done with ' + first, D.views.rowsOf(dn, { hidePerson: name }));
   var tools = prioToggle(p) + entTools(id) + (p.meta.status === 'left' ? '' : D.views.bt('Mark details checked', 'check-person', { id: id, icon: 'check' }));
   return { title: name + (D.model.isMe(p) ? ' (you)' : ''), sub: [p.meta.title, [p.meta.company, p.meta.department].filter(Boolean).join(' › ')].filter(Boolean).join(' · '), crumb: ['People', 'people'], tools: tools, body: box + '<div class="list">' + b + '</div>' };
@@ -179,17 +183,17 @@ function viewProjects() {
   var q = S.eq.trim().toLowerCase(), list = treeOrder('PRJ', q);
   var cards = list.map(function (o) {
     var e = o.e, id = e.meta.id, all = D.model.prjItems(id), open = all.filter(function (i) { return D.model.whereOf(i.id) === 'open'; });
-    var next = open.filter(D.model.isNext), waiting = open.filter(D.model.isWaiting), meetings = open.filter(function (i) { return i.meta.type === 'meeting'; });
+    var next = open.filter(D.model.isNext), waiting = open.filter(D.model.isWaiting), meetings = onAhead(D.model.prjMeetings(id).coming);
     var inbox = all.filter(function (i) { return D.model.whereOf(i.id) === 'inbox'; }), done = all.filter(function (i) { return D.model.whereOf(i.id) === 'done'; });
     var blocked = open.filter(function (i) { return D.model.openBlockers(i).length; }).length;
-    var dated = D.model.sortByDue(open.filter(function (i) { var d = dueOf(i.meta); return D.model.isDay(d) && D.model.dd(d) >= 0; }));
+    var first = nextDated(open, meetings);
     var st = e.meta.status || 'active', live = st === 'active';
     var badges = (live ? (next.length ? D.views.badge('Has a next action', 'ok') : D.views.badge('No next action', 'danger')) : '') + (blocked ? D.views.badge(blocked + ' waiting on a dependency', 'danger') : '') + (waiting.length ? D.views.badge(waiting.length + ' waiting', 'info') : '') + (inbox.length ? D.views.badge(inbox.length + ' in inbox') : '') + (D.model.asksFor(id).length ? D.views.badge(D.model.asksFor(id).length + ' for agent', 'claude') : '');
     return '<article class="ecard" data-k="c-' + id + '"' + (o.dep ? ' style="margin-left:' + Math.min(o.dep, 3) * 18 + 'px"' : '') + '><div class="pills">' + D.views.badge(D.model.cap(st), D.model.ST_TONE[st]) + D.views.badge(D.model.cap(e.meta.type || 'project')) + '<span class="sp id">' + id + '</span></div>' +
       (e.meta.parent && D.model.entById(e.meta.parent) ? '<div class="path">Part of ' + D.views.esc(D.model.entPath(e.meta.parent)) + '</div>' : '') +
       '<button type="button" class="nm" data-act="ent" data-id="' + id + '">' + D.views.esc(e.name) + '</button>' +
       (D.model.firstLine(e) ? '<div class="sum">' + D.views.esc(D.model.clip(D.model.firstLine(e), 150)) + '</div>' : '') + (badges ? '<div class="pills">' + badges + '</div>' : '') +
-      '<div class="lines"><div><span class="k">Next date</span> ' + D.views.esc(dated[0] ? D.model.when(dated[0]).label + ', ' + D.model.clip(dated[0].title, 70) : 'Nothing dated') + '</div><div><span class="k">Open</span> ' + D.views.esc(D.model.plural(next.length, 'action') + ', ' + D.model.plural(meetings.length, 'meeting') + ', ' + done.length + ' done') + '</div></div></article>';
+      '<div class="lines"><div><span class="k">Next date</span> ' + D.views.esc(first ? D.model.dayLabel(first) + ', ' + D.model.clip(first.title, 70) : 'Nothing dated') + '</div><div><span class="k">Open</span> ' + D.views.esc(D.model.plural(next.length, 'action') + ', ' + D.model.plural(meetings.length, 'meeting') + ', ' + done.length + ' done') + '</div></div></article>';
   });
   var active = D.model.entsOf('PRJ').filter(function (p) { return (p.meta.status || 'active') === 'active'; }).length;
   return { title: 'Projects', sub: active + ' active · ' + D.model.entsOf('PRJ').length + ' in all', body: entToolbar('PRJ') + (cards.length ? '<div class="grid-cards">' + cards.join('') + '</div>' : '<div class="empty">' + (q ? 'No project matches.' : 'No projects yet.') + '</div>') };

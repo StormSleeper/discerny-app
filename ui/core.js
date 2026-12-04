@@ -3,14 +3,14 @@
 // tools/discern.mjs and the parser tests load this file by itself and pick out its top-level names, so they stay
 // globals, unwrapped, and other concerns may call them bare. It also creates the one global namespace, D.
 'use strict';
-var VERSION='0.5.0.5'; // the app's version; tools/discern.mjs reads it from here
-var FORMAT='0.5.0.5'; // the Format version this app reads and writes: the newest folder in migrations/, next while one is unlanded, or 0.1.0.0 while there are none
+var VERSION='0.5.0.6'; // the app's version; tools/discern.mjs reads it from here
+var FORMAT='0.5.0.6'; // the Format version this app reads and writes: the newest folder in migrations/, next while one is unlanded, or 0.1.0.0 while there are none
 // An Item's field values as the files write them, and the words the page shows for them
 var URG={today:'Today','this week':'This week',soon:'Soon',later:'Later',fyi:'FYI'};
 var URG_ORDER=['today','this week','soon','later','fyi'];
-var TYPES=['task','meeting','process','document','fyi'];
-var TYPE_NAME={task:'Task',meeting:'Meeting',process:'Process',document:'Document',fyi:'FYI'};
-var TYPE_LABEL={task:'Tasks',meeting:'Meetings',process:'Processes & SOPs',document:'Documents to read',fyi:'FYI'};
+var TYPES=['task','process','document','fyi'];
+var TYPE_NAME={task:'Task',process:'Process',document:'Document',fyi:'FYI'};
+var TYPE_LABEL={task:'Tasks',process:'Processes & SOPs',document:'Documents to read',fyi:'FYI'};
 // no status is to do
 var STATUS=['','in progress','waiting'];
 var STATUS_LABEL={'':'To do','in progress':'In progress',waiting:'Waiting'};
@@ -18,6 +18,8 @@ var PRIORITIES=['high','medium','low'];
 var PRIORITY_LABEL={high:'High',medium:'Medium',low:'Low'};
 // high first; none counts as medium
 function prioRank(v){var n=PRIORITIES.indexOf(v);return n<0?1:n;}
+// The IDs that other lines name: a record's, and that of an Item or an Event
+var REF_ID='(?:T|P|PRJ|SYS|EV)-\\d+',ITEM_ID='(?:T|EV)-\\d+';
 var ITEM_RE=/^- \[( |x)\] (T-\d+) (.*)$/;
 function parseMeta(s){var m={};s.split(';').forEach(function(p){var i=p.indexOf(':');if(i>0)m[p.slice(0,i).trim()]=p.slice(i+1).trim();else if(p.trim())(m[' bare']=m[' bare']||[]).push(p.trim());});return m;}
 // one physical line: line separators typed or pasted into a field must never split an item
@@ -30,23 +32,25 @@ function metaParts(meta,order){var parts=[];order.forEach(function(k){if(meta[k]
   (meta[' bare']||[]).forEach(function(b){parts.push(ol(b).replace(/;/g,','));});return parts;}
 // INBOX.md holds new Items, then the change Proposals under CHANGES_HEAD. parse keeps those lines, from the heading on, in post.
 var CHANGES_HEAD='## Changes';
-function parse(text){
+function parse(text){return readEntries(text,ITEM_RE,function(m){return {id:m[2],done:m[1]==='x',title:m[3]};},true);}
+// the entries under a file's header, as re finds them and head makes them. Only Items have sub-tasks, and only their files have Changes.
+function readEntries(text,re,head,isItems){
   var lines=String(text||'').replace(/\r/g,'').split('\n');var pre=[],items=[],cur=null,post=null;
   if(lines.length&&lines[lines.length-1]==='')lines.pop();
   lines.forEach(textLines(function(ln){
     if(post){post.push(ln);return;}
-    if(ln===CHANGES_HEAD){post=[ln];var t=cur?cur.subs:null;
+    if(isItems&&ln===CHANGES_HEAD){post=[ln];var t=cur?cur.subs:null;
       if(t)while(t.length&&t[t.length-1].k==='raw'&&!t[t.length-1].v.trim())t.pop();
       else while(pre.length&&!pre[pre.length-1].trim())pre.pop();
       return;}
-    var m=ITEM_RE.exec(ln);
-    if(m){var rest=m[3],meta={},bi=rest.lastIndexOf(' {');
+    var m=re.exec(ln);
+    if(m){cur=head(m);var rest=cur.title,meta={},bi=rest.lastIndexOf(' {');
       if(bi>-1&&rest.charAt(rest.length-1)==='}'){meta=parseMeta(rest.slice(bi+2,-1));rest=rest.slice(0,bi);}
-      cur={id:m[2],done:m[1]==='x',title:rest,meta:meta,subs:[]};items.push(cur);return;}
+      cur.title=rest;cur.meta=meta;cur.subs=[];items.push(cur);return;}
     if(!cur){pre.push(ln);return;}
     var s=/^  - (origin|description|link|feed-key|comment): ?(.*)$/.exec(ln);
     if(s){cur.subs.push(textSub(s[1],s[2]));return;}
-    var c=/^  - \[( |x)\] (.*)$/.exec(ln);
+    var c=isItems&&/^  - \[( |x)\] (.*)$/.exec(ln);
     if(c){cur.subs.push({k:'sub',v:c[2],x:c[1]==='x'});return;}
     cur.subs.push({k:'raw',v:ln});
   },function(){return post?null:cur;},function(){cur.subs.push({k:'raw',v:''});}));
@@ -102,11 +106,12 @@ function peopleOn(it){return ITEM_PEOPLE.reduce(function(a,f){return union(a,nam
 function contactsOf(it){return ITEM_PEOPLE.slice().sort(function(a,b){return (a==='people-involved')-(b==='people-involved');})
   .reduce(function(a,f){return a.length?a:namesIn(it,f);},[]);}
 function setNames(meta,field,names){if(names.length)meta[field]=names.join(', ');else delete meta[field];}
-function serItem(it){
-  var parts=metaParts(it.meta,META_ORDER);
-  var s='- ['+(it.done?'x':' ')+'] '+it.id+' '+ol(it.title)+(parts.length?' {'+parts.join('; ')+'}':'');
-  it.subs.forEach(function(b){s+='\n'+serSub(b);});
+function serEntry(mark,x,order){
+  var parts=metaParts(x.meta,order);
+  var s='- '+mark+x.id+' '+ol(x.title)+(parts.length?' {'+parts.join('; ')+'}':'');
+  x.subs.forEach(function(b){s+='\n'+serSub(b);});
   return s;}
+function serItem(it){return serEntry('['+(it.done?'x':' ')+'] ',it,META_ORDER);}
 // where each kind of sub-line goes on an Item, a Person and a Project or System: a new one goes after the last of its rank or lower
 var ITEM_RANK={origin:0,description:1,link:2,'feed-key':3,comment:4,sub:5},PERSON_RANK={description:0,history:1,comment:2},ENT_RANK={description:0,link:1,comment:2};
 function placeSub(x,b,rank){var at=-1,r=rank[b.k];x.subs.forEach(function(s,k){if(rank[s.k]!==undefined&&rank[s.k]<=r)at=k;});x.subs.splice(at+1,0,b);return b;}
@@ -128,15 +133,17 @@ function addComment(x,c,rank){var f={};f['added-datetime']=c.at;f.author=c.autho
   return placeSub(x,{k:'comment',f:f,v:cleanText(c.text)},rank);}
 // A Skill changes only these fields, with a Comment to acknowledge naming the field and its old and new value (discern change).
 // Closing an Item stays the User's: news that it is finished is a Comment that suggests: done.
-var CHANGE_FIELDS={T:['due-date','due-time','status','waiting-on','people-involved'],P:['title','company','department','manager']};
+// An Event's CALENDAR_FIELDS are the calendar's own, which only its feed changes.
+var CHANGE_FIELDS={T:['due-date','due-time','status','waiting-on','people-involved'],P:['title','company','department','manager'],EV:['start-datetime','start-date','people-involved']};
+var CALENDAR_FIELDS=['start-datetime','start-date'];
 // a Comment's field change -> {field, from, to}, from '' when the field had no value and to '' when it was cleared; null for none
 function fieldChange(c){var f=(c&&c.f)||{};return f.changed?{field:f.changed,from:f.from||'',to:f.to||''}:null;}
 // the People a change to a list of them added: people-involved, the one such field, only ever gains names
 function addedNames(g){var was=csv(g.from);return csv(g.to).filter(function(n){return was.indexOf(n)<0;});}
 // Undo shows only on the latest unacknowledged change to a field, and goes back to the value from before the first of them,
-// acknowledging them all -> {field, value, which: [[idx, text]]}, or null for any other Comment. For people-involved, it's the list
+// acknowledging them all -> {field, value, which: [[idx, text]]}, or null for any other Comment, or a change the calendar made. For people-involved, it's the list
 // as it is now without the People those changes added, so anyone the User added since stays.
-function changeUndo(x,c){var g=fieldChange(c);if(!g||!toAck(c))return null;
+function changeUndo(x,c){var g=fieldChange(c);if(!g||!toAck(c)||CALENDAR_FIELDS.indexOf(g.field)>=0)return null;
   var list=commentsOf(x),same=byTime(list.filter(function(b){var h=fieldChange(b);return !!h&&h.field===g.field&&toAck(b);}));
   if(same[same.length-1]!==c)return null;
   var value=fieldChange(same[0]).from;
@@ -146,9 +153,9 @@ function changeUndo(x,c){var g=fieldChange(c);if(!g||!toAck(c))return null;
 function serialize(model){var post=model.post||[];
   return model.pre.join('\n')+'\n'+model.items.map(serItem).join('\n')+(model.items.length?'\n':'')+(post.length?'\n'+post.join('\n')+'\n':'');}
 // change Proposals under "## Changes" in INBOX.md: "- <what> {key: value; …}" then "  - why: …", the braces parsed from the final " {"
-var CHANGE_KINDS=[[/^Relate ((?:T|P|PRJ|SYS)-\d+) and ((?:T|P|PRJ|SYS)-\d+)$/,'relationship',['a','b']],[/^New person (.+)$/,'person',['name']],
+var CHANGE_KINDS=[[new RegExp('^Relate ('+REF_ID+') and ('+REF_ID+')$'),'relationship',['a','b']],[/^New person (.+)$/,'person',['name']],
   [/^Add email (\S+) to (.+) \((P-\d+)\)$/,'email',['email','name','id']],
-  [/^Add (.+) \((P-\d+)\) to the people involved in (T-\d+)$/,'involved',['name','id','item']],[/^Make (.+) \((P-\d+)\) a Priority person$/,'priority',['name','id']]];
+  [new RegExp('^Add (.+) \\((P-\\d+)\\) to the people involved in ('+ITEM_ID+')$'),'involved',['name','id','item']],[/^Make (.+) \((P-\d+)\) a Priority person$/,'priority',['name','id']]];
 function fieldsOf(s){var f={};s.split(';').forEach(function(p){var i=p.indexOf(':');if(i>0)f[p.slice(0,i).trim()]=p.slice(i+1).trim();});return f;}
 // -> [{type: relationship|person|email|involved|priority|'', line, lines, at, fields, why, a, b | name, email | email, name, id | name, id, item | name, id}], at its index in post
 function changesOf(post){var out=[],cur=null;
@@ -262,6 +269,32 @@ function setNextId(model,n){var f=false;model.pre=model.pre.map(function(l){if(/
   if(!f)model.pre.push('<!-- next-id: '+n+' -->');}
 function fmtId(n){return 'T-'+('0000'+n).slice(-4);}
 function getSub(it,k){return it.subs.filter(function(b){return b.k===k;});}
+// ---- Events (CALENDAR.md and CALENDAR-ARCHIVE.md): "- EV-0001 Title {kind: meeting; start-datetime: …; …}", then sub-lines as on an Item.
+// An Event is laid out as an Item is, with no checkbox and no sub-tasks, so what works on an Item's meta and subs works on it (ITEM_RANK too).
+var EV_RE=/^- (EV-\d+) (.*)$/;
+var EV_ORDER=['kind','start-datetime','start-date','end-datetime','end-date','status','response','show-as','people-involved','projects','acknowledged','feed'];
+// -> {pre, events: [{id, title, meta, subs}]}
+function evParse(text){var m=readEntries(text,EV_RE,function(x){return {id:x[1],title:x[2]};},false);return {pre:m.pre,events:m.items};}
+function evSerItem(ev){return serEntry('',ev,EV_ORDER);}
+function evSerialize(model){return model.pre.concat(model.events.map(evSerItem)).join('\n')+'\n';}
+var EV_KINDS=['meeting','focus','personal'],EV_STATUS=['scheduled','cancelled'],EV_RESPONSES=['accepted','tentative','not responded','declined'];
+// the counter is CALENDAR.md's, which the archive shares; fmtEId('EV',n) writes the ID
+function evNextId(cal,archive){return Math.max(eNextId({pre:cal.pre,ents:[]},'EV'),eNextId({pre:[],ents:cal.events.concat(archive.events).map(function(e){return {meta:{id:e.id}};})},'EV'));}
+// Each is "YYYY-MM-DD HH:MM", or "YYYY-MM-DD" for an all-day Event and for the end of one whose end isn't known; '' for none
+function evStart(ev){return ev.meta['start-datetime']||ev.meta['start-date']||'';}
+function evEnd(ev){return ev.meta['end-datetime']||ev.meta['end-date']||evStart(ev).slice(0,10);}
+// the last day any of it falls on: one that ends at midnight is over the day before
+function evLastDay(ev){var s=evStart(ev),e=evEnd(ev),d=e.slice(0,10);
+  return / 00:00$/.test(e)&&d>s.slice(0,10)?new Date(Date.parse(d+'T00:00:00Z')-864e5).toISOString().slice(0,10):d;}
+// over by now, "YYYY-MM-DD HH:MM" in local time; one with no end time is over once its last day is
+function evPast(ev,now){var e=evEnd(ev);return !!e&&(e.length>10?e<=now:e<now.slice(0,10));}
+// An Event's kind, from what the calendar gives as `discern events` takes it: {subject, organizer, is-organizer, attendees}, people being
+// addresses, and own the User's. Anyone else in it makes it a Meeting, whatever its title.
+function evKind(e,own){
+  function addr(a){return String(a||'').trim().toLowerCase();}
+  var mine=own.map(addr),org=addr(e.organizer),theirs=!e['is-organizer']&&(org?mine.indexOf(org)<0:e['is-organizer']===false);
+  if(theirs||(e.attendees||[]).map(addr).some(function(a){return a&&a!==org&&mine.indexOf(a)<0;}))return 'meeting';
+  return /^(focus( time)?|prep)\b/i.test(String(e.subject||'').trim())?'focus':'personal';}
 // ---- people (PEOPLE.md): "## Group" headings, "- Name {id: P-0002; company: …; department: …; title: …; manager: …; external: yes;
 // status: left; checked-date: YYYY-MM-DD; emails: a, b; handles: a, b}" + description, history and comment lines
 var PFIELDS=['company','department','title','manager'];
@@ -313,7 +346,7 @@ function ensurePIds(model){var n=pNextId(model),c=0;
 function depList(i){return String(i.meta.dependencies||'').split(/[ ,]+/).filter(Boolean);}
 // ask-agent queue (ASK-AGENT.md): "- T-0012 {requested-datetime: 2026-10-06 14:32}" ("requested-date: YYYY-MM-DD" when only the
 // day is known), then the request on the lines below it, indented 4 spaces
-var NOTE_RE=/^- ((?:T|P|PRJ|SYS)-\d+) \{([^{}\n]*)\}(?=\n|$)/;
+var NOTE_RE=new RegExp('^- ('+REF_ID+') \\{([^{}\\n]*)\\}(?=\\n|$)');
 // -> {lines, notes: [{id, ts, text, raw}]}: an entry and its request's lines are one element of lines, and raw is that element
 function aParse(text){var lines=[];
   String(text||'').replace(/\r/g,'').split('\n').forEach(function(ln){var k=lines.length-1;
@@ -327,7 +360,7 @@ function aLine(id,ts,text){var t=cleanText(text);
   return '- '+id+' {'+(/ \d{2}:\d{2}$/.test(ts)?'requested-datetime: ':'requested-date: ')+ts+'}'+(t?t.split('\n').map(function(l){return '\n    '+l;}).join(''):'');}
 // ask-agent log (ASK-AGENT-LOG.md): "- T-0012 {requested-datetime: …; actioned-datetime: …}", then "  - request: …" and
 // "  - result: …", each going on over lines indented 4 spaces
-var LOG_RE=/^- ((?:T|P|PRJ|SYS)-\d+) \{([^{}]*)\}$/;
+var LOG_RE=new RegExp('^- ('+REF_ID+') \\{([^{}]*)\\}$');
 // -> [{id, at, queued, note, did, raw}]: at when it was actioned, queued when it was requested, note the request, did the result
 function logParse(text){var out=[],cur=null,sub=null;
   String(text||'').replace(/\r/g,'').split('\n').forEach(function(ln){
@@ -385,20 +418,26 @@ function eSetNextId(model,n){var f=false;model.pre=model.pre.map(function(l){if(
 function ensureEIds(model,kind){var n=eNextId(model,kind),c=0,re=new RegExp('^'+kind+'-\\d+$');
   model.ents.forEach(function(e){if(!re.test(e.meta.id||'')){e.meta.id=fmtEId(kind,n++);c++;}});
   if(c||!model.pre.some(function(l){return /next-id:/.test(l);}))eSetNextId(model,n);return c;}
-// relationships: "- T-0007 ~ T-0032 {kind: related}" (symmetric, stored once) or "- T-0014 -> SYS-0002 {kind: concerns}"; the kind is m[4]
-var REL_RE=/^- ((?:T|P|PRJ|SYS)-\d+) (~|->) ((?:T|P|PRJ|SYS)-\d+) \{(?:[^{}]*?;\s*)?kind:\s*([^;{}]*?)\s*(?:;[^{}]*)?\}$/;
+// relationships: "- T-0007 ~ T-0032 {kind: related}" (symmetric, stored once) or "- T-0014 -> SYS-0002 {kind: concerns}"; the kind is m[4].
+// A pair has one at most.
+var REL_RE=new RegExp('^- ('+REF_ID+') (~|->) ('+REF_ID+') \\{(?:[^{}]*?;\\s*)?kind:\\s*([^;{}]*?)\\s*(?:;[^{}]*)?\\}$');
 function rParse(text){var lines=String(text||'').replace(/\r/g,'').split('\n');if(lines.length&&lines[lines.length-1]==='')lines.pop();
   var rels=[];lines.forEach(function(ln){var m=REL_RE.exec(ln);if(m)rels.push({a:m[1],op:m[2],b:m[3],type:m[4].trim(),raw:ln});});
   return {lines:lines,rels:rels};}
 function kindOf(id){return String(id).split('-')[0];}
-var REL_PAIRS={'T|SYS':'concerns','P|SYS':'owns','PRJ|SYS':'uses'};
-function relLine(a,b){
+var REL_PAIRS={'T|SYS':'concerns','P|SYS':'owns','PRJ|SYS':'uses','EV|SYS':'concerns','T|EV':'prepares'};
+// The line for a and b, in either order -> {line} or {err}. Only an Item and an Event have a choice of kind: related, or prepares when
+// it's asked for. That the Event is a Meeting, as prepares needs, is the caller's to check.
+function relLine(a,b,kind){
   if(a===b)return {err:'Nothing can be related to itself.'};
-  var ka=kindOf(a),kb=kindOf(b);
-  if(ka===kb&&ka!=='PRJ'){var s=[a,b].sort();return {line:'- '+s[0]+' ~ '+s[1]+' {kind: related}'};}
-  var k1=ka+'|'+kb,k2=kb+'|'+ka;
-  if(REL_PAIRS[k1])return {line:'- '+a+' -> '+b+' {kind: '+REL_PAIRS[k1]+'}'};
-  if(REL_PAIRS[k2])return {line:'- '+b+' -> '+a+' {kind: '+REL_PAIRS[k2]+'}'};
+  var ka=kindOf(a),kb=kindOf(b),k1=ka+'|'+kb,k2=kb+'|'+ka,way=REL_PAIRS[k1]||REL_PAIRS[k2]||'';
+  var even=(ka===kb&&ka!=='PRJ')||(way==='prepares'&&kind!=='prepares');
+  if(even)way='related';
+  if(way&&kind&&kind!==way)return {err:'The kind between '+a+' and '+b+(ka!==kb&&even?' is related or prepares':' is '+way)+', not '+kind+'.'};
+  if(even){var s=[a,b].sort();return {line:'- '+s[0]+' ~ '+s[1]+' {kind: related}'};}
+  if(way)return {line:'- '+(REL_PAIRS[k1]?a+' -> '+b:b+' -> '+a)+' {kind: '+way+'}'};
+  if(k1==='EV|P'||k2==='EV|P')return {err:'A person is named on the event itself, under People involved, not related to it.'};
+  if(k1==='EV|PRJ'||k2==='EV|PRJ')return {err:'An event joins a project through its Project field, not a relationship.'};
   if(k1==='T|P'||k2==='T|P')return {err:'A person is named on the item itself, under People involved, not related to it.'};
   return {err:'Cannot relate '+ka+' to '+kb+' (an item joins a project through its Project field).'};}
 // FEEDS.md: a Person's ID added to priority-people in "## defaults" (on), or taken out of it, every other line kept as it was
@@ -493,7 +532,7 @@ function itemMatch(i,q,prjName){
 // quick add: parseQuick's result plus what the User chose -> {title, meta, description} for the new item
 function daysBetween(a,b){function t(s){var p=String(s).slice(0,10).split('-').map(Number);return Date.UTC(p[0],p[1]-1,p[2]);}return Math.round((t(b)-t(a))/86400000);}
 function urgForDue(due,today){var n=daysBetween(today,due);return n<=0?'today':(n<=7?'this week':(n<=14?'soon':'later'));}
-// overdue: open and due on a day before today. A Meeting is overdue from the day after it takes place, not from its start time
+// overdue: open and due on a day before today, so one due today is not overdue yet, whatever its time
 function isOverdue(i,today){var d=String(i.meta['due-date']||'');return !i.done&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&daysBetween(today,d)<0;}
 // Snooze: the new due date is today plus the step in days, a Saturday or Sunday moved to the Monday, keeping the old due date's
 // time of day. due and the result are one value, as dueOf gives it and setDue takes it.
@@ -525,12 +564,12 @@ function stampIn(tz,ms){try{var o={};new Intl.DateTimeFormat('en-GB',{timeZone:t
 // Comments in time order, the undated ones (older than any stamp) first; those with the same time keep their order
 function byTime(list){return list.map(function(c,k){return {c:c,k:k,t:String((c.f||{})['added-datetime']||'')};})
   .sort(function(a,b){return a.t<b.t?-1:a.t>b.t?1:a.k-b.k;}).map(function(x){return x.c;});}
-// ---- The Interaction log, INTERACTIONS.md: one line per event, "- YYYY-MM-DD P-#### <kind> T-####", or per decision, "- YYYY-MM-DD P-#### decision <what> {score: …}".
+// ---- The Interaction log, INTERACTIONS.md: one line per event, "- YYYY-MM-DD P-#### <kind> <T-#### or EV-####>", or per decision, "- YYYY-MM-DD P-#### decision <what> {score: …}".
 // The Interaction score is worked out from it whenever it's read, and is never stored.
 var INTERACTIONS_FILE='INTERACTIONS.md';
 var INTER_HEAD=['# Interactions',
   '<!-- The log the Interaction score is worked out from, keyed by P-ID. One line per event, written as it gets past the Inbox:',
-  '     `- YYYY-MM-DD P-#### <kind> T-####`, the kind being message, comment, linked, reply or done.',
+  '     `- YYYY-MM-DD P-#### <kind> <T-#### or EV-####>`, the kind being message, comment, linked, reply or done.',
   '     One line per decision about a Priority person, with the score and breakdown at that moment:',
   '     `- YYYY-MM-DD P-#### decision <yes|no|promote|demote|start> {score: …; message: …; half-life-days: …}`.',
   '     `{inferred: yes}` marks a line an Upgrade inferred from older data. discerny.html and tools/discern.mjs write this file. -->',''];
@@ -561,7 +600,7 @@ function checkInteractions(text){var out=[],open=false;
     if(!/^P-\d+$/.test(o.person))no('"'+o.person+'" must be a Person\'s ID, P-####');
     if(o.kind==='decision'){if(INTER_DECISIONS.indexOf(o.decision)<0)no('the decision "'+o.decision+'" must be one of '+INTER_DECISIONS.join(', '));}
     else{if(INTER_KINDS.indexOf(o.kind)<0)no('the kind "'+o.kind+'" must be one of '+INTER_KINDS.join(', ')+', or decision');
-      if(!/^T-\d+$/.test(o.item))no('"'+o.item+'" must be an Item\'s ID, T-####');}});
+      if(!new RegExp('^'+ITEM_ID+'$').test(o.item))no('"'+o.item+'" must be an Item\'s or an Event\'s ID, T-#### or EV-####');}});
   return out;}
 function interactionLine(e){var f=e.fields||{},parts=Object.keys(f).map(function(k){return k+': '+f[k];});
   return '- '+e.date+' '+e.person+' '+e.kind+' '+(e.kind==='decision'?e.decision:e.item)+(parts.length?' {'+parts.join('; ')+'}':'');}
@@ -665,10 +704,8 @@ function ackEvents(it,c,people,today){var f=c.f||{},g=fieldChange(c),date=dayOf(
   return eventsFor(f.sender?[creditById(people,f.sender)].filter(Boolean):creditsFor(people,contactsOf(it)),'comment',it.id,date);}
 function doneEvents(it,people,date){return eventsFor(creditsFor(people,peopleOn(it)),'done',it.id,date);}
 function linkedEvents(pid,id,date){return pid?[{date:date,person:pid,kind:'linked',item:id}]:[];}
-// ---- Merge: a duplicate Item d folded into the Item s it duplicates, which keeps its ID. Meetings never merge.
-function canMerge(s,d){return !!s&&!!d&&s.id!==d.id&&s.meta.type!=='meeting'&&d.meta.type!=='meeting';}
-// an Item that can become a Deliverable's first Task: any but a Meeting
-function canConvert(i){return !!i&&i.meta.type!=='meeting';}
+// ---- Merge: a duplicate Item d folded into the Item s it duplicates, which keeps its ID.
+function canMerge(s,d){return !!s&&!!d&&s.id!==d.id;}
 // due a before due b: the earlier day, and on the same day a time before none or a later one
 function dueBefore(a,b){var x=String(a).slice(0,10),y=String(b).slice(0,10);if(x!==y)return x<y;
   var ta=String(a).slice(11),tb=String(b).slice(11);return !!ta&&(!tb||ta<tb);}
@@ -706,9 +743,9 @@ function mergeItem(s,d,at){
   return s;}
 // the lines of RELATIONSHIPS.md ('rels'), ASK-AGENT.md ('asks', the entries as aParse keeps them), ASK-AGENT-LOG.md ('log'),
 // IGNORED.md ('ignored') or INTERACTIONS.md ('interactions') that name d, made to name s. A Relationship or a No to one that would then
-// repeat another, or join s to itself, goes, as does an event of a kind there's one of per Item.
+// repeat another, or join s to itself, goes, as does an event of a kind there's one of per Item. Of two Relationships, one that prepares stays.
 // -> {lines, swaps: [[the old line, the new one or null, where the old one was]]}
-var IGN_REL_RE=/^(- rel\|)((?:T|P|PRJ|SYS)-\d+)\|((?:T|P|PRJ|SYS)-\d+)( \{[^{}]*\})$/;
+var IGN_REL_RE=new RegExp('^(- rel\\|)('+REF_ID+')\\|('+REF_ID+')( \\{[^{}]*\\})$');
 function mergeRefs(kind,lines,d,s){
   function to(x){return x===d?s:x;}
   function moved(ln){var m;
@@ -720,25 +757,28 @@ function mergeRefs(kind,lines,d,s){
     if(kind==='interactions'&&ln.slice(0,2)==='- '&&(m=interactionOf(ln))&&m.item===d)return ln.replace(' '+m.kind+' '+d,' '+m.kind+' '+s);
     return undefined;}
   function key(ln){var m;
-    if(kind==='rels'&&(m=REL_RE.exec(ln)))return m[2]==='~'?[m[1],m[3]].sort().join('~'):m[1]+'->'+m[3];
+    if(kind==='rels'&&(m=REL_RE.exec(ln)))return [m[1],m[3]].sort().join('|');
     if(kind==='ignored'&&(m=IGN_REL_RE.exec(ln)))return [m[2],m[3]].sort().join('|');
     if(kind==='interactions'&&ln.slice(0,2)==='- '&&(m=interactionOf(ln))&&INTER_ONCE.indexOf(m.kind)>=0)return m.person+'|'+m.kind+'|'+m.item;
     return null;}
-  var seen={},swaps=[],out=[];
-  lines.forEach(function(ln){if(moved(ln)===undefined){var k=key(ln);if(k)seen[k]=1;}});
-  lines.forEach(function(ln,at){var n=moved(ln);
-    if(n===undefined){out.push(ln);return;}
-    var k=n===null?null:key(n);
-    if(n===null||(k&&seen[k])){swaps.push([ln,null,at]);return;}
-    if(k)seen[k]=1;out.push(n);swaps.push([ln,n,at]);});
-  return {lines:out,swaps:swaps};}
+  function prepares(ln){var m=kind==='rels'&&REL_RE.exec(ln);return !!m&&m[4]==='prepares';}
+  // now: what each line becomes, null when it goes; seen: which line has each key
+  var seen={},swaps=[],now=lines.map(moved),same=now.map(function(n){return n===undefined;});
+  now=now.map(function(n,at){return same[at]?lines[at]:n;});
+  now.forEach(function(n,at){var k=same[at]&&key(n);if(k&&!(k in seen))seen[k]=at;});
+  now.forEach(function(n,at){var k=same[at]||n===null?null:key(n);if(!k)return;
+    if(!(k in seen))seen[k]=at;
+    else if(prepares(n)&&!prepares(now[seen[k]])){now[seen[k]]=null;seen[k]=at;}
+    else now[at]=null;});
+  now.forEach(function(n,at){if(n===null||!same[at])swaps.push([lines[at],n,at]);});
+  return {lines:now.filter(function(n){return n!==null;}),swaps:swaps};}
 // The data folder files the page reads and writes; `discern serve` serves these, and SETTINGS_FILE for reading, and no others.
-var FILES = { tasks: 'TASKS.md', inbox: 'INBOX.md', done: 'DONE.md', people: 'PEOPLE.md', projects: 'PROJECTS.md', systems: 'SYSTEMS.md', rels: 'RELATIONSHIPS.md', asks: 'ASK-AGENT.md', asklog: 'ASK-AGENT-LOG.md', ignored: 'IGNORED.md', dismissed: 'DISMISSED.md', settings: 'FEEDS.md', interactions: 'INTERACTIONS.md' };
-var WATCH = ['TASKS.md', 'INBOX.md', 'DONE.md', 'PEOPLE.md', 'PROJECTS.md', 'SYSTEMS.md', 'RELATIONSHIPS.md', 'ASK-AGENT.md', 'ASK-AGENT-LOG.md', 'FEEDS.md', 'DISCERNY.md', 'INTERACTIONS.md'];
-// The header the page writes when it creates a missing RELATIONSHIPS.md, DISMISSED.md or ASK-AGENT.md: the starter file's, word for word.
+var FILES = { tasks: 'TASKS.md', inbox: 'INBOX.md', done: 'DONE.md', people: 'PEOPLE.md', projects: 'PROJECTS.md', systems: 'SYSTEMS.md', rels: 'RELATIONSHIPS.md', asks: 'ASK-AGENT.md', asklog: 'ASK-AGENT-LOG.md', ignored: 'IGNORED.md', dismissed: 'DISMISSED.md', settings: 'FEEDS.md', interactions: 'INTERACTIONS.md', calendar: 'CALENDAR.md', calarchive: 'CALENDAR-ARCHIVE.md' };
+var WATCH = ['TASKS.md', 'INBOX.md', 'DONE.md', 'PEOPLE.md', 'PROJECTS.md', 'SYSTEMS.md', 'RELATIONSHIPS.md', 'ASK-AGENT.md', 'ASK-AGENT-LOG.md', 'FEEDS.md', 'DISCERNY.md', 'INTERACTIONS.md', 'CALENDAR.md', 'CALENDAR-ARCHIVE.md'];
+// The header the page writes when it creates a missing RELATIONSHIPS.md, DISMISSED.md, ASK-AGENT.md or calendar file: the starter file's, word for word.
 var REL_HEAD = ['# Relationships',
   '<!-- One line per Relationship, stored once (shown on both):',
-  '     `- A ~ B {kind: related}` (symmetric) or `- A -> B {kind: <kind>}` (concerns, owns, uses).',
+  '     `- A ~ B {kind: related}` (symmetric) or `- A -> B {kind: <kind>}` (concerns, owns, uses, prepares).',
   '     Validate: both IDs exist, no duplicates, nothing related to itself.',
   '     `dependencies` on Items are separate. -->', ''];
 var DIS_HEAD = ['# Dismissed',
@@ -748,6 +788,14 @@ var DIS_HEAD = ['# Dismissed',
   '     A line from a horizon feed has `event-date: YYYY-MM-DD` in place of `received-datetime`.',
   '     Parse the braces from the final " {".',
   '     tools/discern.mjs removes a line on commit once its feed has moved past it. -->', ''];
+var CAL_HEAD = ['# Calendar',
+  '<!-- What is in your calendar: meetings, focus blocks and personal events. The calendar owns each one\'s title, time, status and response,',
+  '     and each calendar run writes them, so change those in the calendar itself. Yours to write: description, comments, links, people-involved',
+  '     and projects. An event goes to CALENDAR-ARCHIVE.md 30 days after its date. -->',
+  '<!-- next-id: 1 -->', ''];
+var CAL_ARCHIVE_HEAD = ['# Calendar archive',
+  '<!-- Events moved here from CALENDAR.md 30 days after their date, written the same way. IDs are never used again,',
+  '     so a new event\'s is above every one here as well as in CALENDAR.md. -->', ''];
 var ASK_HEAD = ['# Ask agent queue',
   '<!-- The agent queue, written by discerny.html. One entry per agent request:',
   '     `- <ID> {requested-datetime: YYYY-MM-DD HH:MM}`, then the request on the lines below it, indented 4 spaces.',
@@ -784,6 +832,9 @@ var D = { core: {
   decisionLine: decisionLine, creditById: creditById, creditByName: creditByName, raisedByUser: raisedByUser,
   ITEM_PEOPLE: ITEM_PEOPLE, NO_PERSON: NO_PERSON, namesIn: namesIn, peopleOn: peopleOn, contactsOf: contactsOf, setNames: setNames, addedNames: addedNames,
   acceptEvents: acceptEvents, ackEvents: ackEvents, doneEvents: doneEvents, linkedEvents: linkedEvents,
-  canMerge: canMerge, canConvert: canConvert, union: union, mergeItem: mergeItem, mergeRefs: mergeRefs, FILES: FILES, WATCH: WATCH,
-  REL_HEAD: REL_HEAD, DIS_HEAD: DIS_HEAD, ASK_HEAD: ASK_HEAD
+  canMerge: canMerge, union: union, mergeItem: mergeItem, mergeRefs: mergeRefs, FILES: FILES, WATCH: WATCH,
+  REL_HEAD: REL_HEAD, DIS_HEAD: DIS_HEAD, ASK_HEAD: ASK_HEAD, CAL_HEAD: CAL_HEAD, CAL_ARCHIVE_HEAD: CAL_ARCHIVE_HEAD,
+  CALENDAR_FIELDS: CALENDAR_FIELDS, EV_KINDS: EV_KINDS, EV_STATUS: EV_STATUS, EV_RESPONSES: EV_RESPONSES,
+  evParse: evParse, evSerItem: evSerItem, evSerialize: evSerialize, evNextId: evNextId, evStart: evStart, evEnd: evEnd,
+  evLastDay: evLastDay, evPast: evPast, evKind: evKind
 } };

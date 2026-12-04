@@ -70,5 +70,81 @@
       }
     ],
     "body": "Standing Thursday check-in."
+  },
+  "calendar:///events/AAMkAGI-lunch-learn-1014": {
+    "id": "AAMkAGI-lunch-learn-1014",
+    "subject": "Lunch and learn: laser cutter safety",
+    "organizer": {
+      "name": "Declan Moss",
+      "address": "declan.moss@pennywhistle.example"
+    },
+    "attendees": [
+      {
+        "emailAddress": "imogen.hartley@pennywhistle.example",
+        "responseStatus": "none"
+      },
+      {
+        "emailAddress": "declan.moss@pennywhistle.example",
+        "responseStatus": "organizer"
+      },
+      {
+        "emailAddress": "tomasz.kowalczyk@pennywhistle.example",
+        "responseStatus": "accepted"
+      }
+    ],
+    "start": {
+      "dateTime": "2026-10-14T11:30:00.0000000",
+      "timeZone": "UTC"
+    },
+    "end": {
+      "dateTime": "2026-10-14T12:30:00.0000000",
+      "timeZone": "UTC"
+    },
+    "summary": "Optional session in the Stageworks bay. Bring your own lunch.",
+    "showAs": "free",
+    "isAllDay": false,
+    "isCancelled": false,
+    "isOrganizer": false,
+    "importance": "normal",
+    "hasAttachments": false,
+    "webLink": "https://outlook.example/calendar/item/AAMkAGI-lunch-learn-1014",
+    "uri": "calendar:///events/AAMkAGI-lunch-learn-1014",
+    "body": "Optional session in the Stageworks bay. Bring your own lunch."
+  },
+  "calendar:///events/AAMkAGI-brightmark-retest-1104": {
+    "id": "AAMkAGI-brightmark-retest-1104",
+    "subject": "Owl and Dragon retest – call with Brightmark",
+    "organizer": {
+      "name": "Helena Sørensen",
+      "address": "helena.sorensen@brightmark.example"
+    },
+    "attendees": [
+      {
+        "emailAddress": "imogen.hartley@pennywhistle.example",
+        "responseStatus": "accepted"
+      },
+      {
+        "emailAddress": "helena.sorensen@brightmark.example",
+        "responseStatus": "organizer"
+      }
+    ],
+    "start": {
+      "dateTime": "2026-10-14T10:00:00.0000000",
+      "timeZone": "UTC"
+    },
+    "end": {
+      "dateTime": "2026-10-14T10:30:00.0000000",
+      "timeZone": "UTC"
+    },
+    "summary": "",
+    "showAs": "busy",
+    "isAllDay": false,
+    "isCancelled": false,
+    "isOrganizer": false,
+    "importance": "normal",
+    "hasAttachments": false,
+    "webLink": "https://outlook.example/calendar/item/AAMkAGI-brightmark-retest-1104",
+    "uri": "calendar:///events/AAMkAGI-brightmark-retest-1104",
+    "body": ""
   }
 }

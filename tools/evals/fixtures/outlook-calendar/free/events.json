@@ -29,6 +29,35 @@
     "uri": "calendar:///events/AAMkAGI-imogen-oliver-1013"
   },
   {
+    "id": "AAMkAGI-brightmark-retest-1104",
+    "subject": "Owl and Dragon retest – call with Brightmark",
+    "organizer": {
+      "name": "Helena Sørensen",
+      "address": "helena.sorensen@brightmark.example"
+    },
+    "attendees": [
+      "imogen.hartley@pennywhistle.example",
+      "helena.sorensen@brightmark.example"
+    ],
+    "start": {
+      "dateTime": "2026-10-14T10:00:00.0000000",
+      "timeZone": "UTC"
+    },
+    "end": {
+      "dateTime": "2026-10-14T10:30:00.0000000",
+      "timeZone": "UTC"
+    },
+    "summary": "",
+    "showAs": "busy",
+    "isAllDay": false,
+    "isCancelled": false,
+    "isOrganizer": false,
+    "importance": "normal",
+    "hasAttachments": false,
+    "webLink": "https://outlook.example/calendar/item/AAMkAGI-brightmark-retest-1104",
+    "uri": "calendar:///events/AAMkAGI-brightmark-retest-1104"
+  },
+  {
     "id": "AAMkAGI-lunch-learn-1014",
     "subject": "Lunch and learn: laser cutter safety",
     "organizer": {
@@ -59,6 +88,34 @@
     "uri": "calendar:///events/AAMkAGI-lunch-learn-1014"
   },
   {
+    "id": "AAMkAGI-focus-1104",
+    "subject": "Focus time",
+    "organizer": {
+      "name": "Imogen Hartley",
+      "address": "imogen.hartley@pennywhistle.example"
+    },
+    "attendees": [
+      "imogen.hartley@pennywhistle.example"
+    ],
+    "start": {
+      "dateTime": "2026-10-14T13:00:00.0000000",
+      "timeZone": "UTC"
+    },
+    "end": {
+      "dateTime": "2026-10-14T15:00:00.0000000",
+      "timeZone": "UTC"
+    },
+    "summary": "",
+    "showAs": "busy",
+    "isAllDay": false,
+    "isCancelled": false,
+    "isOrganizer": true,
+    "importance": "normal",
+    "hasAttachments": false,
+    "webLink": "https://outlook.example/calendar/item/AAMkAGI-focus-1104",
+    "uri": "calendar:///events/AAMkAGI-focus-1104"
+  },
+  {
     "id": "AAMkAGI-weekly-qa-sync-1015",
     "subject": "Weekly QA sync",
     "organizer": {
@@ -86,5 +143,91 @@
     "hasAttachments": false,
     "webLink": "https://outlook.example/calendar/item/AAMkAGI-weekly-qa-sync-1015",
     "uri": "calendar:///events/AAMkAGI-weekly-qa-sync-1015"
+  },
+  {
+    "id": "AAMkAGI-company-update-1105",
+    "subject": "Company update",
+    "organizer": {
+      "name": "Oliver Pemberton",
+      "address": "oliver.pemberton@pennywhistle.example"
+    },
+    "attendees": [
+      "imogen.hartley@pennywhistle.example",
+      "oliver.pemberton@pennywhistle.example"
+    ],
+    "start": {
+      "dateTime": "2026-10-15T11:00:00.0000000",
+      "timeZone": "UTC"
+    },
+    "end": {
+      "dateTime": "2026-10-15T12:00:00.0000000",
+      "timeZone": "UTC"
+    },
+    "summary": "",
+    "showAs": "free",
+    "isAllDay": false,
+    "isCancelled": false,
+    "isOrganizer": false,
+    "importance": "normal",
+    "hasAttachments": false,
+    "webLink": "https://outlook.example/calendar/item/AAMkAGI-company-update-1105",
+    "uri": "calendar:///events/AAMkAGI-company-update-1105"
+  },
+  {
+    "id": "AAMkAGI-dentist-1106",
+    "subject": "Dentist",
+    "organizer": {
+      "name": "Imogen Hartley",
+      "address": "imogen.hartley@pennywhistle.example"
+    },
+    "attendees": [
+      "imogen.hartley@pennywhistle.example"
+    ],
+    "start": {
+      "dateTime": "2026-10-16T07:30:00.0000000",
+      "timeZone": "UTC"
+    },
+    "end": {
+      "dateTime": "2026-10-16T08:15:00.0000000",
+      "timeZone": "UTC"
+    },
+    "summary": "",
+    "showAs": "busy",
+    "isAllDay": false,
+    "isCancelled": false,
+    "isOrganizer": true,
+    "importance": "normal",
+    "hasAttachments": false,
+    "webLink": "https://outlook.example/calendar/item/AAMkAGI-dentist-1106",
+    "uri": "calendar:///events/AAMkAGI-dentist-1106"
+  },
+  {
+    "id": "AAMkAGI-fable-gonogo-1021",
+    "subject": "Fable Range 2027 – go/no-go",
+    "organizer": {
+      "name": "Hattie Lindqvist",
+      "address": "hattie.lindqvist@pennywhistle.example"
+    },
+    "attendees": [
+      "imogen.hartley@pennywhistle.example",
+      "hattie.lindqvist@pennywhistle.example"
+    ],
+    "start": {
+      "dateTime": "2026-10-21T13:00:00.0000000",
+      "timeZone": "UTC"
+    },
+    "end": {
+      "dateTime": "2026-10-21T14:00:00.0000000",
+      "timeZone": "UTC"
+    },
+    "summary": "Decide wave 1 scope.",
+    "showAs": "busy",
+    "isAllDay": false,
+    "isCancelled": false,
+    "isOrganizer": false,
+    "importance": "normal",
+    "hasAttachments": false,
+    "webLink": "https://outlook.example/calendar/item/AAMkAGI-fable-gonogo-1021",
+    "uri": "calendar:///events/AAMkAGI-fable-gonogo-1021"
   }
 ]

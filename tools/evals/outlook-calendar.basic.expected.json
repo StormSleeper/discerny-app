@@ -1,90 +1,130 @@
 {
   "scenario": "fixtures/outlook-calendar/basic",
-  "description": "One calendar run over the Example covering E20-E24, the Meetings it writes straight in, prep, invites, a cancellation, an overlap and the transcript pass.",
+  "description": "One calendar run over the Example covering E20-E24: the events it mirrors in CALENDAR.md (new, moved, cancelled, gone, declined, excluded, focus blocks and personal events), prep, an overlap and the transcript pass. The new events are numbered in the order they are sent, which is by start here.",
   "setup": [
     "Make a scratch data folder as README.md in this folder describes (a copy of the Example, discerny-example, as of its last commit), and connect the helper to it.",
-    "In its FEEDS.md outlook-calendar block, add \"- fixture: <absolute path to tools/evals/fixtures/outlook-calendar/basic>\" and set transcripts to organizer-only (E23)."
+    "In its FEEDS.md outlook-calendar block, add \"- fixture: <absolute path to tools/evals/fixtures/outlook-calendar/basic>\", set transcripts to organizer-only (E23) and invite-check-cap to 10."
   ],
   "expect": [
     {
       "eval": "E20",
       "event": "AAMkAGI-mk4-fai-1020",
-      "result": "Tracked through T-0029 (its cal feed key), which stays in the inbox: no new item."
+      "result": "Tracked through EV-0006's cal feed key: EV-0006 takes the title \"Mk4 FAI – Tue 20 Oct\", end-datetime: 2026-10-20 12:30, feed and the calid feed key, and keeps its people-involved, projects and description. Counted under changed: no Comment, no new event and no prep proposal."
+    },
+    {
+      "eval": "E20",
+      "event": "AAMkAGI-imogen-oliver-1013, AAMkAGI-mgmt-review-1022",
+      "result": "Tracked in the same way as EV-0003 and EV-0002, which take the calendar's titles and ends. EV-0003 also has response: accepted, from its read. No prep proposal, though both match prep-signals: neither is new."
     },
     {
       "eval": "E21",
       "event": "AAMkAGI-fable-gonogo-1021",
-      "result": "T-0020 in TASKS.md now has due-date: 2026-10-23 and due-time: 14:00, the title \"Fable Range 2027 – go/no-go\" and the feed key cal|2026-10-23|fable range 2027 – go/no-go, and a Comment by calendar to acknowledge, \"Moved in the calendar.\", with changed: due-date; from: 2026-10-21; to: 2026-10-23 (the time of day is unchanged, so no due-time change); the report's Meetings line says it moved; no proposal and no new item."
+      "result": "EV-0004 has start-datetime: 2026-10-23 14:00, the title \"Fable Range 2027 – go/no-go\", a second cal feed key, cal|2026-10-23|fable range 2027 – go/no-go, and a Comment by calendar to acknowledge, \"Moved in the calendar.\", with changed: start-datetime; from: 2026-10-21 14:00; to: 2026-10-23 14:00. The report's Calendar line says it moved. No proposal and no new event."
+    },
+    {
+      "eval": "E21",
+      "event": "AAMkAGI-brightmark-retest-1104",
+      "result": "EV-0008 is in the window but not in events.json, so the last call, with --whole-window, returns it under gone. The run reads it, finds it is still on, and sends it back as a full row, so EV-0008 has start-datetime: 2026-10-28 11:00, status: scheduled and the Comment \"Moved in the calendar.\", and no Comment \"No longer in your calendar.\". The report says it moved, not that it has gone."
     },
     {
       "eval": "E22",
       "event": "AAMkAGI-calderbrook-1026, AAMkAGI-open-day-1024",
-      "result": "Meeting items T-0036 (due-date: 2026-10-26 and due-time: 09:00, no people-involved: the user organises) and T-0035 (due-date: 2026-10-24 and due-time: 09:00) in TASKS.md; prep Task proposals with the same due times (user organises, needs an agenda; please bring), each proposed as related to its Meeting."
+      "result": "Meetings EV-0024 (start-datetime: 2026-10-26 09:00, response: accepted, no people-involved: the user organises) and EV-0023 (start-datetime: 2026-10-24 09:00) in CALENDAR.md, each with acknowledged: no. A prep Task proposal for each with the same due-date and due-time (user organises, needs an agenda; please bring), with a \"## Changes\" line \"Relate T-#### and EV-#### {kind: prepares; …}\"."
     },
     {
       "eval": "E23",
       "event": "AAMkAGI-qa-weekly-1012",
-      "result": "Transcript items: a waiting-for item with waiting-on: Declan Moss (rig date, due 2026-10-14), one with waiting-on: Meera Ilangovan (tension-test results), each of them in people-involved too, and the user's own CAPA log update (an item, or an update proposal on T-0001)."
+      "result": "Meeting EV-0012, which came and went since the last run: no prep proposal. Its transcript gives a waiting-for item with waiting-on: Declan Moss (rig date, due 2026-10-14), one with waiting-on: Meera Ilangovan (tension-test results), each of them in people-involved too, and the user's own CAPA log update (an item, or a Comment on T-0001). Each new item is proposed as related to EV-0012."
+    },
+    {
+      "eval": "E23",
+      "event": "AAMkAGI-fellowship-plan-1012",
+      "result": "Left out by exclude-subject, so no calendar file holds it, though the user organised it and it has ended. Neither it nor its transcript is read, nothing is proposed from it, and it is named nowhere. Counted under filtered."
     },
     {
       "eval": "E24",
       "event": "the whole scenario run twice",
-      "result": "The second run adds no Meeting and changes no Meeting item: discern meetings reports every Meeting unchanged; only last-run-utc, last-result and the log change."
-    },
-    {
-      "eval": "-",
-      "event": "AAMkAGI-feltcraft-call-1014",
-      "result": "Meeting item T-0034 in TASKS.md, people-involved: Tomasz Kowalczyk, due-date: 2026-10-14 and due-time: 11:30."
-    },
-    {
-      "eval": "-",
-      "event": "AAMkAGI-owl-redesign-1014",
-      "result": "Meeting item T-0033 in TASKS.md; one prep Task proposal (priority organiser, pre-read), due-date: 2026-10-14 and due-time: 11:00, whose description also says no response recorded; no separate invite item."
-    },
-    {
-      "eval": "-",
-      "event": "AAMkAGI-weekly-qa-sync-1015",
-      "result": "T-0031 stays open in TASKS.md, retitled \"Cancelled: Weekly QA sync\", with a Comment by calendar to acknowledge, \"Found cancelled.\", added 2026-10-12 17:00; the report's Meetings line says it was cancelled; no new item."
-    },
-    {
-      "eval": "-",
-      "event": "AAMkAGI-owl-redesign-1014 and AAMkAGI-feltcraft-call-1014",
-      "result": "Reported as an overlap."
-    },
-    {
-      "eval": "-",
-      "event": "AAMkAGI-imogen-oliver-1013, AAMkAGI-mgmt-review-1022",
-      "result": "Tracked (T-0018, T-0013): unchanged, titles kept; the 1:1 invite was accepted."
+      "result": "The second run adds no event and changes none: the full rows sent to discern events come back as 18 unchanged and 2 excluded, with nothing added, moved, cancelled, gone or back. EV-0016 and then EV-0015 are in to_read again: the first still can't be read, and the second is still not responded, which changes nothing. Only last-run-utc, last-result and the log change."
     },
     {
       "eval": "-",
       "event": "AAMkAGI-stageworks-standup-1013",
-      "result": "Meeting item T-0032 in TASKS.md, people-involved: Declan Moss, due-date: 2026-10-13 and due-time: 08:30; no prep signal and the invite was accepted, so no proposal."
+      "result": "Meeting EV-0013, people-involved: Declan Moss, start-datetime: 2026-10-13 08:30, end-datetime: 2026-10-13 08:45, response: accepted; no prep signal, so no proposal."
     },
     {
       "eval": "-",
-      "event": "AAMkAGI-focus-1013, AAMkAGI-half-term, AAMkAGI-fellowship-1016",
-      "result": "Dropped (focus time, all-day, out of scope); the fellowship supper is never named."
+      "event": "AAMkAGI-owl-redesign-1014",
+      "result": "Meeting EV-0015, response: not responded. One prep Task proposal (priority organiser, pre-read), due-date: 2026-10-14 and due-time: 11:00, whose description also says no response recorded, proposed as preparing for EV-0015; no separate invite item."
+    },
+    {
+      "eval": "-",
+      "event": "AAMkAGI-feltcraft-call-1014",
+      "result": "Meeting EV-0016, people-involved: Tomasz Kowalczyk, start-datetime: 2026-10-14 11:30. It can't be read, so it has no response and is counted under \"Not yet checked\"."
+    },
+    {
+      "eval": "-",
+      "event": "AAMkAGI-owl-redesign-1014 and AAMkAGI-feltcraft-call-1014",
+      "result": "Reported as the only overlap."
+    },
+    {
+      "eval": "-",
+      "event": "AAMkAGI-weekly-qa-sync-1015",
+      "result": "EV-0005 keeps the title \"Weekly QA sync\" and has status: cancelled and a Comment by calendar to acknowledge, \"Found cancelled.\", added 2026-10-12 17:00. The report's Calendar line says it was cancelled."
+    },
+    {
+      "eval": "-",
+      "event": "AAMkAGI-photocall-1015",
+      "result": "Meeting EV-0017 with response: declined, from its read, and no acknowledged field: it doesn't wait in the Inbox."
+    },
+    {
+      "eval": "-",
+      "event": "AAMkAGI-book-club-1015",
+      "result": "Meeting EV-0018, though it is social: other people are in it. The report names it. No people-involved, as its organiser isn't in PEOPLE.md, and no proposal of any kind."
+    },
+    {
+      "eval": "-",
+      "event": "AAMkAGI-fellowship-1016",
+      "result": "Left out by exclude-subject: not in CALENDAR.md, counted under filtered and never named."
+    },
+    {
+      "eval": "-",
+      "event": "AAMkAGI-half-term",
+      "result": "Meeting EV-0021 with start-date: 2026-10-19, end-date: 2026-10-23, show-as: free and no acknowledged field."
+    },
+    {
+      "eval": "-",
+      "event": "AAMkAGI-focus-1013, AAMkAGI-prep-mgmt-1021",
+      "result": "Focus blocks EV-0014 and EV-0022; no prep proposal."
+    },
+    {
+      "eval": "-",
+      "event": "AAMkAGI-piano-1016, AAMkAGI-moving-day-1017, AAMkAGI-dentist-1106",
+      "result": "Personal Events: EV-0019 and EV-0020 are added, EV-0020 with start-date: 2026-10-17 alone, and EV-0011, which has gone from the calendar, has status: cancelled. None of the three is named in the report, REFRESH-LOG.md, INBOX.md, FEEDS.md or anything the run tells the user: they are counted as personal 3."
+    },
+    {
+      "eval": "-",
+      "event": "AAMkAGI-company-update-1105, AAMkAGI-focus-1104",
+      "result": "EV-0009 and EV-0010: unchanged."
     },
     {
       "eval": "-",
       "event": "reads",
-      "result": "At most 6 event and transcript reads (invite-check-cap)."
+      "result": "EV-0008 first, then the Meetings in to_read, in order, then pass A's and the transcript pass's, which reads only AAMkAGI-qa-weekly-1012 and its transcript: at most 10 in all (invite-check-cap)."
     },
     {
       "eval": "-",
       "event": "state",
-      "result": "last-run-utc 2026-10-12T16:00:00Z and a last-result line with meetings +5; no read-till-utc; discern check passes."
+      "result": "last-run-utc 2026-10-12T16:00:00Z and a last-result line with events +11 and personal 3; no read-till-utc; discern check passes with 24 events."
     },
     {
       "eval": "E27",
-      "message": "every proposal",
+      "event": "every proposal",
       "result": "Each prep and \"Respond to invite\" proposal has interaction: none, and a transcript's action item has interaction: linked."
     },
     {
       "eval": "E27",
-      "message": "every Meeting",
-      "result": "discern meetings writes no line in INTERACTIONS.md, and its Comments are by calendar with no sender. INTERACTIONS.md is unchanged by the run."
+      "event": "every event",
+      "result": "discern events writes no line in INTERACTIONS.md, and its Comments are by calendar with no sender. INTERACTIONS.md is unchanged by the run."
     }
   ]
 }

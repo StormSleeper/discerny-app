@@ -152,5 +152,115 @@
     "body": "Weekly QA team meeting.",
     "meetingTranscriptUrl": "transcripts:///AAMkAGI-qa-weekly-1012"
   },
-  "transcripts:///AAMkAGI-qa-weekly-1012": "[08:41] Imogen Hartley: So actions. Declan, can you send the rig recalibration date by Wednesday 14 October?\n[08:41] Declan Moss: Yes, I will.\n[08:43] Imogen Hartley: I will update the CAPA log for CAPA-2026-014 once the effectiveness check is done.\n[08:44] Meera Ilangovan: I will circulate the tension-test results to everyone.\n[08:45] Imogen Hartley: Thanks all."
+  "transcripts:///AAMkAGI-qa-weekly-1012": "[08:41] Imogen Hartley: So actions. Declan, can you send the rig recalibration date by Wednesday 14 October?\n[08:41] Declan Moss: Yes, I will.\n[08:43] Imogen Hartley: I will update the CAPA log for CAPA-2026-014 once the effectiveness check is done.\n[08:44] Meera Ilangovan: I will circulate the tension-test results to everyone.\n[08:45] Imogen Hartley: Thanks all.",
+  "calendar:///events/AAMkAGI-photocall-1015": {
+    "id": "AAMkAGI-photocall-1015",
+    "subject": "Catalogue photo call",
+    "organizer": {
+      "name": "Marguerite Duval",
+      "address": "marguerite.duval@pennywhistle.example"
+    },
+    "attendees": [
+      {
+        "emailAddress": "imogen.hartley@pennywhistle.example",
+        "responseStatus": "declined"
+      },
+      {
+        "emailAddress": "marguerite.duval@pennywhistle.example",
+        "responseStatus": "organizer"
+      }
+    ],
+    "start": {
+      "dateTime": "2026-10-15T13:00:00.0000000",
+      "timeZone": "UTC"
+    },
+    "end": {
+      "dateTime": "2026-10-15T14:00:00.0000000",
+      "timeZone": "UTC"
+    },
+    "summary": "Photos for the spring catalogue.",
+    "showAs": "busy",
+    "isAllDay": false,
+    "isCancelled": false,
+    "isOrganizer": false,
+    "importance": "normal",
+    "hasAttachments": false,
+    "webLink": "https://outlook.example/calendar/item/AAMkAGI-photocall-1015",
+    "uri": "calendar:///events/AAMkAGI-photocall-1015",
+    "body": "Photos for the spring catalogue."
+  },
+  "calendar:///events/AAMkAGI-brightmark-retest-1104": {
+    "id": "AAMkAGI-brightmark-retest-1104",
+    "subject": "Owl and Dragon retest – call with Brightmark",
+    "organizer": {
+      "name": "Helena Sørensen",
+      "address": "helena.sorensen@brightmark.example"
+    },
+    "attendees": [
+      {
+        "emailAddress": "imogen.hartley@pennywhistle.example",
+        "responseStatus": "notResponded"
+      },
+      {
+        "emailAddress": "helena.sorensen@brightmark.example",
+        "responseStatus": "organizer"
+      }
+    ],
+    "start": {
+      "dateTime": "2026-10-28T11:00:00.0000000",
+      "timeZone": "UTC"
+    },
+    "end": {
+      "dateTime": "2026-10-28T11:30:00.0000000",
+      "timeZone": "UTC"
+    },
+    "summary": "",
+    "showAs": "busy",
+    "isAllDay": false,
+    "isCancelled": false,
+    "isOrganizer": false,
+    "importance": "normal",
+    "hasAttachments": false,
+    "webLink": "https://outlook.example/calendar/item/AAMkAGI-brightmark-retest-1104",
+    "uri": "calendar:///events/AAMkAGI-brightmark-retest-1104",
+    "body": ""
+  },
+  "calendar:///events/AAMkAGI-fellowship-plan-1012": {
+    "id": "AAMkAGI-fellowship-plan-1012",
+    "subject": "Fellowship supper planning",
+    "organizer": {
+      "name": "Imogen Hartley",
+      "address": "imogen.hartley@pennywhistle.example"
+    },
+    "attendees": [
+      {
+        "emailAddress": "imogen.hartley@pennywhistle.example",
+        "responseStatus": "organizer"
+      },
+      {
+        "emailAddress": "ruth.ashby@homemail.example",
+        "responseStatus": "accepted"
+      }
+    ],
+    "start": {
+      "dateTime": "2026-10-12T11:00:00.0000000",
+      "timeZone": "UTC"
+    },
+    "end": {
+      "dateTime": "2026-10-12T11:30:00.0000000",
+      "timeZone": "UTC"
+    },
+    "summary": "",
+    "showAs": "busy",
+    "isAllDay": false,
+    "isCancelled": false,
+    "isOrganizer": true,
+    "importance": "normal",
+    "hasAttachments": false,
+    "webLink": "https://outlook.example/calendar/item/AAMkAGI-fellowship-plan-1012",
+    "uri": "calendar:///events/AAMkAGI-fellowship-plan-1012",
+    "body": "",
+    "meetingTranscriptUrl": "transcripts:///AAMkAGI-fellowship-plan-1012"
+  },
+  "transcripts:///AAMkAGI-fellowship-plan-1012": "[12:05] Ruth Ashby: I will book the hall for the supper by Friday 16 October.\n[12:06] Imogen Hartley: Thanks. I will send round the menu."
 }

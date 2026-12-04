@@ -53,23 +53,26 @@ function openState(pairs, withItem) {
   if (bad.length) D.ops.toastShow('This version doesn’t know ' + bad.join(', ') + ' in this Link, so it opened without ' + (bad.length > 1 ? 'them.' : 'it.'));
   return tab;
 }
-// the Item an ID in a Link names now: itself, or the Item it was merged into, and says so
+// the Item or Event an ID in a Link names now: itself, or what it became, and says so
 function linkTarget(id) {
-  if (D.model.whereOf(id)) return id;
+  if (D.model.whereOf(id) || D.model.event(id)) return id;
   var to = D.links.mergedInto(id);
-  if (to) D.ops.toastShow(id + ' was merged into ' + to + ', so here’s ' + to + '.');
+  if (to) D.ops.toastShow(id + (kindOf(to) === 'EV' ? ' is now the Event ' : ' was merged into ') + to + ', so here’s ' + to + '.');
   return to;
 }
+// an Item or an Event: what a View lists in rows and opens over itself, where a Record has a page
+function inRows(id) { var k = kindOf(id); return k === 'T' || k === 'EV'; }
+function homeOf(id) { return D.model.homeView(D.model.item(id) || D.model.event(id)); }
 // a View's own rows hold what is on it. The Item's home View counts whatever it shows: Done loads only some of its Items.
 function onThisView(id) {
   var b = D.views.viewFor().body;
-  return S.view === D.model.homeView(D.model.item(id)) || b.indexOf('data-row="' + id + '"') >= 0 || b.indexOf('data-k="ack-' + id + '"') >= 0;
+  return S.view === homeOf(id) || b.indexOf('data-row="' + id + '"') >= 0 || b.indexOf('data-k="ack-' + id + '"') >= 0;
 }
 function openLink(link, state) {
   var parts = link.split('/'), it = (parts[1] || '').toUpperCase(), bare = parts[0].toUpperCase(), tab, to;
-  if (!it && kindOf(bare) === 'T' && /^T-\d+$/.test(bare)) {
+  if (!it && /^(T|EV)-\d+$/.test(bare)) {
     to = linkTarget(bare);
-    if (to) { go(D.model.homeView(D.model.item(to))); tab = openState(state, true); select(to, { tab: tab }); }
+    if (to) { go(homeOf(to)); tab = openState(state, true); select(to, { tab: tab }); }
     else { go('today'); D.ops.toastShow(bare + ' isn’t in this Data folder, so here’s Today.'); openState(state, true); }
     return;
   }
@@ -116,7 +119,7 @@ function go(view, entity) {
 }
 function goAny(id) {
   var k = kindOf(id);
-  if (k === 'T') select(id);
+  if (k === 'T' || k === 'EV') select(id);
   else if (k === 'P') go('person', id);
   else if (k === 'PRJ') go('project', id);
   else if (k === 'SYS') go('system', id);
@@ -124,13 +127,13 @@ function goAny(id) {
 function select(id, o) {
   o = o || {};
   if (S.sel !== id) {
-    if (!D.links.nav.landing && !o.move && kindOf(id) === 'T') D.links.nav.linkPush = true;
+    if (!D.links.nav.landing && !o.move && inRows(id)) D.links.nav.linkPush = true;
     D.links.nav.offView = null;
     S.tab = o.tab || 'details';
     S.subDraft = ''; S.cmtDraft = ''; S.cmtEdit = null; S.tagDraft = ''; S.waitFor = null; S.newPrj = ''; S.sysQ = ''; S.linkQ = ''; S.dismissFor = null; S.dupFor = null; S.mergeFor = null; S.mergeQ = ''; S.confirm = null; S.editAsk = null; S.linkLabel = ''; S.linkUrl = ''; S.linkMode = 'related';
   } else if (o.tab) S.tab = o.tab;
   S.sel = id; S.panel = true; D.links.nav.autoOpen = null;
-  if (kindOf(id) === 'T') S.cur = id;
+  if (inRows(id)) S.cur = id;
   S.fresh.delete(id);
   if (o.focus === false) D.render.render();
   else D.render.focusLater(o.focus || '#panel-top');
@@ -138,7 +141,7 @@ function select(id, o) {
 function closePanel() {
   var id = S.sel;
   S.panel = false; S.sel = null; S.waitFor = null; S.dismissFor = null; S.confirm = null; S.editAsk = null;
-  if (id && kindOf(id) === 'T' && document.querySelector('.main [data-row="' + id + '"] .t')) D.render.focusLater('.main [data-row="' + id + '"] .t');
+  if (id && inRows(id) && document.querySelector('.main [data-row="' + id + '"] .t')) D.render.focusLater('.main [data-row="' + id + '"] .t');
   else D.render.render();
 }
 function rowIds() {
@@ -157,13 +160,13 @@ function moveCursor(step) {
   S.scrollRow = rows[k];
   var rowEl = document.querySelector('.main [data-row="' + rows[k] + '"]');
   if (rowEl && rowEl.scrollIntoView) rowEl.scrollIntoView({ block: 'nearest' });
-  if (S.panel && S.sel && kindOf(S.sel) === 'T') { select(rows[k], { move: true, focus: '.main [data-row="' + rows[k] + '"] .t' }); return; }
+  if (S.panel && S.sel && inRows(S.sel)) { select(rows[k], { move: true, focus: '.main [data-row="' + rows[k] + '"] .t' }); return; }
   D.render.focusLater('.main [data-row="' + rows[k] + '"] .t');
 }
 function targetId() {
   var a = document.activeElement, row = a && a.closest ? a.closest('[data-row]') : null;
   if (row) return row.getAttribute('data-row');
-  if (S.panel && S.sel && kindOf(S.sel) === 'T') return S.sel;
+  if (S.panel && S.sel && inRows(S.sel)) return S.sel;
   return S.cur;
 }
 
@@ -185,6 +188,12 @@ function toggleDone(id, viaKey) {
     if (S.panel && S.sel === id) { if (nb) { select(nb, { move: true, focus: '.main [data-row="' + nb + '"] .t' }); return; } S.panel = false; S.sel = null; }
     if (nb) D.render.focusLater('.main [data-row="' + nb + '"] .t');
   }
+}
+// The button goes with the Meeting's card, so the focus moves on to the next card, or to the title after the last.
+function ackMeeting(id, onCard) {
+  var ids = D.model.newEvents().map(function (e) { return e.id; }), k = ids.indexOf(id), next = ids[k + 1] || ids[k - 1];
+  D.ops.ackMeetings([id]);
+  D.render.focusLater(!onCard ? '#panel-top' : next ? '.main [data-k="ack-' + next + '"] [data-act="cmt-ack"]' : '#page-title');
 }
 function nextInbox(id) { var l = D.model.inboxList(), k = l.map(function (x) { return x.id; }).indexOf(id), rest = l.filter(function (x) { return x.id !== id; }); return rest.length ? rest[Math.min(Math.max(k, 0), rest.length - 1)].id : null; }
 function afterTriage(id, nextSel) {
@@ -214,7 +223,7 @@ function accept(id) {
 // An open Item, or a Proposal, which this accepts too, becomes the first Task of a new Deliverable.
 function convert(id) {
   var i = D.model.item(id), w = D.model.whereOf(id);
-  if ((w !== 'open' && w !== 'inbox') || !canConvert(i)) return;
+  if (w !== 'open' && w !== 'inbox') return;
   var inbox = w === 'inbox', rl = inbox ? tickedLines(i) : [], nx = inbox ? nextInbox(id) : null, st = {};
   S.dismissFor = null;
   D.ops.commit(D.ops.OPS.convert(id, rl, D.model.nowStamp(), st));
@@ -303,20 +312,21 @@ function queueAsk(id) {
   D.ops.commit(D.ops.OPS.addAsk(line), { toast: 'Queued for the agent on ' + id + '.', undo: D.ops.OPS.removeAsk(line) });
 }
 function addSystem(id, sys) {
-  var r = id ? relLine(id, sys) : null;
+  var r = id ? relLine(id, sys) : null, st = {};
   if (!r || r.err) { if (r) D.ops.toastShow(r.err); return; }
-  D.ops.commit(D.ops.OPS.addRel(r.line), { toast: 'Relationship added.', undo: D.ops.OPS.removeRel(r.line) });
+  D.ops.commit(D.ops.OPS.addRel(r.line, st), { toast: 'Relationship added.', undo: D.ops.OPS.removeRel(r.line, st) });
   S.sysQ = ''; D.model.forceClear('f-sys');
   D.render.focusLater('#f-sys');
 }
 function addLink(id, other) {
-  if (S.linkMode === 'blocked' && kindOf(id) === 'T') {
+  var mode = D.views.linkMode(id);
+  if (mode === 'blocked') {
     if (D.model.dependsOn(other, id)) { D.ops.toastShow(other + ' already depends on ' + id + '. That would make a loop.'); return; }
     D.ops.commit(D.ops.OPS.addDep(id, other), { toast: id + ' now depends on ' + other + '.', undo: D.ops.OPS.removeDep(id, other) });
   } else {
-    var r = relLine(id, other);
+    var r = relLine(id, other, mode === 'prepares' ? mode : ''), st = {}, had = D.model.relsOf(id).some(function (x) { return x.other === other; });
     if (r.err) { D.ops.toastShow(r.err); return; }
-    D.ops.commit(D.ops.OPS.addRel(r.line), { toast: 'Relationship added.', undo: D.ops.OPS.removeRel(r.line) });
+    D.ops.commit(D.ops.OPS.addRel(r.line, st), { toast: 'Relationship ' + (had ? 'changed.' : 'added.'), undo: D.ops.OPS.removeRel(r.line, st) });
   }
   S.linkQ = ''; D.model.forceClear('f-linkq');
   D.render.focusLater('#f-linkq');
@@ -391,10 +401,10 @@ var ACT = {
   'dlg-close': function () { closeDialog(); },
   'dlg-bg': function () { closeDialog(); },
   'pal-pick': function (el) { runResult(D.model.flatResults(D.links.search(S.palQ))[+el.getAttribute('data-i')]); },
-  open: function (el) { var id = did(el); if (kindOf(id) === 'T') { if (S.panel && S.sel === id && !D.model.isDrawer()) { D.render.focusLater('#panel-top'); return; } select(id); } else goAny(id); },
+  open: function (el) { var id = did(el); if (inRows(id)) { if (S.panel && S.sel === id && !D.model.isDrawer()) { D.render.focusLater('#panel-top'); return; } select(id); } else goAny(id); },
   any: function (el) { goAny(did(el)); },
   'any-page': function (el) { goAny(did(el)); },
-  'home-view': function (el) { var id = did(el); go(D.model.homeView(D.model.item(id))); select(id); },
+  'home-view': function (el) { var id = did(el); go(homeOf(id)); select(id); },
   person: function (el) { if (did(el)) go('person', did(el)); },
   ent: function (el) { goAny(did(el)); },
   close: function () { closePanel(); },
@@ -403,9 +413,9 @@ var ACT = {
     var id = did(el), done = function () { S.copied = id; D.render.render(); setTimeout(function () { if (S.copied === id) { S.copied = null; D.render.render(); } }, 1500); };
     copyText(id, done);
   },
-  // with an ID, from the Side panel: an Item on this View, or a Record's own page
+  // with an ID, from the Side panel: an Item or Event on this View, or a Record's own page
   'copy-link': function (el) {
-    var id = did(el), link = !id ? D.links.linkNow() + D.links.linkQuery() : kindOf(id) === 'T' ? D.links.linkNow(id) + D.links.linkQuery(id) : id;
+    var id = did(el), link = !id ? D.links.linkNow() + D.links.linkQuery() : inRows(id) ? D.links.linkNow(id) + D.links.linkQuery(id) : id;
     copyText(link, function (ok) { D.ops.toastShow(ok ? 'Copied the Link ' + link : 'Couldn’t reach the clipboard. The Link is ' + link); });
   },
   // Waiting needs someone to wait on: with nobody named yet, ask, and set both once they are
@@ -458,17 +468,19 @@ var ACT = {
   'cmt-save': function (el) { D.ops.saveComment(did(el), +dvv(el)); },
   'cmt-del': function (el) {
     var id = did(el), k = +dvv(el), c = D.model.commentAt(id, k);
-    if (!c) return;
+    if (!c || D.model.wasTask(D.model.recOf(id), c)) return;
     S.cmtEdit = null;
     D.ops.commit(D.ops.OPS.delComment(id, k, c.v), { toast: 'Deleted the comment “' + D.model.clip(c.v, 40) + '”.', undo: D.ops.OPS.putComment(id, k, { f: Object.assign({}, c.f), v: c.v }) });
   },
   'cmt-ack': function (el) {
     var id = did(el), x = D.model.recOf(id);
     if (!x) return;
+    if (kindOf(id) === 'EV') { ackMeeting(id, !!el.closest('.main')); return; }
     var list = commentsOf(x), which = list.filter(toAck).map(function (c) { return [list.indexOf(c), c.v]; });
     var st = {};
     if (which.length) D.ops.commit(D.ops.OPS.ack(id, which, false, st), { toast: 'Acknowledged ' + D.model.plural(which.length, 'comment') + ' on ' + id + '.', undo: D.ops.OPS.ack(id, which, true, st) });
   },
+  'ev-ack-all': function () { D.ops.ackMeetings(); D.render.focusLater('#page-title'); },
   'sub-del': function (el) {
     var id = did(el), k = +el.getAttribute('data-i'), i = D.model.item(id), s = i ? D.model.subsOf(i)[k] : null;
     if (!s) return;
@@ -485,6 +497,7 @@ var ACT = {
   },
   'hide-who': function (el) { var a = D.model.lsJson('discerny-hide-who', []); a.push(dvv(el)); D.model.lsSet('discerny-hide-who', JSON.stringify(a)); D.ops.toastShow('“' + dvv(el) + '” won’t be suggested for People again.'); },
   del: function (el) { deleteTask(did(el)); },
+  'ev-del': function (el) { var id = did(el); if (!D.model.canDelete(D.model.event(id))) return; if (S.sel === id) { S.panel = false; S.sel = null; } D.ops.deleteEvent(id); },
   'dep-del': function (el) { var id = did(el), d = dvv(el); D.ops.commit(D.ops.OPS.removeDep(id, d), { toast: id + ' no longer depends on ' + d + '.', undo: D.ops.OPS.addDep(id, d) }); },
   'rel-del': function (el) { var raw = dvv(el); D.ops.commit(D.ops.OPS.removeRel(raw), { toast: 'Relationship removed.', undo: D.ops.OPS.addRel(raw) }); },
   'link-kind': function (el) { S.linkKind = dvv(el); D.render.focusLater('#f-linkq'); },
@@ -494,7 +507,7 @@ var ACT = {
   prompt: function (el) {
     var id = S.sel, label = dvv(el), base;
     if (!id) return;
-    if (kindOf(id) === 'T') { var i = D.model.item(id), w = i ? contactsOf(i).join(', ') : ''; base = label + (w ? ' (' + w + ')' : '') + ': ' + (i ? i.title : id); }
+    if (inRows(id)) { var i = D.model.recOf(id), w = i ? contactsOf(i).join(', ') : ''; base = label + (w ? ' (' + w + ')' : '') + ': ' + (i ? i.title : id); }
     else base = label + ': ' + (D.model.labelOf(id) || id);
     S.composer[id] = base;
     D.model.forceClear('f-composer');
@@ -633,7 +646,7 @@ var CH = {
   addType: function (el) { S.addType = el.value; }
 };
 function addPrjFrom(el, mayCreate) {
-  var id = did(el), text = String(el.value || '').trim(), i = D.model.item(id);
+  var id = did(el), text = String(el.value || '').trim(), i = D.model.recOf(id);
   if (!text || !i) return;
   var hit = D.model.resolvePrj(text);
   if (!hit && !mayCreate) return;
@@ -660,7 +673,7 @@ function waitingOnFrom(el) {
 }
 // one or more names, by commas, for raised-by or people-involved
 function addNamesFrom(el) {
-  var id = did(el), f = el.getAttribute('data-f'), i = D.model.item(id), names = i ? csv(el.value).map(typedName).filter(function (n) { return n && n !== NO_PERSON && namesIn(i, f).indexOf(n) < 0; }) : [];
+  var id = did(el), f = el.getAttribute('data-f'), i = D.model.recOf(id), names = i ? csv(el.value).map(typedName).filter(function (n) { return n && n !== NO_PERSON && namesIn(i, f).indexOf(n) < 0; }) : [];
   D.model.forceClear(el.id);
   if (names.length) names.forEach(function (n) { D.ops.commit(D.ops.OPS.addName(id, f, n, {})); }); else D.render.render();
 }
@@ -789,7 +802,7 @@ var KD = {
     else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); S.mergeFor = null; S.mergeQ = ''; D.render.render(); }
   },
   linkq: function (el, ev) {
-    if (ev.key === 'Enter') { ev.preventDefault(); var lm = S.sel && kindOf(S.sel) === 'T' ? S.linkMode : 'related', r = S.sel ? D.views.linkCands(S.sel, lm, S.linkQ, { kind: S.linkKind, done: S.linkDone && lm !== 'blocked' }) : null; if (r && r.list.length) addLink(S.sel, r.list[0].id); }
+    if (ev.key === 'Enter') { ev.preventDefault(); var lm = S.sel ? D.views.linkMode(S.sel) : 'related', r = S.sel ? D.views.linkCands(S.sel, lm, S.linkQ, { kind: S.linkKind, done: S.linkDone && lm !== 'blocked' }) : null; if (r && r.list.length) addLink(S.sel, r.list[0].id); }
     else if (ev.key === 'Escape' && el.value) { ev.preventDefault(); S.linkQ = ''; D.model.forceClear(el.id); D.render.render(); }
   },
   sys: function (el, ev) {
@@ -963,7 +976,7 @@ D.files.install('afterDraw', function () {
   var n = S.ready && S.m ? D.model.inboxCount() : 0, h1 = document.getElementById('page-title');
   if (S.ready && S.m) D.links.syncLink();
   var it = S.ready && S.m ? D.links.linkItem() : null;
-  var title = (it ? D.model.item(it).title + ' · ' : '') + (S.ready && h1 ? h1.textContent + ' · ' : '') + 'Discerny' + (n ? ' (' + n + ' in inbox)' : '');
+  var title = (it ? D.model.labelOf(it) + ' · ' : '') + (S.ready && h1 ? h1.textContent + ' · ' : '') + 'Discerny' + (n ? ' (' + n + ' in inbox)' : '');
   if (document.title !== title) document.title = title;
 });
 })();

@@ -37,6 +37,8 @@ var ICONS = {
   task: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',
   document: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/>',
   process: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><path d="M6.5 10v5.5a2 2 0 0 0 2 2H14"/>',
+  focus: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 12h.01"/>',
+  personal: '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
   x: '<path d="M18 6 6 18M6 6l12 12"/>',
@@ -61,10 +63,12 @@ var ICONS = {
 var LOGO = '<img src="icons/discerny-96.png" alt="" width="40" height="40">';
 function ic(n, cls) { return '<svg class="i' + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24" aria-hidden="true" focusable="false">' + (ICONS[n] || '') + '</svg>'; }
 // the icon before an Item's title for its type; a type it doesn't know is a Task, as elsewhere
-var TYPE_ICON = { task: 'task', meeting: 'upcoming', process: 'process', document: 'document', fyi: 'fyi' };
+var TYPE_ICON = { task: 'task', process: 'process', document: 'document', fyi: 'fyi' }, EV_ICON = { meeting: 'upcoming', focus: 'focus', personal: 'personal' };
+// the same for an Event, by its kind
 function typeIc(i) {
-  var t = TYPE_NAME[i.meta.type] ? i.meta.type : 'task';
-  return '<span class="ty" role="img" aria-label="' + TYPE_NAME[t] + '" title="' + TYPE_NAME[t] + '">' + ic(TYPE_ICON[t]) + '</span>';
+  var ev = kindOf(i.id) === 'EV', t = TYPE_NAME[i.meta.type] ? i.meta.type : 'task';
+  var word = ev ? D.model.EV_WORD[i.meta.kind] || D.model.KIND_WORD.EV : TYPE_NAME[t];
+  return '<span class="ty" role="img" aria-label="' + word + '" title="' + word + '">' + ic(ev ? EV_ICON[i.meta.kind] || 'upcoming' : TYPE_ICON[t]) + '</span>';
 }
 function linkA(l) {
   var u = D.model.safeUrl(l.url);
@@ -72,14 +76,39 @@ function linkA(l) {
 }
 
 /* ===================== rows and sections ===================== */
+// the projects an Item or Event is in, for the line under its title
+function projectsLine(i, o) {
+  var ps = o.hideProject ? [] : prjOf(i).map(function (p) { var e = D.model.entById(p); return e ? D.model.short(e.name) : p; });
+  return ps.length ? [ps.join(', ')] : [];
+}
+function agentBadges(id) {
+  var n = D.model.asksFor(id).length;
+  return (n ? badge(n + ' for agent', 'claude') : '') + (D.model.draftsFor(id).length ? badge('Draft ready', 'claude') : '');
+}
+// the words on an Event's row: that it's cancelled, or else any answer but accepted, and that a Meeting takes none of the User's time
+function evBadges(ev) {
+  var m = ev.meta;
+  if (m.status === 'cancelled') return badge('Cancelled', 'warn');
+  return (m.response && m.response !== 'accepted' ? badge(D.model.cap(m.response)) : '') + (D.model.isMeeting(ev) && m['show-as'] === 'free' ? badge('Free') : '');
+}
+// An Event's row: no box to tick, as it is never done
+function vEvRow(ev, o) {
+  var id = ev.id, meta = projectsLine(ev, o), names = peopleOn(ev).filter(function (n) { return n !== o.hidePerson; }), sel = S.sel === id && S.panel;
+  if (names.length) meta.push(names.join(', '));
+  var badges = (S.fresh.has(id) ? badge('Updated', 'info') : '') + evBadges(ev) + agentBadges(id);
+  return '<div class="row' + (sel ? ' sel' : '') + (S.cur === id ? ' cur' : '') + '" data-k="r-' + id + '" data-row="' + id + '"><div class="lead"><span class="pip grey" aria-hidden="true"></span></div>' +
+    '<div class="body"><button type="button" class="t" data-act="open" data-id="' + id + '"' + (sel ? ' aria-current="true"' : '') + '>' + typeIc(ev) + (o.timeFirst ? '<span class="tm">' + esc(D.model.evTimes(ev)) + '</span>' : '') + esc(ev.title) + '</button>' +
+    (meta.length ? '<div class="meta">' + esc(meta.join(' · ')) + '</div>' : '') + (D.model.firstLine(ev) ? '<div class="sum">' + esc(D.model.clip(D.model.firstLine(ev), 140)) + '</div>' : '') + '</div>' +
+    '<div class="right">' + badges + (o.hideWhen ? '' : '<span class="b when">' + esc(D.model.dayLabel(ev)) + '</span>') + '<span class="id">' + id + '</span></div></div>';
+}
 function vRow(i, o) {
   o = o || {};
+  if (kindOf(i.id) === 'EV') return vEvRow(i, o);
   var w = D.model.whereOf(i.id), inbox = w === 'inbox', done = w === 'done', waiting = D.model.isWaiting(i), fyi = i.meta.type === 'fyi' && !done && !inbox, due = dueOf(i.meta);
-  var meta = [];
-  if (!o.hideProject) { var ps = prjOf(i).map(function (p) { var e = D.model.entById(p); return e ? D.model.short(e.name) : p; }); if (ps.length) meta.push(ps.join(', ')); }
+  var meta = projectsLine(i, o);
   // hidePerson: true for no names, or the one the page is already about
   var names = (o.hidePerson === true ? [] : waiting ? [D.model.waitingOn(i)] : peopleOn(i)).filter(function (n) { return n && n !== o.hidePerson; });
-  if (names.length) meta.push((waiting ? 'waiting on ' : (i.meta.type === 'meeting' ? 'with ' : '')) + names.join(', '));
+  if (names.length) meta.push((waiting ? 'waiting on ' : '') + names.join(', '));
   var subs = D.model.subsOf(i);
   if (subs.length) meta.push(subs.filter(function (x) { return x.x; }).length + ' of ' + subs.length + ' sub-tasks');
   if (inbox) meta.push('from ' + D.model.srcKind(i));
@@ -92,9 +121,7 @@ function vRow(i, o) {
     if (waiting && !inbox) { var a = D.model.age(i); badges += badge('Waiting ' + D.model.plural(a, 'day'), a >= 14 ? 'warn' : 'info'); }
     if (i.meta.status === 'in progress') badges += badge(STATUS_LABEL['in progress']);
     if (i.meta.priority === 'high') badges += badge(PRIORITY_LABEL.high, 'flag');
-    var n = D.model.asksFor(i.id).length;
-    if (n) badges += badge(n + ' for agent', 'claude');
-    if (D.model.draftsFor(i.id).length) badges += badge('Draft ready', 'claude');
+    badges += agentBadges(i.id);
   }
   var wh = D.model.when(i), whenLabel = wh.label;
   if (waiting && D.model.isDay(due)) whenLabel = 'Promised ' + D.model.fmt(due);
@@ -127,7 +154,7 @@ function vReasons(id) {
   if (S.dupFor === id) return '<div class="box" data-k="reasons-dup" style="margin-top:8px"><label class="h3" for="f-dupq" style="margin:0">Which item does ' + id + ' duplicate?</label>' +
     '<div class="hint">It is merged into the item you pick, which keeps its own ID and gains everything ' + id + ' holds.</div>' +
     '<input id="f-dupq" class="in" type="search" autocomplete="off" data-in="dupQ" data-kd="dupq" data-id="' + id + '" value="' + esc(S.dupQ) + '" placeholder="Find the item it duplicates">' +
-    D.views.vPicks(D.views.mergeCands(id, S.dupQ), 'dup-pick', 'No match. Meetings never merge.') + '<div>' + lk('Cancel', 'dismiss-cancel') + '</div></div>';
+    D.views.vPicks(D.views.mergeCands(id, S.dupQ), 'dup-pick', 'No match.') + '<div>' + lk('Cancel', 'dismiss-cancel') + '</div></div>';
   return '<div class="reasons" data-k="reasons" role="group" aria-label="Why are you dismissing ' + id + '?"><span class="hint">Why?</span>' +
     REASONS.map(function (r) { return '<button type="button" class="chipbtn" data-act="dismiss" data-id="' + id + '" data-v="' + esc(r) + '">' + esc(r) + '</button>'; }).join('') +
     lk('Cancel', 'dismiss-cancel') + '</div>';
@@ -244,7 +271,7 @@ function vPalette() {
   }).join('');
   if (!flat.length) { var gone = D.links.missingId(S.palQ); body = '<div class="empty" style="padding:12px">' + (gone ? esc(gone) + ' isn’t in this Data folder.' : 'No matches.') + '</div>'; }
   return '<div class="dlg-scrim" data-k="dlg-pal" data-act="dlg-bg"><div class="dlg" role="dialog" aria-modal="true" aria-label="Search and commands"><div class="dlg-h">' + ic('search') +
-    '<label class="sr" for="pal-q">Search tasks, people, projects and systems</label><input id="pal-q" class="in" type="text" autocomplete="off" spellcheck="false" data-in="palQ" data-kd="pal" value="' + esc(S.palQ) + '" placeholder="Search everything, or type a command" role="combobox" aria-expanded="true" aria-controls="pal-list" aria-autocomplete="list"' + (flat.length ? ' aria-activedescendant="pal-i-' + idx + '"' : '') + '>' +
+    '<label class="sr" for="pal-q">Search tasks, events, people, projects and systems</label><input id="pal-q" class="in" type="text" autocomplete="off" spellcheck="false" data-in="palQ" data-kd="pal" value="' + esc(S.palQ) + '" placeholder="Search everything, or type a command" role="combobox" aria-expanded="true" aria-controls="pal-list" aria-autocomplete="list"' + (flat.length ? ' aria-activedescendant="pal-i-' + idx + '"' : '') + '>' +
     bt('Esc', 'dlg-close', { cls: 'sm', attrs: ' aria-label="Close search"' }) + '</div><div class="dlg-b" id="pal-list" role="listbox" aria-label="Results">' + body + '</div>' +
     '<div class="dlg-f" aria-hidden="true"><span>↑ ↓ to move</span><span>Enter to open</span><span>Esc to close</span></div></div></div>';
 }
@@ -314,7 +341,7 @@ function page() { return S.ready && S.m ? vApp() : vGate(); }
 
 D.views = {
   page: page, esc: esc, badge: badge, slug: slug, dv: dv, bt: bt, lk: lk, opts: opts, pressed: pressed, ic: ic,
-  linkA: linkA, typeIc: typeIc, vRow: vRow, doneBtn: doneBtn, vSnooze: vSnooze, vReasons: vReasons, vSec: vSec, rowsOf: rowsOf,
+  linkA: linkA, typeIc: typeIc, projectsLine: projectsLine, vRow: vRow, doneBtn: doneBtn, vSnooze: vSnooze, vReasons: vReasons, vSec: vSec, rowsOf: rowsOf,
   navName: navName, viewFor: viewFor
 };
 })();

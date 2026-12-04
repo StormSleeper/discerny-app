@@ -10,7 +10,7 @@ const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const EXAMPLE = path.resolve(process.env.DISCERNY_TEST_DATA || path.join(REPO, '..', 'discerny-example'));
 
 function loadCore() {
-  const names = ['parse', 'serialize', 'pParse', 'pSerialize', 'eParse', 'eSerialize', 'changesOf', 'changeKey', 'setPriority', 'priorityIds', 'priorityStatus', 'workbench', 'itemMatch', 'quickItem', 'snooze', 'isOverdue',
+  const names = ['parse', 'serialize', 'evParse', 'evSerItem', 'evSerialize', 'setNextId', 'evNextId', 'evStart', 'evEnd', 'evLastDay', 'evPast', 'evKind', 'FILES', 'WATCH', 'CAL_HEAD', 'CAL_ARCHIVE_HEAD', 'CHANGE_FIELDS', 'CALENDAR_FIELDS', 'pParse', 'pSerialize', 'eParse', 'eSerialize', 'changesOf', 'changeKey', 'setPriority', 'priorityIds', 'priorityStatus', 'workbench', 'itemMatch', 'quickItem', 'snooze', 'isOverdue',
     'REL_HEAD', 'ASK_HEAD', 'DIS_HEAD', 'descOf', 'setDesc', 'commentsOf', 'toAck', 'addComment', 'byTime', 'tzOf', 'stampIn', 'ITEM_RANK', 'PERSON_RANK',
     'serItem', 'canMerge', 'mergeItem', 'mergeRefs', 'fieldChange', 'changeUndo', 'priorityPaused', 'dueOf', 'setDue', 'receivedOf',
     'aParse', 'aLine', 'logParse', 'rParse', 'relLine', 'ignoredOf', 'ignoredLine', 'addHistory', 'parseToml', 'readSettings',
@@ -48,14 +48,14 @@ test('grouped by tag, an item shows under each of its tags, biggest group first 
   assert.deepEqual(groups.map(ids), [['T-0002', 'T-0003'], ['T-0002'], ['T-0001']]);
 });
 
-test('grouped by type, groups follow task, meeting, process, document, fyi, with no type counting as a task', () => {
+test('grouped by type, groups follow task, process, document, fyi, with no type counting as a task', () => {
   const list = items([
     '- [ ] T-0001 Read the spec {type: document}',
-    '- [ ] T-0002 Standup {type: meeting}',
+    '- [ ] T-0002 Run the drill {type: process}',
     '- [ ] T-0003 No type',
   ].join('\n'));
   const groups = C.workbench(list, { group: 'type', sort: 'urg' });
-  assert.deepEqual(groups.map(g => g.label), ['Tasks', 'Meetings', 'Documents to read']);
+  assert.deepEqual(groups.map(g => g.label), ['Tasks', 'Processes & SOPs', 'Documents to read']);
   assert.deepEqual(groups.map(ids), [['T-0003'], ['T-0002'], ['T-0001']]);
 });
 
@@ -125,7 +125,7 @@ test('a tag filter keeps only items carrying that exact tag', () => {
   const list = items([
     '- [ ] T-0001 Lab {tags: Lab}',
     '- [ ] T-0002 Lab work {tags: Lab work}',
-    '- [ ] T-0003 Both {type: meeting; tags: Audit, Lab}',
+    '- [ ] T-0003 Both {type: process; tags: Audit, Lab}',
     '- [ ] T-0004 None',
   ].join('\n'));
   const groups = C.workbench(list, { group: 'type', sort: 'urg', tag: 'Lab' });
@@ -315,14 +315,14 @@ test('quick add: with no Urgency picked, a due date sets it, no date means this 
 });
 
 test('quick add keeps its shortcuts: person, projects, tags, priority, due date and time, and when it was received', () => {
-  const it = C.quickItem(parsed({ ty: 'Meeting', people: ['Ana Silva', 'Ben Okoro'], prj: ['PRJ-0003'], tags: ['Lab', 'Audit'], p: '1', date: '2026-10-21', time: '09:30' }), at);
-  assert.deepEqual(it.meta, { type: 'meeting', 'people-involved': 'Ana Silva, Ben Okoro', projects: 'PRJ-0003', tags: 'Lab, Audit', urgency: 'this week', priority: 'high',
+  const it = C.quickItem(parsed({ ty: 'Document', people: ['Ana Silva', 'Ben Okoro'], prj: ['PRJ-0003'], tags: ['Lab', 'Audit'], p: '1', date: '2026-10-21', time: '09:30' }), at);
+  assert.deepEqual(it.meta, { type: 'document', 'people-involved': 'Ana Silva, Ben Okoro', projects: 'PRJ-0003', tags: 'Lab, Audit', urgency: 'this week', priority: 'high',
     'due-date': '2026-10-21', 'due-time': '09:30', 'received-datetime': '2026-10-19 14:05' });
   assert.equal(it.title, 'Book the lab');
   assert.deepEqual(C.quickItem(parsed(), at).meta, { type: 'task', urgency: 'this week', priority: 'medium', 'received-datetime': '2026-10-19 14:05' });
   assert.equal(C.quickItem(parsed({ p: 'low' }), at).meta.priority, 'low');
   assert.equal(C.serItem({ id: 'T-0001', done: false, title: it.title, meta: it.meta, subs: [] }),
-    '- [ ] T-0001 Book the lab {type: meeting; people-involved: Ana Silva, Ben Okoro; projects: PRJ-0003; tags: Lab, Audit; urgency: this week; priority: high; due-date: 2026-10-21; due-time: 09:30; received-datetime: 2026-10-19 14:05}');
+    '- [ ] T-0001 Book the lab {type: document; people-involved: Ana Silva, Ben Okoro; projects: PRJ-0003; tags: Lab, Audit; urgency: this week; priority: high; due-date: 2026-10-21; due-time: 09:30; received-datetime: 2026-10-19 14:05}');
 });
 
 test('a Relationships, Dismissed or Agent queue file the page creates starts with the starter file\'s header', () => {
@@ -365,16 +365,16 @@ test('due-date and due-time read and write as one due value, the time only besid
   assert.equal(C.receivedOf({ 'received-datetime': '2026-10-02 09:00', 'received-date': '2026-10-01' }), '2026-10-02 09:00');
 });
 
-test('a Meeting is overdue from the day after it takes place, not from its start time', () => {
-  const [m] = items('- [ ] T-0001 Standup {type: meeting; due-date: 2026-10-20; due-time: 09:00}');
+test('an Item is overdue from the day after it is due, not from its due time', () => {
+  const [m] = items('- [ ] T-0001 Order the widgets {type: task; due-date: 2026-10-20; due-time: 09:00}');
   assert.equal(C.isOverdue(m, '2026-10-20'), false);
   assert.equal(C.isOverdue(m, '2026-10-21'), true);
 });
 
-test('a Meeting stays overdue until it is marked done, and an item with no due date is never overdue', () => {
+test('an Item stays overdue until it is marked done, and one with no due date is never overdue', () => {
   const [open, done, undated] = items([
-    '- [ ] T-0001 Standup {type: meeting; due-date: 2026-10-01; due-time: 09:00}',
-    '- [x] T-0002 Standup {type: meeting; due-date: 2026-10-01; due-time: 09:00; done-date: 2026-10-02}',
+    '- [ ] T-0001 Order the widgets {type: task; due-date: 2026-10-01; due-time: 09:00}',
+    '- [x] T-0002 Order the widgets {type: task; due-date: 2026-10-01; due-time: 09:00; done-date: 2026-10-02}',
     '- [ ] T-0003 Someday',
   ].join('\n'));
   assert.equal(C.isOverdue(open, '2026-10-20'), true);
@@ -576,10 +576,8 @@ test('a Merge sets the status and Done as the rules say', () => {
   assert.deepEqual(st('- [x] T-0001 S {done-date: 2026-10-02}', '- [x] T-0002 D {done-date: 2026-10-01}'), [true, '', '2026-10-02'], 'both done: stays done');
 });
 
-test('Meetings never merge, and nothing merges with itself', () => {
-  const t = one('- [ ] T-0001 A'), m = one('- [ ] T-0002 B {type: meeting}');
-  assert.equal(C.canMerge(t, m), false);
-  assert.equal(C.canMerge(m, t), false);
+test('any two Items can merge, and nothing merges with itself', () => {
+  const t = one('- [ ] T-0001 A');
   assert.equal(C.canMerge(t, t), false);
   assert.equal(C.canMerge(t, one('- [x] T-0003 C {type: fyi}')), true);
 });
@@ -1179,4 +1177,168 @@ test('mergeRefs moves a duplicate\'s events to the survivor, collapses one-per-I
   assert.deepEqual(r.lines, ['# Interactions', '- 2026-10-01 P-0003 message T-0001', '- 2026-10-02 P-0004 linked T-0001', '- 2026-10-03 P-0003 comment T-0001', '- 2026-10-03 P-0003 comment T-0001', '- 2026-10-03 P-0003 decision no', '- 2026-10-04 P-0003 done T-0003']);
   assert.equal(r.swaps.filter(s => s[1] === null).length, 1);
   assert.deepEqual(r.swaps.find(s => s[1] === null).slice(0, 2), ['- 2026-10-02 P-0003 message T-0002', null]);
+});
+
+// ---- Events, in CALENDAR.md and CALENDAR-ARCHIVE.md
+const CALENDAR = [
+  '# Calendar',
+  '<!-- header -->',
+  '<!-- next-id: 4 -->',
+  '',
+  '- EV-0001 QA quarterly review {kind: meeting; start-datetime: 2026-11-12 10:00; end-datetime: 2026-11-12 11:30; status: scheduled; response: accepted; show-as: free; people-involved: Oliver Pemberton, Meera Ilangovan; projects: PRJ-0002; acknowledged: no; feed: outlook-calendar; room: Lab 2}',
+  '  - origin: Calendar "QA quarterly review" organised by Oliver Pemberton',
+  '  - description: Bring the KPI pack.',
+  '    ',
+  '    And the audit notes.',
+  '  - link: [Outlook event](https://outlook.example/calendar/item/abc)',
+  '  - feed-key: cal|2026-11-12|qa quarterly review',
+  '  - feed-key: calid|AAMkAGI-qa-quarterly-1112',
+  '  - comment: {added-datetime: 2026-11-02 09:00; author: agent}',
+  '    Was T-0013.',
+  '  - comment: {added-datetime: 2026-11-03 08:10; author: calendar; acknowledged: no; changed: start-datetime; from: 2026-11-11 10:00; to: 2026-11-12 10:00}',
+  '    Moved in the calendar.',
+  '  - colour: green',
+  '- EV-0002 PREP - KPI pack {v2} {kind: focus; start-datetime: 2026-11-13 14:00; end-datetime: 2026-11-13 15:00; status: scheduled}',
+  '- EV-0003 Half term {kind: personal; start-date: 2026-10-26; end-date: 2026-10-30; status: scheduled}',
+  '',
+].join('\n');
+
+test('a calendar file is read as Events and written back as it was, with the fields and lines it doesn\'t know, whatever its line endings', () => {
+  const m = C.evParse(CALENDAR);
+  assert.deepEqual(m.events.map(e => [e.id, e.title, e.meta.kind]), [['EV-0001', 'QA quarterly review', 'meeting'], ['EV-0002', 'PREP - KPI pack {v2}', 'focus'], ['EV-0003', 'Half term', 'personal']]);
+  const [ev] = m.events;
+  assert.equal(C.descOf(ev), 'Bring the KPI pack.\n\nAnd the audit notes.');
+  assert.deepEqual(C.commentsOf(ev).map(c => [c.v, C.toAck(c)]), [['Was T-0013.', false], ['Moved in the calendar.', true]]);
+  assert.deepEqual(C.peopleOn(ev), ['Oliver Pemberton', 'Meera Ilangovan']);
+  assert.equal(C.itemMatch(ev, 'kpi audit'), 'the description', 'the search reads an Event as it does an Item');
+  assert.equal(C.evSerialize(m), CALENDAR);
+  assert.deepEqual(C.evParse(CALENDAR.replace(/\n/g, '\r\n')), m);
+});
+
+test('an Event\'s fields are written in their own order, and a new Description goes after its origin', () => {
+  const [ev] = C.evParse('- EV-0007 Stand-up {feed: outlook-calendar; room: Lab 2; acknowledged: no; projects: PRJ-0001; people-involved: Ana; show-as: free; response: tentative; status: cancelled; end-date: 2026-11-14; start-date: 2026-11-13; kind: meeting}\n  - origin: Calendar\n  - feed-key: calid|x').events;
+  C.setDesc(ev, 'Every day.', C.ITEM_RANK);
+  assert.equal(C.evSerItem(ev), '- EV-0007 Stand-up {kind: meeting; start-date: 2026-11-13; end-date: 2026-11-14; status: cancelled; response: tentative; show-as: free; people-involved: Ana; projects: PRJ-0001; acknowledged: no; feed: outlook-calendar; room: Lab 2}\n  - origin: Calendar\n  - description: Every day.\n  - feed-key: calid|x');
+});
+
+test('a calendar file holds no Items, sub-tasks or Changes: their lines are kept as they were', () => {
+  const text = '# Calendar\n- [ ] T-0001 An item {type: task}\n- EV-0001 A {kind: meeting}\n  - [ ] a sub-task\n\n## Changes\n- EV-0002 B {kind: focus}\n';
+  const m = C.evParse(text);
+  assert.deepEqual(m.events.map(e => [e.id, e.subs.map(s => s.k)]), [['EV-0001', ['raw', 'raw', 'raw']], ['EV-0002', []]]);
+  assert.equal(C.evSerialize(m), text);
+  assert.deepEqual(C.parse('# Tasks\n- EV-0001 A {kind: meeting}\n').items, [], 'nor is an Event an Item');
+});
+
+test('the next Event ID is above CALENDAR.md\'s counter and above every ID in both calendar files', () => {
+  const cal = (n, ...ids) => C.evParse(`# Calendar\n${n ? `<!-- next-id: ${n} -->\n` : ''}\n${ids.map(i => `- ${i} A {kind: focus}\n`).join('')}`);
+  assert.equal(C.evNextId(cal(7, 'EV-0003'), cal(0, 'EV-0005')), 7);
+  assert.equal(C.evNextId(cal(4, 'EV-0006'), cal(0, 'EV-0002')), 7);
+  assert.equal(C.evNextId(cal(4, 'EV-0003'), cal(0, 'EV-0012')), 13);
+  assert.equal(C.evNextId(C.evParse(''), C.evParse('')), 1, 'neither file there yet');
+  const m = cal(4);
+  C.setNextId(m, 13);
+  assert.match(C.evSerialize(m), /^<!-- next-id: 13 -->$/m);
+});
+
+const event = fields => C.evParse(`- EV-0001 A {${fields}}`).events[0];
+
+test('an Event starts and ends at a time, or on a day when it is all day or its end isn\'t known', () => {
+  const of = f => { const e = event(f); return [C.evStart(e), C.evEnd(e), C.evLastDay(e)]; };
+  assert.deepEqual(of('start-datetime: 2026-11-12 10:00; end-datetime: 2026-11-12 11:30'), ['2026-11-12 10:00', '2026-11-12 11:30', '2026-11-12']);
+  assert.deepEqual(of('start-datetime: 2026-11-12 10:00'), ['2026-11-12 10:00', '2026-11-12', '2026-11-12']);
+  assert.deepEqual(of('start-date: 2026-10-26; end-date: 2026-10-30'), ['2026-10-26', '2026-10-30', '2026-10-30']);
+  assert.deepEqual(of('start-date: 2026-10-26'), ['2026-10-26', '2026-10-26', '2026-10-26']);
+  assert.deepEqual(of('start-datetime: 2026-10-31 20:00; end-datetime: 2026-11-01 00:00'), ['2026-10-31 20:00', '2026-11-01 00:00', '2026-10-31'], 'one ending at midnight is over the day before');
+  assert.deepEqual(of('kind: focus'), ['', '', '']);
+});
+
+test('an Event is past once its end is over, or once its last day is when it has no end time', () => {
+  const past = (f, now) => C.evPast(event(f), now);
+  const timed = 'start-datetime: 2026-11-12 10:00; end-datetime: 2026-11-12 11:30';
+  assert.deepEqual(['2026-11-12 09:00', '2026-11-12 11:29', '2026-11-12 11:30', '2026-11-13 08:00'].map(n => past(timed, n)), [false, false, true, true]);
+  assert.deepEqual(['2026-11-12 23:59', '2026-11-13 00:00'].map(n => past('start-datetime: 2026-11-12 10:00', n)), [false, true]);
+  assert.deepEqual(['2026-10-30 23:59', '2026-10-31 00:00'].map(n => past('start-date: 2026-10-26; end-date: 2026-10-30', n)), [false, true]);
+  assert.equal(past('kind: focus', '2026-11-12 09:00'), false);
+});
+
+test('an Event\'s kind: a Meeting with anyone else in it, a Focus block by its title, else a Personal Event', () => {
+  const ME = ['Me@acme.com', 'me@acme.co.uk'];
+  const kind = (subject, o = {}) => C.evKind({ subject, organizer: 'me@acme.com', 'is-organizer': true, attendees: [], ...o }, ME);
+  assert.equal(kind('Dentist'), 'personal');
+  assert.equal(kind('Dentist', { attendees: ['ME@acme.com', 'me@acme.co.uk'] }), 'personal', 'the User alone, under any of their addresses');
+  for (const t of ['FOCUS', 'Focus time', 'focus: the 8D', 'PREP - KPI pack', ' Prep']) assert.equal(kind(t), 'focus', t);
+  for (const t of ['Prepare the pack', 'Focused work', 'Time to focus', '']) assert.equal(kind(t), 'personal', t);
+  assert.equal(kind('Supper', { attendees: ['me@acme.com', 'friend@home.com'] }), 'meeting');
+  assert.equal(kind('PREP with Jo', { attendees: ['jo@acme.com'] }), 'meeting', 'however it is titled');
+  assert.equal(kind('FOCUS week', { organizer: 'boss@acme.com', 'is-organizer': false }), 'meeting', 'someone else organises it');
+  assert.equal(kind('All hands', { organizer: 'boss@acme.com', 'is-organizer': undefined, attendees: ['me@acme.com'] }), 'meeting');
+  assert.equal(kind('Mine', { 'is-organizer': undefined, organizer: 'me@acme.co.uk' }), 'personal');
+  assert.equal(kind('Mine', { organizer: 'alias@acme.com', attendees: ['ALIAS@acme.com'] }), 'personal', 'the organiser is the User under an address they haven\'t listed');
+  assert.equal(C.evKind({ subject: 'Walk' }, []), 'personal', 'no one named at all');
+});
+
+test('relLine relates an Event: prepares when asked for, else related, and concerns to a System', () => {
+  for (const [a, b] of [['T-0050', 'EV-0001'], ['EV-0001', 'T-0050']]) {
+    assert.deepEqual(C.relLine(a, b, 'prepares'), { line: '- T-0050 -> EV-0001 {kind: prepares}' });
+    assert.deepEqual(C.relLine(a, b, 'related'), { line: '- EV-0001 ~ T-0050 {kind: related}' });
+    assert.deepEqual(C.relLine(a, b), { line: '- EV-0001 ~ T-0050 {kind: related}' }, 'no kind is related');
+    assert.match(C.relLine(a, b, 'concerns').err, /concerns/);
+  }
+  assert.deepEqual(C.relLine('EV-0002', 'EV-0001'), { line: '- EV-0001 ~ EV-0002 {kind: related}' });
+  assert.deepEqual(C.relLine('SYS-0001', 'EV-0001'), { line: '- EV-0001 -> SYS-0001 {kind: concerns}' });
+  assert.match(C.relLine('EV-0001', 'P-0003').err, /People involved/);
+  assert.match(C.relLine('PRJ-0001', 'EV-0001').err, /project/i);
+  for (const [a, b] of [['EV-0001', 'EV-0002'], ['T-0001', 'T-0002'], ['T-0001', 'SYS-0001']]) assert.match(C.relLine(a, b, 'prepares').err, /prepares/, 'only an Item prepares, and only for an Event');
+  assert.deepEqual(C.relLine('T-0001', 'SYS-0001', 'concerns'), { line: '- T-0001 -> SYS-0001 {kind: concerns}' });
+});
+
+test('an Event\'s ID reads wherever an Item\'s does: Relationships, agent requests, the log, Proposals and Interactions', () => {
+  const r = C.rParse('- T-0050 -> EV-0001 {kind: prepares}\n- EV-0001 ~ EV-0002 {kind: related}\n');
+  assert.deepEqual(r.rels.map(x => [x.a, x.op, x.b, x.type]), [['T-0050', '->', 'EV-0001', 'prepares'], ['EV-0001', '~', 'EV-0002', 'related']]);
+  assert.deepEqual(C.aParse('- EV-0001 {requested-datetime: 2026-11-03 09:00}\n    Draft the agenda\n').notes.map(n => [n.id, n.text]), [['EV-0001', 'Draft the agenda']]);
+  assert.equal(C.logParse('- EV-0001 {requested-datetime: 2026-11-03 09:00; actioned-datetime: 2026-11-03 10:00}\n  - result: Done\n')[0].id, 'EV-0001');
+  const [rel, who] = C.changesOf(['## Changes', '- Relate T-0050 and EV-0001 {kind: prepares; feed: outlook-calendar; event-date: 2026-11-12}',
+    '- Add Meera Ilangovan (P-0004) to the people involved in EV-0001 {feed: teams; received-datetime: 2026-10-22 09:14}']);
+  assert.deepEqual([rel.type, rel.a, rel.b, rel.fields.kind], ['relationship', 'T-0050', 'EV-0001', 'prepares']);
+  assert.deepEqual([who.type, who.id, who.item], ['involved', 'P-0004', 'EV-0001']);
+  assert.deepEqual(C.checkInteractions(logOf('- 2026-11-02 P-0004 comment EV-0001')), []);
+  assert.match(C.checkInteractions(logOf('- 2026-11-02 P-0004 comment SYS-0001'))[0].message, /EV-####/);
+});
+
+test('mergeRefs moves an Event\'s lines to the survivor, and keeps the one that prepares when both Items have the Event', () => {
+  const to = lines => C.mergeRefs('rels', lines, 'T-0002', 'T-0001');
+  assert.deepEqual(to(['- T-0002 -> EV-0001 {kind: prepares}', '- EV-0002 ~ T-0002 {kind: related}']).lines, ['- T-0001 -> EV-0001 {kind: prepares}', '- EV-0002 ~ T-0001 {kind: related}']);
+  assert.deepEqual(to(['- T-0001 -> EV-0001 {kind: prepares}', '- EV-0001 ~ T-0002 {kind: related}']).lines, ['- T-0001 -> EV-0001 {kind: prepares}']);
+  const r = to(['- EV-0001 ~ T-0001 {kind: related}', '- T-0003 ~ T-0004 {kind: related}', '- T-0002 -> EV-0001 {kind: prepares}']);
+  assert.deepEqual(r.lines, ['- T-0003 ~ T-0004 {kind: related}', '- T-0001 -> EV-0001 {kind: prepares}']);
+  assert.deepEqual(r.swaps, [['- EV-0001 ~ T-0001 {kind: related}', null, 0], ['- T-0002 -> EV-0001 {kind: prepares}', '- T-0001 -> EV-0001 {kind: prepares}', 2]], 'an undo puts both back');
+  assert.deepEqual(C.mergeRefs('ignored', ['- rel|EV-0001|T-0002 {ignored-date: 2026-10-01; reason: no}'], 'T-0002', 'T-0001').lines, ['- rel|EV-0001|T-0001 {ignored-date: 2026-10-01; reason: no}']);
+});
+
+test('a Skill may change only an Event\'s people; its time is the calendar\'s, and has no Undo', () => {
+  assert.deepEqual(C.CHANGE_FIELDS.EV.filter(f => !C.CALENDAR_FIELDS.includes(f)), ['people-involved']);
+  const ev = C.evParse(`- EV-0001 A {kind: meeting; start-datetime: 2026-11-12 10:00; people-involved: Meera Ilangovan}
+  - comment: {added-datetime: 2026-11-03 08:10; author: calendar; acknowledged: no; changed: start-datetime; from: 2026-11-11 10:00; to: 2026-11-12 10:00}
+    Moved in the calendar.
+  - comment: {added-datetime: 2026-11-03 09:10; author: email; sender: P-0003; acknowledged: no; changed: people-involved; from: ; to: Meera Ilangovan}
+    Meera is coming.
+`).events[0];
+  const [moved, people] = C.commentsOf(ev);
+  assert.equal(C.changeUndo(ev, moved), null);
+  assert.equal(C.changeUndo(ev, people).value, '');
+  assert.deepEqual(C.ackEvents(ev, moved, PEOPLE_MD, '2026-11-04'), [], 'the calendar\'s news counts for no one');
+  assert.deepEqual(C.ackEvents(ev, { k: 'comment', v: 'Agenda', f: { 'added-datetime': '2026-11-03 10:00', author: 'email', sender: 'P-0003' } }, PEOPLE_MD, '2026-11-04').map(e => [e.date, e.person, e.kind, e.item]),
+    [['2026-11-03', 'P-0003', 'comment', 'EV-0001']]);
+});
+
+test('the calendar files are the page\'s to read and write, and each header reads back as a file with no Events', () => {
+  assert.equal(C.FILES.calendar, 'CALENDAR.md');
+  assert.equal(C.FILES.calarchive, 'CALENDAR-ARCHIVE.md');
+  for (const f of ['CALENDAR.md', 'CALENDAR-ARCHIVE.md']) assert.ok(C.WATCH.includes(f), f);
+  const cal = C.evParse(C.CAL_HEAD.join('\n') + '\n'), archive = C.evParse(C.CAL_ARCHIVE_HEAD.join('\n') + '\n');
+  assert.deepEqual([cal.events, archive.events], [[], []]);
+  assert.equal(C.evNextId(cal, archive), 1);
+  assert.equal(C.evSerialize(cal), C.CAL_HEAD.join('\n') + '\n');
+  assert.equal(C.CAL_HEAD.filter(l => /next-id:/.test(l)).length, 1);
+  assert.ok(!C.CAL_ARCHIVE_HEAD.some(l => /next-id:/.test(l)), 'the archive has no counter');
 });

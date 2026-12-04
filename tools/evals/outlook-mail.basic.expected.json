@@ -14,7 +14,7 @@
     {
       "eval": "E2",
       "message": "m-102",
-      "result": "New inbox item (add the complaints trend chart) whose description names T-0013 and T-0030; priority: high, from the manager."
+      "result": "New inbox item (add the complaints trend chart) whose description names EV-0002 and T-0030, due before EV-0002 starts (2026-10-22 10:00), and proposed as related to EV-0002; priority: high, from the manager."
     },
     {
       "eval": "E3",
@@ -79,7 +79,7 @@
     {
       "eval": "-",
       "message": "m-105",
-      "result": "No new item: dropped, or an update proposal on T-0028."
+      "result": "No new item: dropped, as T-0028 already has the due date it repeats, or a Comment to acknowledge on T-0028 saying the printer has moved the order."
     },
     {
       "eval": "-",

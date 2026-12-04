@@ -11,30 +11,35 @@ function viewToday() {
   var dueToday = D.model.sortByDue(open.filter(function (i) { var d = dueOf(i.meta); return D.model.isDay(d) && D.model.dd(d) === 0; }));
   var planned = D.model.sortItems(open.filter(function (i) { return !D.model.isDay(dueOf(i.meta)) && i.meta.urgency === 'today'; }));
   var horizon = D.model.addWorkdays(D.model.todayStr(), 3);
-  var coming = D.model.sortByDue(open.filter(function (i) { var d = dueOf(i.meta); return D.model.isDay(d) && D.model.dd(d) > 0 && d.slice(0, 10) <= horizon; }));
+  var events = D.model.comingEvents(), today = events.filter(function (e) { return D.model.evDay(e) === D.model.todayStr(); });
+  var coming = D.model.sortByDay(open.filter(function (i) { var d = dueOf(i.meta); return D.model.isDay(d) && D.model.dd(d) > 0 && d.slice(0, 10) <= horizon; })
+    .concat(events.filter(function (e) { return today.indexOf(e) < 0 && D.model.evDay(e) <= horizon; })));
   var b = '';
   if (overdue.length) b += D.views.vSec('overdue', 'Overdue', D.views.rowsOf(overdue, { snooze: true }));
+  if (today.length) b += D.views.vSec('cal', 'In your calendar', D.views.rowsOf(today, { timeFirst: true, hideWhen: true }), { hint: 'still to come today' });
   b += D.views.vSec('duetoday', 'Due today', D.views.rowsOf(dueToday, { timeFirst: true }), { empty: 'Nothing is due today.' });
   if (planned.length) b += D.views.vSec('planned', 'Planned for today', D.views.rowsOf(planned), { hint: 'marked Today, no date set' });
   b += D.views.vSec('coming', 'Coming up', D.views.rowsOf(coming), { hint: 'next 3 working days', empty: 'Nothing dated in the next 3 working days.', link: D.views.lk('See everything upcoming', 'go', { v: 'upcoming' }) });
   var sub = [D.model.fmtLong(D.model.todayStr())];
   if (overdue.length) sub.push(overdue.length + ' overdue');
+  if (today.length) sub.push(today.length + ' in your calendar');
   sub.push(dueToday.length + ' due today', coming.length + ' coming up');
   return { title: 'Today', sub: sub.join(' · '), qa: true, cards: true, body: '<div class="list">' + b + '</div>' };
 }
 function vCards() {
-  var open = D.model.openList(), now = new Date(), hm = D.model.pad2(now.getHours()) + ':' + D.model.pad2(now.getMinutes());
-  var meetings = open.filter(function (i) { return i.meta.type === 'meeting' && D.model.isDay(dueOf(i.meta)); });
-  var meetToday = meetings.filter(function (i) { return D.model.dd(dueOf(i.meta)) === 0; });
-  var nextM = D.model.sortByDue(meetings.filter(function (i) { var d = dueOf(i.meta), n = D.model.dd(d); return n > 0 || (n === 0 && (D.model.timeOf(d) || '23:59') >= hm); }))[0];
+  var open = D.model.openList(), now = D.model.nowStamp(), day = D.model.todayStr();
+  var meetings = D.model.comingEvents().filter(D.model.isMeeting), left = meetings.filter(function (e) { return D.model.evDay(e) === day; }).length;
+  var over = D.model.allEvents().some(function (e) { return D.model.isMeeting(e) && evLastDay(e) === day && evPast(e, now) && e.meta.status !== 'cancelled' && e.meta.response !== 'declined'; });
+  // the next to begin, or else the one that is on now
+  var nextM = meetings.filter(function (e) { return evStart(e) > now; })[0], onM = nextM || meetings[0];
   var inbox = D.model.inboxCount();
   var waiting = open.filter(D.model.isWaiting).sort(function (a, b) { return D.model.age(b) - D.model.age(a); });
   var asks = S.m.asks.notes.length;
   var drafts = S.m.drafts.filter(function (d) { var id = D.model.draftId(d.name); return id && D.model.whereOf(id) === 'open'; }).length;
   var card = function (k, v, vcls, s, act, a) { return '<button type="button" class="card" data-act="' + act + '"' + D.views.dv(act === 'open' ? 'id' : 'v', a) + '><span class="k">' + D.views.esc(k) + '</span><span class="v' + (vcls ? ' ' + vcls : '') + '">' + D.views.esc(v) + '</span><span class="s">' + D.views.esc(s) + '</span></button>'; };
   return '<div class="cards" data-k="cards">' +
-    card('Meetings', meetToday.length ? meetToday.length + ' today' : 'None today', '', nextM ? 'Next: ' + D.model.when(nextM).label + ', ' + D.model.clip(nextM.title, 60) : 'Nothing scheduled', nextM ? 'open' : 'go', nextM ? nextM.id : 'upcoming') +
-    card('Inbox', inbox ? inbox + ' to clarify' : 'Clear', inbox ? 'accent' : '', 'Proposed by your feed skills', 'go', 'inbox') +
+    card('Meetings', (left || 'None') + (over ? ' left' : '') + ' today', '', nextM ? 'Next: ' + D.model.dayLabel(nextM) + ', ' + D.model.clip(nextM.title, 60) : onM ? 'Now: ' + D.model.clip(onM.title, 60) : 'Nothing scheduled', onM ? 'open' : 'go', onM ? onM.id : 'upcoming') +
+    card('Inbox', inbox ? inbox + ' waiting' : 'Clear', inbox ? 'accent' : '', 'From your feed skills', 'go', 'inbox') +
     card('Waiting for', waiting.length + ' open', '', waiting.length ? 'Oldest: ' + (D.model.waitingOn(waiting[0]) || 'someone') + ', ' + D.model.plural(D.model.age(waiting[0]), 'day') : 'Nobody', 'go', 'waiting') +
     card('Agent', D.model.plural(asks, 'request') + ' queued', 'claude', drafts ? D.model.plural(drafts, 'draft') + ' ready to review' : 'No drafts waiting', 'go', 'claude') +
     '</div>';
@@ -70,26 +75,33 @@ function vQuick() {
 /* ===================== change Proposals =====================
    A Relationship with an end still in the Inbox is asked on that Item; every other change has a card of its own. */
 function recId(x) { return x.id || x.meta.id; }
+// what happened to a Meeting that waits: a word for its card, or none when the news came from mail or chat
+function newsBadge(ev, cs) {
+  if (ev.meta.status === 'cancelled') return D.views.badge('Cancelled', 'warn');
+  if (ev.meta.acknowledged === 'no') return D.views.badge('New', 'info');
+  return cs.some(function (c) { return fieldChange(c) && D.model.fromCalendar(ev, c); }) ? D.views.badge('Moved', 'warn') : '';
+}
 function vAckEntry(x) {
-  var id = recId(x), title = x.id ? x.title : x.name, cs = byTime(commentsOf(x).filter(toAck)), undos = D.model.undosOf(x), acts = '';
-  var done = !!x.id && D.model.whereOf(id) !== 'done' && cs.some(function (c) { return c.f.suggests === 'done'; });
+  var id = recId(x), ev = kindOf(id) === 'EV', sel = ev && S.sel === id && S.panel, title = x.id ? x.title : x.name, cs = byTime(commentsOf(x).filter(toAck)), undos = D.model.undosOf(x), acts = '';
+  var done = !!x.id && !ev && D.model.whereOf(id) !== 'done' && cs.some(function (c) { return c.f.suggests === 'done'; });
   undos.forEach(function (u) { acts += D.views.bt(undos.length > 1 ? 'Undo ' + (D.model.CHANGE_WORD[u.field] || u.field).toLowerCase() : 'Undo', 'chg-undo', { id: id, v: u.field, cls: 'sm', attrs: ' aria-label="Undo the ' + D.views.esc((D.model.CHANGE_WORD[u.field] || u.field).toLowerCase()) + ' change: ' + D.views.esc(D.model.clip(title, 60)) + '"' }); });
   if (done) acts += D.views.bt('Mark done', 'cmt-done', { id: id, cls: 'sm', attrs: ' aria-label="Mark done: ' + D.views.esc(D.model.clip(title, 60)) + '"' });
-  return '<div class="row chg" data-k="ack-' + id + '"><div class="lead"><span class="pip" aria-hidden="true"></span></div><div class="body">' +
+  return '<div class="row chg' + (sel ? ' sel' : '') + (ev && S.cur === id ? ' cur' : '') + '" data-k="ack-' + id + '"' + (ev ? ' data-row="' + id + '"' : '') + '><div class="lead"><span class="pip" aria-hidden="true"></span></div><div class="body">' +
     (x.id ? '' : '<div class="meta">' + D.views.esc(D.model.KIND_WORD[kindOf(id)] || '') + '</div>') +
-    '<button type="button" class="t" data-act="open" data-id="' + id + '">' + (x.id ? D.views.typeIc(x) : '') + D.views.esc(title) + '</button>' +
+    '<button type="button" class="t" data-act="open" data-id="' + id + '"' + (sel ? ' aria-current="true"' : '') + '>' + (x.id ? D.views.typeIc(x) : '') + D.views.esc(title) + '</button>' +
+    (ev ? '<div class="meta">' + D.views.esc([D.model.evSpan(x)].concat(D.views.projectsLine(x, {}), peopleOn(x).join(', ') || []).join(' · ')) + '</div>' : '') +
     cs.map(function (c) {
       return '<div class="cmt"><div class="cmt-h"><span>' + D.views.esc(D.views.whenOf(c)) + ' · ' + D.views.esc(D.views.authorOf(c)) + '</span></div>' + D.views.vCmtText(c) +
-        (fieldChange(c) && D.model.fromCalendar(x, c) ? '<div class="hint">Change it in your calendar.</div>' : '') + '</div>';
+        (fieldChange(c) && D.model.fromCalendar(x, c) ? '<div class="hint">If this is wrong, change it in your calendar.</div>' : '') + '</div>';
     }).join('') +
-    '</div><div class="right">' + D.views.bt('Acknowledged', 'cmt-ack', { id: id, cls: 'primary sm', attrs: ' aria-label="Acknowledged: ' + D.views.esc(D.model.clip(title, 60)) + '"' }) + acts + '<span class="id">' + id + '</span></div></div>';
+    '</div><div class="right">' + (ev ? newsBadge(x, cs) : '') + D.views.bt('Acknowledged', 'cmt-ack', { id: id, cls: 'primary sm', attrs: ' aria-label="Acknowledged: ' + D.views.esc(D.model.clip(title, 60)) + '"' }) + acts + '<span class="id">' + id + '</span></div></div>';
 }
 function relName(id) { return kindOf(id) === 'T' ? id : (D.model.labelOf(id) || id); }
 function relQuestion(c) {
   var r = D.model.relOf(c);
   if (!r) return 'Relate ' + c.a + ' and ' + c.b + '?';
   var a = relName(r.from), b = relName(r.to);
-  return { related: 'Are these 2 related?', concerns: 'Does ' + a + ' concern ' + b + '?', owns: 'Does ' + a + ' own ' + b + '?', uses: 'Does ' + a + ' use ' + b + '?' }[r.type] || 'Relate ' + a + ' and ' + b + '?';
+  return { related: 'Are these 2 related?', concerns: 'Does ' + a + ' concern ' + b + '?', owns: 'Does ' + a + ' own ' + b + '?', prepares: 'Does ' + a + ' prepare for ' + b + '?', uses: 'Does ' + a + ' use ' + b + '?' }[r.type] || 'Relate ' + a + ' and ' + b + '?';
 }
 function vWhy(c) { return c.why ? '<div class="why">Why: ' + D.views.esc(c.why) + '</div>' : ''; }
 function vSeen(c) {
@@ -100,6 +112,10 @@ function vSeen(c) {
 function vEnd(id) {
   var k = kindOf(id), label = D.model.labelOf(id), kind = D.model.KIND_WORD[k] || k, desc = '', sub = '';
   if (k === 'T') { var t = D.model.item(id); if (t) { kind = TYPE_NAME[t.meta.type] || TYPE_NAME.task; desc = D.model.firstLine(t); if (D.model.whereOf(id) === 'done') sub = 'done'; else if (D.model.whereOf(id) === 'inbox') sub = 'in the inbox'; } }
+  else if (k === 'EV') {
+    var ev = D.model.event(id);
+    if (ev) { kind = D.model.EV_WORD[ev.meta.kind] || kind; desc = D.model.firstLine(ev); sub = D.model.evSpan(ev) + (ev.meta.status === 'cancelled' ? ' · cancelled' : ''); }
+  }
   else if (k === 'P') { var p = D.model.personById(id); if (p) { sub = [p.meta.title, p.meta.company].filter(Boolean).join(', '); desc = D.model.firstLine(p); } }
   else { var e = D.model.entById(id); if (e) desc = D.model.firstLine(e); }
   return '<div class="end" data-k="end-' + id + '"><div class="k">' + D.views.esc(kind) + (sub ? ' · ' + D.views.esc(sub) : '') + ' <span class="id">' + id + '</span></div>' +
@@ -148,12 +164,13 @@ function vItemChanges(id) {
   }).join('');
 }
 function viewInbox() {
-  var l = D.model.inboxList(), cs = D.model.changeCards(), ak = D.model.ackItems(), r = D.model.lastRefresh();
-  var body = D.views.vSec('triage', 'To clarify', D.views.rowsOf(l), { hint: 'oldest first', empty: cs.length || ak.length ? 'No new items to clarify.' : 'Inbox zero. Nothing is waiting to be clarified.' });
+  var l = D.model.inboxList(), cs = D.model.changeCards(), evs = D.model.newEvents(), ak = D.model.ackItems(), r = D.model.lastRefresh();
+  var body = D.views.vSec('triage', 'To clarify', D.views.rowsOf(l), { hint: 'oldest first', empty: cs.length || ak.length || evs.length ? 'No new items to clarify.' : 'Inbox zero. Nothing is waiting to be clarified.' });
+  if (evs.length) body += D.views.vSec('calnew', 'New in your calendar', evs.map(vAckEntry), { hint: 'new, moved and cancelled meetings', link: evs.length > 1 ? D.views.bt('Acknowledge all', 'ev-ack-all', { cls: 'sm' }) : '' });
   if (ak.length) body += D.views.vSec('acks', 'New comments', ak.map(vAckEntry), { hint: 'news on items you track' });
   if (cs.length) body += D.views.vSec('changes', 'Changes', cs.map(vChange), { hint: 'relationships, people involved, new people and Priority people' });
   return {
-    title: 'Inbox', sub: D.model.plural(l.length + cs.length, 'proposal') + (ak.length ? ' · ' + D.model.plural(ak.length, 'item') + ' with new comments' : '') + (r ? ' · last run ' + r : ''),
+    title: 'Inbox', sub: D.model.plural(l.length + cs.length, 'proposal') + (evs.length ? ' · ' + D.model.plural(evs.length, 'meeting') + ' to acknowledge' : '') + (ak.length ? ' · ' + D.model.plural(ak.length, 'item') + ' with new comments' : '') + (r ? ' · last run ' + r : ''),
     body: '<div class="list">' + body + '</div>'
   };
 }
@@ -216,8 +233,8 @@ function viewWaiting() {
 function viewUpcoming() {
   var list = D.model.openList().filter(function (i) { return D.model.isDay(dueOf(i.meta)) && i.meta.type !== 'fyi'; });
   var overdue = D.model.sortByDue(list.filter(function (i) { return isOverdue(i, D.model.todayStr()); }));
-  var days = {}, order = [];
-  D.model.sortByDue(list.filter(function (i) { return D.model.dd(dueOf(i.meta)) >= 0; })).forEach(function (i) { var k = i.meta['due-date']; if (!days[k]) { days[k] = []; order.push(k); } days[k].push(i); });
+  var days = {}, order = [], events = D.model.comingEvents(), dated = list.filter(function (i) { return D.model.dd(dueOf(i.meta)) >= 0; });
+  D.model.sortByDay(dated.concat(events)).forEach(function (x) { var k = kindOf(x.id) === 'EV' ? D.model.evDay(x) : x.meta['due-date']; if (!days[k]) { days[k] = []; order.push(k); } days[k].push(x); });
   var b = '';
   if (overdue.length) b += D.views.vSec('u-overdue', 'Overdue', D.views.rowsOf(overdue, { snooze: true }));
   order.forEach(function (k) {
@@ -226,9 +243,8 @@ function viewUpcoming() {
   });
   var undated = D.model.nextList().filter(function (i) { return !D.model.isDay(dueOf(i.meta)); }).length;
   if (undated) b += D.views.vSec('u-nodate', 'No date', [], { count: '', hint: D.model.plural(undated, 'action') + ' with no due date', link: D.views.lk('Open Next actions', 'go', { v: 'next' }) });
-  if (!b) b = D.views.vSec('u-none', 'Nothing dated', [], { count: '', empty: 'Nothing has a due date yet.' });
-  var future = list.filter(function (i) { return D.model.dd(dueOf(i.meta)) >= 0; }).length;
-  return { title: 'Upcoming', sub: D.model.plural(future, 'dated item') + ' and meetings, by day', body: '<div class="list">' + b + '</div>' };
+  if (!b) b = D.views.vSec('u-none', 'Nothing dated', [], { count: '', empty: 'Nothing is due, and nothing is in your calendar.' });
+  return { title: 'Upcoming', sub: D.model.plural(dated.length, 'dated item') + ' and ' + D.model.plural(events.length, 'event') + ', by day', body: '<div class="list">' + b + '</div>' };
 }
 function viewFyi() {
   var l = D.model.sortItems(D.model.openList().filter(function (i) { return i.meta.type === 'fyi'; }));

@@ -66,7 +66,7 @@ function pinned(d) {
 // The upgraded copy is a new folder, so the one given stays as it was.
 function upgraded(d) {
   const up = (...args) => {
-    const r = spawnSync(process.execPath, [CLI, 'upgrade', ...args, '--dir', d], { encoding: 'utf8' });
+    const r = spawnSync(process.execPath, [CLI, 'upgrade', ...args, '--dir', d], { encoding: 'utf8', env: { ...process.env, DISCERN_NOW: NOW } });
     const json = r.status === 0 || r.status === 2 ? JSON.parse(r.stdout) : null;
     if (!json || (r.status === 2 && !json.stopped)) throw new Error(`upgrade ${args.join(' ')} failed on ${d}: ${r.stdout}${r.stderr}`);
     return json;
@@ -200,7 +200,7 @@ test('every feed skill command refuses a folder in another Format with exit 2, a
     [['who', 'ihartley']],
     [['local', '2026-10-24T09:00:00Z']],
     [['add', 'outlook-mail'], [draft()]],
-    [['meetings'], [event()]],
+    [['events', 'outlook-calendar'], [event()]],
     [['ignore'], [{ 'feed-key': 'mail|Bake-off Friday sign-up', reason: 'social' }]],
     [['comment', 'T-0028', '--author', 'email', 'Print order moved']],
     [['ref', 'T-0020', 'cal|2026-10-23|fable range 2027 – go/no-go']],
@@ -260,7 +260,7 @@ test('mail matching: short subjects, ambiguity, notices, waiting and replies (E1
   assert.equal(by.E1.outcome, 'new');
   assert.equal(by.E1.who, null);
   assert.equal(by.E2.outcome, 'ambiguous');
-  assert.deepEqual(by.E2.ids.sort(), ['T-0013', 'T-0030']);
+  assert.deepEqual(by.E2.ids.sort(), ['EV-0002', 'T-0030']);
   assert.equal(by.E3.outcome, 'drop');
   assert.equal(by.E4.outcome, 'waiting');
   assert.deepEqual(by.E4.ids, ['T-0022']);
@@ -283,11 +283,52 @@ test('a mail on a tracked Meeting\'s thread that asks for or promises work is a 
   const r = run(folder(), ['match'], [{ key: 'm', scheme: 'mail', subject: 'Re: Management review – Q3 2026', sender: 'oliver.pemberton@pennywhistle.example' }]);
   const m = r.json[0];
   assert.equal(m.outcome, 'open');
-  assert.deepEqual(m.ids, ['T-0013']);
-  assert.match(m.action, /ask, a commitment or a material change \(a new agenda, a pre-read\)[^;]*new Task related to T-0013, due before it starts \(2026-10-22 10:00\)/);
-  assert.match(m.action, /new place is a Comment to acknowledge on T-0013; a new attendee is one of its people involved: discern change T-0013 --author <your word> --field people-involved /);
-  assert.match(m.action, /new time or a cancellation[^;]*nothing: the calendar keeps T-0013 in step/);
+  assert.deepEqual(m.ids, ['EV-0002']);
+  assert.match(m.action, /ask, a commitment or a material change \(a new agenda, a pre-read\)[^;]*new Task related to EV-0002, due before it starts \(2026-10-22 10:00\)/);
+  assert.match(m.action, /new place is a Comment to acknowledge on EV-0002; a new attendee is one of its people involved: discern change EV-0002 --author <your word> --field people-involved /);
+  assert.match(m.action, /new time or a cancellation[^;]*nothing: the calendar keeps EV-0002 in step/);
   assert.doesNotMatch(m.action, /unless it adds an ask/);
+});
+
+test('a message about a Meeting that is past, cancelled or archived is a new Task related to it, with nothing due before it starts and nothing to reopen', () => {
+  const on = (n, start, status = 'scheduled') => tracked(n, `kind: meeting; start-datetime: ${start}; status: ${status}`, `feed-key: mail|Event ${n}`, `feed-key: cal|${start.slice(0, 10)}|event ${n}`, `feed-key: teams|chat${n}@thread.v2|*`);
+  const d = calendar([...on(10, '2026-10-12 15:30'), ...on(11, '2026-10-12 17:00'), ...on(12, '2026-10-14 10:00', 'cancelled')], on(13, '2026-09-01 10:00'));
+  const r = run(d, ['match'], [10, 11, 12, 13].map(n => ({ key: n, scheme: 'mail', subject: `Re: Event ${n}`, sender: 'oliver.pemberton@pennywhistle.example' })));
+  assert.deepEqual(r.json.map(m => [m.outcome, ...m.ids]), [['open', 'EV-0010'], ['open', 'EV-0011'], ['open', 'EV-0012'], ['archived', 'EV-0013']]);
+  r.json.forEach(m => assert.match(m.action, new RegExp(`a new Task related to ${m.ids[0]}([,;]|$)`)));
+  assert.match(r.json[1].action, /due before it starts \(2026-10-12 17:00\)/);
+  for (const n of [0, 2, 3]) assert.doesNotMatch(r.json[n].action, /before it starts/);
+  assert.doesNotMatch(r.json[3].action, /reopen/);
+  // a message in its chat, and what the user sent
+  const [chat, old, ask] = run(d, ['match'], [{ scheme: 'teams', chat: '19:chat11@thread.v2', message: '1' }, { scheme: 'teams', chat: '19:chat13@thread.v2', message: '1' },
+    { scheme: 'mail', pass: 'ask', subject: 'Event 13', when: '2026-10-09T10:00:00Z' }]).json;
+  assert.deepEqual([chat.outcome, ...chat.ids], ['related', 'EV-0011']);
+  assert.match(chat.action, /^same topic as EV-0011: .*a new Task related to EV-0011, due before it starts \(2026-10-12 17:00\)/);
+  assert.doesNotMatch(chat.action, /--field <due-date|suggests done/);
+  assert.equal(old.outcome, 'new', 'an archived Meeting\'s chat may be about anything by now');
+  assert.equal(ask.action, 'drop');
+});
+
+test('a thread held by both a Meeting and an Item is news on the Item, and a Meeting is never offered a Due date, a status or being finished', () => {
+  const d = calendar(tracked(10, 'kind: meeting; start-datetime: 2026-10-14 10:00; status: scheduled', 'feed-key: mail|Goods-in walkthrough'));
+  // the Task an ask on the Meeting's thread makes has the thread's key too
+  const r = run(d, ['add', 'outlook-mail'], [draft({ title: 'Book the bay', 'feed-keys': ['mail|Goods-in walkthrough'] })]);
+  assert.equal(r.code, 0, r.out);
+  assert.match(run(d, ['add', 'outlook-mail'], [draft({ title: 'Again', 'feed-keys': ['mail|Goods-in walkthrough'] })]).json.error, /duplicate/);
+  fs.writeFileSync(path.join(d, 'TASKS.md'), read(d, 'TASKS.md').trimEnd() + '\n' + read(d, 'INBOX.md').split(/\r?\n(?=- )/).find(x => /T-0034/.test(x)).trimEnd() + '\n');
+  const m = run(d, ['match'], [{ scheme: 'mail', subject: 'RE: Goods-in walkthrough', sender: 'oliver.pemberton@pennywhistle.example' }]).json[0];
+  assert.equal(m.outcome, 'open');
+  assert.deepEqual(m.ids.sort(), ['EV-0010', 'T-0034']);
+  assert.match(m.action, /discern change T-0034 --author email --sender "Oliver Pemberton" --field <due-date/);
+  assert.match(m.action, /about EV-0010 is assessed as a new Task related to EV-0010, due before it starts \(2026-10-14 10:00\)/);
+  assert.doesNotMatch(m.action, /whichever/);
+});
+
+test('a Focus block or Personal Event is never matched, by its title or by a feed key', () => {
+  const on = (n, kind) => tracked(n, `kind: ${kind}; start-datetime: 2026-10-14 10:00; status: scheduled`, `feed-key: mail|Event ${n}`, `feed-key: cal|2026-10-14|event ${n}`, `feed-key: teams|chat${n}@thread.v2|*`);
+  const d = calendar([...on(10, 'personal'), ...on(11, 'focus')], on(12, 'personal'));
+  const r = run(d, ['match'], [10, 11, 12].flatMap(n => [{ scheme: 'mail', subject: `Event ${n}`, 'meeting-date': '2026-10-14' }, { scheme: 'teams', chat: `19:chat${n}@thread.v2`, message: '1', subject: `Event ${n}`, 'meeting-date': '2026-10-14' }]));
+  assert.deepEqual(r.json.map(m => [m.outcome, ...m.ids]), Array(6).fill(['new']));
 });
 
 test('an ask ambiguous between a Meeting and another Item may update the other Item, but about the Meeting it is a new Task related to it (E2)', () => {
@@ -295,23 +336,25 @@ test('an ask ambiguous between a Meeting and another Item may update the other I
   const e2 = r.json[0];
   assert.equal(e2.outcome, 'ambiguous');
   assert.match(e2.action, /plainly continues T-0030, it is news on it: a new Due date, status or person with discern change T-0030 --author email --sender "Oliver Pemberton" --field <due-date, due-time, status, waiting-on or people-involved>/);
-  assert.match(e2.action, /about T-0013 is assessed as a new Task related to T-0013[^;]*name T-0013, T-0030 in its description/);
-  assert.doesNotMatch(e2.action, /one of T-00\d\d, T-00\d\d/);
+  assert.match(e2.action, /about EV-0002 is assessed as a new Task related to EV-0002[^;]*name (EV-0002, T-0030|T-0030, EV-0002) in its description/);
+  assert.doesNotMatch(e2.action, /one of (T|EV)-00\d\d, (T|EV)-00\d\d/);
 });
 
-test('an ask on the thread of a Meeting still in the Inbox is a new Task related to it, not an update to it', () => {
-  const r = run(folder(), ['match'], [{ key: 'm', scheme: 'mail', subject: 'RE: Mk4 FAI – Tue 20 Oct', sender: 'declan.moss@stageworks.example' }]);
+test('an ask on the thread of a Meeting waiting in the Inbox as new is a new Task related to it, not an update to it', () => {
+  const d = folder();
+  fs.writeFileSync(path.join(d, 'CALENDAR.md'), read(d, 'CALENDAR.md').replace(/^(- EV-0006 [^\n{]*\{)/m, '$1acknowledged: no; '));
+  const r = run(d, ['match'], [{ key: 'm', scheme: 'mail', subject: 'RE: Mk4 FAI – Tue 20 Oct', sender: 'declan.moss@stageworks.example' }]);
   const m = r.json[0];
-  assert.equal(m.outcome, 'inbox');
-  assert.deepEqual(m.ids, ['T-0029']);
-  assert.match(m.action, /ask, a commitment or a material change[^;]*new Task related to T-0029, due before it starts \(2026-10-20 10:30\)/);
+  assert.equal(m.outcome, 'open');
+  assert.deepEqual(m.ids, ['EV-0006']);
+  assert.match(m.action, /ask, a commitment or a material change[^;]*new Task related to EV-0006, due before it starts \(2026-10-20 10:30\)/);
   assert.doesNotMatch(m.action, /unless it adds an ask/);
 });
 
 test('a calendar candidate is never the user\'s own message, even when the user organises the event and is passed as its sender', () => {
   const r = run(folder(), ['match'], [
     { key: 'prep', scheme: 'cal', subject: 'Supplier quality day', date: '2026-10-28', suffix: 'prep', sender: 'imogen.hartley@pennywhistle.example' },
-    { key: 'event', scheme: 'cal', subject: 'Supplier quality day', date: '2026-10-28', 'event-id': 'AAMk-sqd', sender: 'imogen.hartley@pennywhistle.example' },
+    { key: 'actions', scheme: 'cal', subject: 'Supplier quality day', date: '2026-10-28', suffix: 'actions', sender: 'imogen.hartley@pennywhistle.example' },
   ]);
   for (const x of r.json) {
     assert.equal(x.from_user, undefined, x.key);
@@ -401,151 +444,487 @@ test('teams matching: legacy and new refs, containers by prefix (E19)', () => {
   assert.equal(by.new.outcome, 'new');
 });
 
-test('calendar matching: tracked, moved, cancelled (E20, E21)', () => {
+test('calendar matching: only what comes from an event is matched, by its feed key with a suffix, and the events themselves go to discern events (E20, E21, E26)', () => {
   const d = folder();
+  fs.writeFileSync(path.join(d, 'TASKS.md'), read(d, 'TASKS.md').replace(/^(- \[ \] T-0032 [^\n]*\n(?: {2}[^\n]*\n)*)/m, '$1  - feed-key: cal|2026-10-20|mk4 fai – tue 20 oct|minutes\n'));
   const r = run(d, ['match'], [
-    { key: 'E20', scheme: 'cal', subject: 'Mk4 FAI – Tue 20 Oct', start: { dateTime: '2026-10-20T10:30:00', timeZone: 'Europe/London' } },
-    { key: 'E21', scheme: 'cal', subject: 'Fable Range 2027 – go/no-go', date: '2026-10-23', 'event-id': 'AAMkAGI-fable-gonogo-1021' },
-    { key: 'cancel', scheme: 'cal', subject: 'Canceled: Management review – Q3 2026', date: '2026-10-22', cancelled: true },
-    { key: 'new', scheme: 'cal', subject: 'Calibration review', date: '2026-10-26' },
-  ]);
-  const by = Object.fromEntries(r.json.map(x => [x.key, x]));
-  assert.equal(by.E20.outcome, 'inbox');
-  assert.deepEqual(by.E20.ids, ['T-0029']);
-  assert.equal(by.E21.outcome, 'moved');
-  assert.equal(by.E21.to, '2026-10-23');
-  assert.match(by.E21.action, /discern ref T-0020 "cal\|2026-10-23\|fable range 2027 – go\/no-go"/);
-  assert.equal(by.cancel.outcome, 'cancelled');
-  assert.deepEqual(by.cancel.ids, ['T-0013']);
-  assert.equal(by.new.outcome, 'new');
-});
-
-test('calendar matching: a free event is a Meeting only when tracked and declined, and never gets prep or an invite (E26)', () => {
-  const d = folder();
-  const r = run(d, ['match'], [
-    { key: 'tracked', scheme: 'cal', subject: 'Imogen / Oliver 1:1', start: { dateTime: '2026-10-13T16:00:00', timeZone: 'Europe/London' }, 'event-id': 'AAMkAGI-imogen-oliver-1013', free: true },
-    { key: 'untracked', scheme: 'cal', subject: 'Lunch and learn: laser cutter safety', date: '2026-10-14', 'event-id': 'AAMkAGI-lunch-learn-1014', free: true },
-    { key: 'prep', scheme: 'cal', subject: 'Imogen / Oliver 1:1', date: '2026-10-13', suffix: 'prep', free: true },
-    { key: 'invite', scheme: 'cal', subject: 'Lunch and learn: laser cutter safety', date: '2026-10-14', suffix: 'invite', free: true },
+    { key: 'had', scheme: 'cal', subject: 'Mk4 FAI – Tue 20 Oct', start: { dateTime: '2026-10-20T10:30:00', timeZone: 'Europe/London' }, suffix: 'minutes' },
+    { key: 'new', scheme: 'cal', subject: 'Mk4 FAI – Tue 20 Oct', date: '2026-10-20', suffix: 'transcript-1' },
   ]);
   assert.equal(r.code, 0, r.out);
-  const by = Object.fromEntries(r.json.map(x => [x.key, x]));
-  assert.equal(by.tracked.outcome, 'open');
-  assert.deepEqual(by.tracked.ids, ['T-0018']);
-  assert.deepEqual(by.tracked.refs, [], 'nothing to write for a free event');
-  assert.match(by.tracked.action, /declined/);
-  assert.match(by.tracked.action, /every pass/);
-  for (const k of ['untracked', 'prep', 'invite']) {
-    assert.equal(by[k].outcome, 'drop', k);
-    assert.deepEqual(by[k].refs, [], k);
-    assert.match(by[k].action, /^drop/, k);
+  assert.deepEqual(r.json.map(x => [x.key, x.outcome, ...x.ids]), [['had', 'open', 'T-0032'], ['new', 'new']]);
+  assert.deepEqual(r.json[1].refs, ['cal|2026-10-20|mk4 fai – tue 20 oct|transcript-1']);
+  // the event itself, however it stands
+  for (const o of [{}, { 'event-id': 'AAMkAGI-fable-gonogo-1021' }, { cancelled: true }, { free: true }]) {
+    const x = run(d, ['match'], [{ key: 'E20', scheme: 'cal', subject: 'Mk4 FAI – Tue 20 Oct', date: '2026-10-20', ...o }]);
+    assert.equal(x.code, 1, x.out);
+    assert.match(x.json.error, /item E20: .*suffix.*discern events <feed>/);
+    assert.doesNotMatch(x.json.error, /FAI/);
   }
 });
 
 const event = (o = {}) => ({ subject: 'Calibration review', start: { dateTime: '2026-10-14T09:00:00', timeZone: 'UTC' },
   'event-id': 'AAMkAGI-calibration-1014', organizer: 'declan.moss@pennywhistle.example', 'organizer-name': 'Declan Moss', ...o });
-
-test('meetings drops a free event the user hasn\'t declined, writing nothing, and keeps a free declined one in step (E26)', () => {
-  const d = folder();
-  const before = read(d, 'TASKS.md');
-  const evs = [
-    event({ subject: 'Imogen / Oliver 1:1', start: { dateTime: '2026-10-13T16:00:00', timeZone: 'Europe/London' }, 'event-id': 'AAMkAGI-imogen-oliver-1013', free: true }),
-    event({ subject: 'Lunch and learn: laser cutter safety', 'event-id': 'AAMkAGI-lunch-learn-1014', free: true }),
-  ];
-  const r = run(d, ['meetings'], evs);
+const USER_ADDRESS = 'imogen.hartley@pennywhistle.example';
+const london = (t) => ({ dateTime: `${t}:00`, timeZone: 'Europe/London' });
+// one the user made, with no one else in it
+const mine = (subject, start, end, id, o = {}) => ({ subject, start: london(start), end: london(end), 'event-id': id, organizer: USER_ADDRESS, 'organizer-name': 'Imogen Hartley', 'is-organizer': true, attendees: [], ...o });
+// a folder whose calendar files hold only these lines, with no Relationship to any other Event
+function calendar(lines = [], archive = []) {
+  const d = clean();
+  fs.writeFileSync(path.join(d, 'RELATIONSHIPS.md'), read(d, 'RELATIONSHIPS.md').replace(/^- .*\bEV-.*\r?\n/gm, ''));
+  fs.writeFileSync(path.join(d, 'CALENDAR.md'), ['# Calendar', '<!-- next-id: 50 -->', '', ...lines, ''].join('\n'));
+  fs.writeFileSync(path.join(d, 'CALENDAR-ARCHIVE.md'), ['# Calendar archive', '', ...archive, ''].join('\n'));
+  return d;
+}
+const tracked = (n, meta, ...subs) => [`- EV-00${n} Event ${n} {${meta}}`, ...subs.map(s => `  - ${s}`)];
+const meeting = (n, o = '') => tracked(n, `kind: meeting; start-datetime: 2026-10-14 10:00; end-datetime: 2026-10-14 11:00; status: scheduled; response: accepted${o}; feed: outlook-calendar`,
+  'origin: Calendar', `feed-key: cal|2026-10-14|event ${n}`, `feed-key: calid|id-${n}`);
+const row = (n, o = {}) => event({ subject: `Event ${n}`, start: london('2026-10-14T10:00'), end: london('2026-10-14T11:00'), 'event-id': `id-${n}`, ...o });
+const events = (d, rows, ...more) => {
+  const r = run(d, ['events', 'outlook-calendar', ...more], rows);
   assert.equal(r.code, 0, r.out);
-  assert.deepEqual(r.json, { added: [], moved: [], cancelled: [], unchanged: [], dropped: ['Imogen / Oliver 1:1', 'Lunch and learn: laser cutter safety'] });
-  assert.equal(read(d, 'TASKS.md'), before, 'no calid feed key, no new item, no counter change');
-  const declined = run(d, ['meetings'], [event({ subject: 'Weekly QA sync', start: { dateTime: '2026-10-15T09:00:00', timeZone: 'Europe/London' }, 'event-id': 'AAMkAGI-weekly-qa-sync-1015', free: true, declined: true })]);
-  assert.deepEqual(declined.json.cancelled, [{ id: 'T-0031', title: 'Cancelled: Weekly QA sync' }]);
-  assert.deepEqual(declined.json.dropped, []);
+  const c = run(d, ['check']);
+  assert.equal(c.code, 0, c.out);
+  return r.json;
+};
+const NOTHING = { added: [], moved: [], cancelled: [], back: [], gone: [], to_read: [], changed: 0, unchanged: 0, excluded: 0, personal: { added: 0, changed: 0, gone: 0 } };
+const eventBlock = (d, id, f = 'CALENDAR.md') => {
+  const ls = read(d, f).split(/\r?\n/), i = ls.findIndex(l => l.startsWith(`- ${id} `));
+  let j = i + 1;
+  while (i >= 0 && /^ /.test(ls[j] || '')) j++;
+  return i < 0 ? '' : ls.slice(i, j).join('\n');
+};
+
+test('events puts a new Meeting in CALENDAR.md, waiting to be acknowledged, at its local start', () => {
+  const d = folder(), before = snapshot(d);
+  const r = events(d, [event({ end: { dateTime: '2026-10-14T10:00:00', timeZone: 'UTC' }, 'web-link': 'https://outlook.example/1' })]);
+  assert.deepEqual(r, { ...NOTHING, added: [{ id: 'EV-0012', title: 'Calibration review', kind: 'meeting', start: '2026-10-14 10:00' }],
+    to_read: [{ id: 'EV-0012', 'event-id': 'AAMkAGI-calibration-1014', start: '2026-10-14 10:00' }, { id: 'EV-0008', 'event-id': 'AAMkAGI-brightmark-retest-1104', start: '2026-10-14 11:00' }] });
+  assert.equal(eventBlock(d, 'EV-0012'), ['- EV-0012 Calibration review {kind: meeting; start-datetime: 2026-10-14 10:00; end-datetime: 2026-10-14 11:00; status: scheduled; people-involved: Declan Moss; acknowledged: no; feed: outlook-calendar}',
+    '  - origin: Calendar "Calibration review" organised by Declan Moss', '  - link: [Outlook event](https://outlook.example/1)',
+    '  - feed-key: cal|2026-10-14|calibration review', '  - feed-key: calid|AAMkAGI-calibration-1014'].join('\n'));
+  assert.match(read(d, 'CALENDAR.md'), /<!-- next-id: 13 -->/);
+  const after = snapshot(d);
+  assert.deepEqual(Object.keys(after).filter(f => JSON.stringify(after[f]) !== JSON.stringify(before[f])), ['CALENDAR.md']);
+});
+
+test('events works out each one\'s kind from who is in it, and only a new Meeting waits', () => {
+  const d = calendar();
+  const r = events(d, [
+    mine('Dinner', '2026-10-14T19:00', '2026-10-14T20:00', 'i1'),
+    mine('PREP: audit', '2026-10-14T09:00', '2026-10-14T09:30', 'i2'),
+    mine('Focus time', '2026-10-14T13:00', '2026-10-14T14:00', 'i3', { attendees: [USER_ADDRESS.toUpperCase()] }),
+    mine('Prepare dinner', '2026-10-14T17:00', '2026-10-14T18:00', 'i4'),
+    mine('Drinks', '2026-10-15T19:00', '2026-10-15T20:00', 'i5', { attendees: ['someone@home.example'] }),
+    event({ subject: 'Focus on quality', 'event-id': 'i6' }),
+  ]);
+  assert.deepEqual(r.added.map(a => [a.id, a.kind]), [['EV-0051', 'focus'], ['EV-0052', 'focus'], ['EV-0054', 'meeting'], ['EV-0055', 'meeting']]);
+  assert.deepEqual(r.personal, { added: 2, changed: 0, gone: 0 });
+  assert.deepEqual(read(d, 'CALENDAR.md').split('\n').filter(l => /acknowledged: no/.test(l)).map(l => l.slice(2, 9)), ['EV-0054', 'EV-0055']);
+  assert.match(eventBlock(d, 'EV-0050'), /^- EV-0050 Dinner \{kind: personal; start-datetime: 2026-10-14 19:00; end-datetime: 2026-10-14 20:00; status: scheduled; feed: outlook-calendar\}\n  - origin: Calendar\n/);
+  // the user organises Drinks, so has accepted it and isn't among the people of their own Meeting
+  assert.match(eventBlock(d, 'EV-0054'), /^- EV-0054 Drinks \{[^}]*response: accepted; acknowledged: no;/);
+  assert.match(eventBlock(d, 'EV-0054'), /organised by Imogen Hartley/);
+});
+
+test('a second run of events with the same input writes nothing, whatever each one is', () => {
+  const d = calendar([...meeting(10), ...meeting(11), ...meeting(12), ...meeting(13)]);
+  const rows = [row(10, { start: london('2026-10-16T10:00'), end: london('2026-10-16T11:00') }), row(11, { subject: 'Canceled: Event 11', cancelled: true }), row(12, { subject: 'Renamed' }),
+    event(), mine('Dinner', '2026-10-14T19:00', '2026-10-14T20:00', 'i1'), mine('Half term', '2026-10-19T00:00', '2026-10-24T00:00', 'i2', { 'all-day': true }),
+    event({ subject: 'Away day', 'event-id': 'i3', 'show-as': 'free' }), event({ subject: 'Old news', 'event-id': 'i4', cancelled: true })];
+  const first = events(d, rows, '--whole-window');
+  assert.deepEqual([first.added.length, first.moved.length, first.cancelled.length, first.gone.length, first.changed, first.personal.added], [2, 1, 1, 1, 1, 2]);
+  const before = snapshot(d);
+  assert.deepEqual(events(d, rows, '--whole-window'), { ...NOTHING, to_read: first.to_read, unchanged: 5 });
+  assert.deepEqual(snapshot(d), before);
+});
+
+test('events gives a moved Meeting its new time and title, with a Comment to acknowledge for its start', () => {
+  const d = folder();
+  const r = events(d, [event({ subject: 'Fable Range 2027 – go/no-go', start: london('2026-10-23T14:00'), end: london('2026-10-23T15:00'), 'event-id': 'AAMkAGI-fable-gonogo-1021' })]);
+  assert.deepEqual(r.moved, [{ id: 'EV-0004', title: 'Fable Range 2027 – go/no-go', from: '2026-10-21 14:00', to: '2026-10-23 14:00' }]);
+  assert.deepEqual(r.added, []);
+  const b = eventBlock(d, 'EV-0004');
+  assert.match(b, /^- EV-0004 Fable Range 2027 – go\/no-go \{kind: meeting; start-datetime: 2026-10-23 14:00; end-datetime: 2026-10-23 15:00; status: scheduled; people-involved: Hattie Lindqvist, Saoirse Gallagher; projects: PRJ-0001; feed: outlook-calendar\}/);
+  assert.match(b, /description: Decide whether wave 1/);
+  assert.match(b, /feed-key: cal\|2026-10-21\|fable range/, 'its old key stays');
+  assert.match(b, /feed-key: cal\|2026-10-23\|fable range/);
+  assert.match(b, /\n  - comment: \{added-datetime: 2026-10-12 16:00; author: calendar; acknowledged: no; changed: start-datetime; from: 2026-10-21 14:00; to: 2026-10-23 14:00\}\n    Moved in the calendar\./);
+  assert.equal(b.match(/author: calendar/g).length, 1);
+});
+
+test('events gives a Meeting that turns all-day a Comment for each of start-datetime and start-date', () => {
+  const d = calendar(meeting(10));
+  events(d, [row(10, { start: london('2026-10-14T00:00'), end: london('2026-10-15T00:00'), 'all-day': true })]);
+  const b = eventBlock(d, 'EV-0010');
+  assert.match(b, /\{kind: meeting; start-date: 2026-10-14; status: scheduled;/);
+  assert.match(b, /changed: start-datetime; from: 2026-10-14 10:00/);
+  assert.match(b, /changed: start-date;.* to: 2026-10-14\}/);
+});
+
+test('events updates an end, a title or a response with no Comment, and keeps what is the user\'s', () => {
+  const d = calendar([...meeting(10, '; people-involved: Meera Ilangovan'), '  - description: Mine', ...meeting(11)]);
+  const r = events(d, [row(10, { end: london('2026-10-14T12:30') }), row(11, { subject: 'New {name}\nfor it', response: 'tentative' })]);
+  assert.deepEqual(r, { ...NOTHING, changed: 2 });
+  assert.match(eventBlock(d, 'EV-0010'), /end-datetime: 2026-10-14 12:30; .*people-involved: Meera Ilangovan;/);
+  assert.match(eventBlock(d, 'EV-0010'), /description: Mine/);
+  assert.match(eventBlock(d, 'EV-0011'), /^- EV-0011 New name for it \{.*response: tentative;/);
+  ['event 11', 'new name for it'].forEach(t => assert.ok(eventBlock(d, 'EV-0011').includes(`feed-key: cal|2026-10-14|${t}`), t));
+  assert.doesNotMatch(read(d, 'CALENDAR.md'), /comment:/);
+});
+
+test('events marks a cancelled Meeting cancelled with a Comment to acknowledge, puts it back when it is on again, and adds no untracked cancelled one', () => {
+  const d = calendar([...meeting(10), ...tracked(11, 'kind: focus; start-datetime: 2026-10-14 10:00; status: scheduled; feed: outlook-calendar', 'feed-key: calid|id-11')]);
+  const r = events(d, [row(10, { subject: 'Canceled: Event 10', cancelled: true, 'show-as': 'free', attendees: [] }),
+    mine('Event 11', '2026-10-14T10:00', '2026-10-14T11:00', 'id-11', { cancelled: true }), event({ cancelled: true })]);
+  assert.deepEqual(r, { ...NOTHING, cancelled: [{ id: 'EV-0010', title: 'Event 10' }, { id: 'EV-0011', title: 'Event 11' }] });
+  assert.match(eventBlock(d, 'EV-0010'), /^- EV-0010 Event 10 \{.*status: cancelled;[^]*author: calendar; acknowledged: no\}\n    Found cancelled\./);
+  assert.match(eventBlock(d, 'EV-0011'), /status: cancelled/);
+  assert.doesNotMatch(eventBlock(d, 'EV-0011'), /comment/);
+  assert.doesNotMatch(read(d, 'CALENDAR.md'), /Calibration/);
+  assert.deepEqual(events(d, [row(10)]).back, [{ id: 'EV-0010', title: 'Event 10' }]);
+  assert.match(eventBlock(d, 'EV-0010'), /status: scheduled;[^]*author: calendar; acknowledged: no\}\n    Back in your calendar\./);
+});
+
+test('events takes an Event of its feed that the whole window no longer has as cancelled, and no other', () => {
+  const at = (n, start, o = '; feed: outlook-calendar', kind = 'meeting') => tracked(n, `kind: ${kind}; ${start}; status: scheduled${o}`, `feed-key: calid|id-${n}`);
+  const SOON = 'start-datetime: 2026-10-14 10:00';
+  // the window is 2026-10-08 21:18Z to 2026-10-26 15:00Z
+  const d = calendar([...at(10, SOON), ...at(11, 'start-datetime: 2026-10-09 10:00'), ...at(12, 'start-date: 2026-10-20'), ...at(13, 'start-datetime: 2026-10-08 10:00'), ...at(14, 'start-datetime: 2026-10-27 10:00'),
+    ...at(15, SOON, '; feed: google-calendar'), ...at(16, SOON, ''), ...at(17, SOON, undefined, 'personal'), ...at(18, SOON, undefined, 'focus'), ...at(19, SOON)]);
+  const before = read(d, 'CALENDAR.md');
+  // a part of the window says nothing of the rest of it
+  assert.deepEqual(events(d, [{ 'event-id': 'id-19' }]).gone, []);
+  assert.equal(read(d, 'CALENDAR.md'), before);
+  // id-19 was sent in an earlier call, so its ID alone says it is still there
+  const r = events(d, [{ 'event-id': 'id-19' }], '--whole-window');
+  assert.deepEqual(r.gone.map(g => g.id), ['EV-0010', 'EV-0011', 'EV-0012', 'EV-0018']);
+  assert.deepEqual(r.personal, { added: 0, changed: 0, gone: 1 });
+  assert.match(eventBlock(d, 'EV-0010'), /status: cancelled;[^]*author: calendar; acknowledged: no\}\n    No longer in your calendar\./);
+  assert.equal(read(d, 'CALENDAR.md').match(/status: cancelled/g).length, 5);
+  assert.equal(read(d, 'CALENDAR.md').match(/No longer in your calendar/g).length, 3, 'only a Meeting has a Comment');
+});
+
+test('events gives the event-id of a Meeting that is gone, and of no Focus block', () => {
+  const d = calendar([...meeting(10), ...tracked(11, 'kind: focus; start-datetime: 2026-10-14 10:00; status: scheduled; feed: outlook-calendar', 'feed-key: calid|id-11')]);
+  assert.deepEqual(events(d, [], '--whole-window').gone, [{ id: 'EV-0010', title: 'Event 10', 'event-id': 'id-10' }, { id: 'EV-0011', title: 'Event 11' }]);
+});
+
+test('a Meeting moved past the end of the window is gone in one call and, sent back in the next, only moved', () => {
+  const d = calendar(meeting(10)), later = row(10, { start: london('2026-11-04T10:00'), end: london('2026-11-04T11:00') });
+  assert.deepEqual(events(d, [], '--whole-window').gone.map(g => g.id), ['EV-0010']);
+  const r = events(d, [later]);
+  assert.deepEqual(r, { ...NOTHING, moved: [{ id: 'EV-0010', title: 'Event 10', from: '2026-10-14 10:00', to: '2026-11-04 10:00' }] });
+  const now = eventBlock(d, 'EV-0010');
+  assert.match(now, /start-datetime: 2026-11-04 10:00; .*status: scheduled/);
+  assert.equal(now.match(/- comment:/g).length, 1, now);
+  assert.match(now, /acknowledged: no; changed: start-datetime; from: 2026-10-14 10:00; to: 2026-11-04 10:00\}\n    Moved in the calendar\./);
+  // the next Run's window doesn't reach it
+  assert.deepEqual(events(d, [], '--whole-window'), NOTHING);
+  assert.equal(eventBlock(d, 'EV-0010'), now);
+});
+
+test('a Meeting taken as gone and found at its old time has nothing to say of it, unless the user has acknowledged that it was gone', () => {
+  const d = calendar(meeting(10));
+  events(d, [], '--whole-window');
+  assert.deepEqual(events(d, [row(10)]), { ...NOTHING, changed: 1 });
+  assert.doesNotMatch(eventBlock(d, 'EV-0010'), /comment/);
+  assert.match(eventBlock(d, 'EV-0010'), /status: scheduled/);
+  events(d, [], '--whole-window');
+  fs.writeFileSync(path.join(d, 'CALENDAR.md'), read(d, 'CALENDAR.md').replace('author: calendar; acknowledged: no}', 'author: calendar}'));
+  assert.deepEqual(events(d, [row(10)]).back.map(b => b.id), ['EV-0010']);
+  assert.match(eventBlock(d, 'EV-0010'), /No longer in your calendar\.[^]*acknowledged: no\}\n    Back in your calendar\./);
+});
+
+test('events adds a declined Meeting and a free one without either waiting, and later news of a free one needs no acknowledging', () => {
+  const d = calendar(), free = event({ subject: 'Town hall', 'event-id': 'i1', 'show-as': 'free' }), moved = { ...free, start: london('2026-10-15T10:00') };
+  assert.deepEqual(events(d, [free, event({ response: 'declined' })]).added.map(a => a.title), ['Town hall', 'Calibration review']);
+  assert.match(eventBlock(d, 'EV-0050'), /show-as: free/);
+  assert.match(eventBlock(d, 'EV-0051'), /response: declined/);
+  events(d, [moved]);
+  events(d, [{ ...moved, cancelled: true }]);
+  assert.doesNotMatch(read(d, 'CALENDAR.md'), /acknowledged: no/);
+  events(d, [moved]);
+  assert.match(eventBlock(d, 'EV-0050'), /Moved in the calendar\.[^]*Found cancelled\.[^]*Back in your calendar\./);
+  assert.doesNotMatch(read(d, 'CALENDAR.md'), /acknowledged: no/);
+  // turning busy doesn't make it new
+  assert.deepEqual(events(d, [{ ...moved, 'show-as': 'busy' }]).added, []);
+  assert.doesNotMatch(read(d, 'CALENDAR.md'), /acknowledged: no|show-as/);
+});
+
+test('events lists the Meetings of the next 3 days to read, takes the response a second call brings, and keeps it when a run didn\'t read it', () => {
+  const d = calendar(), at = (subject, id, start) => event({ subject, 'event-id': id, start: london(start) });
+  const sooner = at('Sooner', 'i3', '2026-10-13T09:00');
+  const r = events(d, [event(), at('Later', 'i2', '2026-10-16T09:00'), sooner, at('Past', 'i4', '2026-10-12T09:00')]);
+  assert.deepEqual(r.to_read.map(x => x['event-id']), ['i3', 'AAMkAGI-calibration-1014']);
+  assert.deepEqual(events(d, [{ 'event-id': 'i3', response: 'declined' }, event({ response: 'tentative' })]), { ...NOTHING, changed: 2 });
+  assert.match(eventBlock(d, 'EV-0052'), /response: declined; people-involved: Declan Moss; feed/, 'declined, so it no longer waits');
+  assert.match(eventBlock(d, 'EV-0050'), /response: tentative; people-involved: Declan Moss; acknowledged: no/);
+  assert.equal(events(d, [event(), sooner]).unchanged, 2);
+  assert.match(eventBlock(d, 'EV-0052'), /response: declined/);
+});
+
+test('events makes a Personal Event a Meeting that waits once others are in it, and the other way round once they have left', () => {
+  const d = calendar([...tracked(10, 'kind: personal; start-datetime: 2026-10-14 10:00; status: scheduled; feed: outlook-calendar', 'feed-key: calid|id-10'),
+    ...meeting(11, '; acknowledged: no'), '  - comment: {added-datetime: 2026-10-11 09:00; author: calendar; acknowledged: no}', '    Back in your calendar.']);
+  const r = events(d, [mine('Event 10', '2026-10-14T11:00', '2026-10-14T12:00', 'id-10', { attendees: ['a@b.example'] }), mine('Event 11', '2026-10-14T10:00', '2026-10-14T11:00', 'id-11')]);
+  assert.deepEqual(r, { ...NOTHING, added: [{ id: 'EV-0010', title: 'Event 10', kind: 'meeting', start: '2026-10-14 11:00' }], personal: { added: 0, changed: 1, gone: 0 } });
+  assert.match(eventBlock(d, 'EV-0010'), /kind: meeting; .*acknowledged: no/);
+  assert.equal(eventBlock(d, 'EV-0010').match(/acknowledged: no/g).length, 1, 'it waits once, as new');
+  assert.match(eventBlock(d, 'EV-0011'), /kind: personal/);
+  assert.doesNotMatch(eventBlock(d, 'EV-0011'), /acknowledged|response/);
+  // a row that says nothing of who is in it changes no kind
+  events(d, [{ subject: 'Event 10', start: london('2026-10-14T11:00'), 'event-id': 'id-10' }]);
+  assert.match(eventBlock(d, 'EV-0010'), /kind: meeting/);
+});
+
+test('events keeps two of one title on one day apart, and finds one with no calid by its date and title', () => {
+  const d = folder(), a = mine('Lunch', '2026-10-14T12:00', '2026-10-14T13:00', 'l1'), b = mine('Lunch', '2026-10-14T14:00', '2026-10-14T15:00', 'l2');
+  assert.equal(events(d, [a, b]).personal.added, 2);
+  assert.deepEqual(events(d, [b, a]).personal, { added: 0, changed: 0, gone: 0 });
+  const r = events(d, [event({ subject: 'Imogen / Oliver 1:1', start: london('2026-10-13T16:00'), 'event-id': 'AAMk-1to1', organizer: 'oliver.pemberton@pennywhistle.example' })]);
+  assert.deepEqual([r.added, r.changed], [[], 1]);
+  assert.match(eventBlock(d, 'EV-0003'), /^- EV-0003 Imogen \/ Oliver 1:1 \{.*feed: outlook-calendar\}/);
+  assert.match(eventBlock(d, 'EV-0003'), /feed-key: calid\|AAMk-1to1/);
+  assert.match(eventBlock(d, 'EV-0003'), /Make the case for a second goods-in inspector/);
+});
+
+test('events leaves out what exclude-subject, an Ignore or a Dismiss keeps out, and takes none of it as gone', () => {
+  const d = calendar([], tracked(10, 'kind: meeting; start-datetime: 2026-08-03 10:00; status: scheduled; feed: outlook-calendar', 'feed-key: calid|id-10'));
+  assert.equal(run(d, ['ignore'], [{ 'feed-key': 'cal|2026-10-14|calibration review', reason: 'not mine' }]).code, 0);
+  dismissed(d, '- calid|i5 {feed: outlook-calendar; event-date: 2026-10-14; dismissed-date: 2026-10-10; reason: not actionable}');
+  fs.writeFileSync(path.join(d, 'FEEDS.md'), read(d, 'FEEDS.md').replace('  - (?i)fellowship', '  - (?i)fellowship\n  - ^coffee'));
+  const before = read(d, 'CALENDAR.md');
+  // one in the archive is no longer kept in step, so it doesn't come back
+  const r = events(d, [row(10, { subject: 'FELLOWSHIP lunch' }), event({ subject: 'Coffee run', 'event-id': 'i3' }), event(), event({ subject: 'Dismissed', 'event-id': 'i5' })], '--whole-window');
+  assert.deepEqual(r, { ...NOTHING, excluded: 4 });
+  assert.equal(read(d, 'CALENDAR.md'), before);
+});
+
+test('events keeps one it already holds in step, though exclude-subject now matches its title', () => {
+  const d = calendar([...meeting(10), ...meeting(11), ...meeting(12)]), titled = (n, o) => row(n, { subject: `Fellowship ${n}`, ...o });
+  const rows = [titled(10, { start: london('2026-10-15T10:00'), end: london('2026-10-15T11:00') }), titled(11, { cancelled: true }), titled(12, { response: 'tentative' }), titled(13)];
+  const r = events(d, rows, '--whole-window');
+  assert.deepEqual(r, { ...NOTHING, moved: [{ id: 'EV-0010', title: 'Fellowship 10', from: '2026-10-14 10:00', to: '2026-10-15 10:00' }], cancelled: [{ id: 'EV-0011', title: 'Event 11' }], changed: 1, excluded: 1 });
+  assert.match(eventBlock(d, 'EV-0010'), /start-datetime: 2026-10-15 10:00; [^]*Moved in the calendar\./);
+  assert.match(eventBlock(d, 'EV-0011'), /status: cancelled; [^]*Found cancelled\./);
+  assert.match(eventBlock(d, 'EV-0012'), /^- EV-0012 Fellowship 12 \{.*response: tentative/);
+  assert.doesNotMatch(read(d, 'CALENDAR.md'), /Fellowship 13/);
+  const before = snapshot(d);
+  assert.deepEqual(events(d, rows, '--whole-window'), { ...NOTHING, unchanged: 3, excluded: 1 });
+  assert.deepEqual(snapshot(d), before);
+});
+
+test('events clears every Comment waiting on a Meeting that turns free, whoever wrote it, and no news of a free one waits', () => {
+  const news = a => [`  - comment: {added-datetime: 2026-10-11 09:00; author: ${a}; acknowledged: no}`, `    News by ${a}.`];
+  const d = calendar([...meeting(10, '; people-involved: Meera Ilangovan; acknowledged: no'), ...news('email'), ...news('teams'), ...news('calendar'), ...meeting(11)]);
+  assert.equal(events(d, [row(10, { 'show-as': 'free' })]).changed, 1);
+  const b = eventBlock(d, 'EV-0010');
+  assert.equal(b.match(/ {4}News by/g).length, 3);
+  assert.doesNotMatch(b, /acknowledged/);
+  const c = run(d, ['comment', 'EV-0010', '--author', 'email', '--to-acknowledge', '--sender', 'Bethan Rhys', 'It is in room 4 now.']);
+  assert.deepEqual([c.code, c.json.acknowledge], [0, false], c.out);
+  const g = run(d, ['change', 'EV-0010', '--author', 'teams', '--field', 'people-involved', '--to', 'Bethan Rhys', 'Bethan is joining.']);
+  assert.deepEqual([g.code, g.json.acknowledge], [0, false], g.out);
+  assert.match(eventBlock(d, 'EV-0010'), /people-involved: Meera Ilangovan, Bethan Rhys; [^]*author: email; sender: P-0005\}\n {4}It is in room 4 now\.[^]*author: teams; changed: people-involved; from: Meera Ilangovan; to: Meera Ilangovan, Bethan Rhys\}\n {4}Bethan is joining\./);
+  assert.doesNotMatch(eventBlock(d, 'EV-0010'), /acknowledged/);
+  assert.equal(run(d, ['check']).code, 0);
+  // on one that takes the user's time, both wait
+  assert.equal(run(d, ['comment', 'EV-0011', '--author', 'email', '--to-acknowledge', 'News.']).json.acknowledge, true);
+  assert.equal('acknowledge' in run(d, ['change', 'EV-0011', '--author', 'teams', '--field', 'people-involved', '--to', 'Bethan Rhys', 'Joining.']).json, false);
+  assert.equal(eventBlock(d, 'EV-0011').match(/acknowledged: no/g).length, 2);
+});
+
+test('news that a Meeting the user declined has moved waits, as they may now want to go', () => {
+  const d = calendar(tracked(10, 'kind: meeting; start-datetime: 2026-10-14 10:00; end-datetime: 2026-10-14 11:00; status: scheduled; response: declined; feed: outlook-calendar', 'feed-key: calid|id-10'));
+  events(d, [row(10, { start: london('2026-10-15T10:00'), end: london('2026-10-15T11:00') })]);
+  assert.match(eventBlock(d, 'EV-0010'), /response: declined; feed[^]*acknowledged: no; changed: start-datetime;/);
+});
+
+test('events lists a Meeting recorded not responded to read again, after every one with no response, and the same answer changes nothing', () => {
+  const at = (n, start, o = '') => tracked(n, `kind: meeting; start-datetime: ${start}; status: scheduled${o}; feed: outlook-calendar`, `feed-key: calid|id-${n}`), UNANSWERED = '; response: not responded';
+  const d = calendar([...at(10, '2026-10-13 09:00', UNANSWERED), ...at(11, '2026-10-14 09:00'), ...at(12, '2026-10-12 18:00', UNANSWERED), ...at(13, '2026-10-13 11:00'), ...at(14, '2026-10-13 12:00', '; response: accepted'),
+    ...at(15, '2026-10-16 09:00', UNANSWERED), ...at(16, '2026-10-12 09:00', UNANSWERED)]);
+  const order = r => r.to_read.map(x => x['event-id']), before = snapshot(d);
+  assert.deepEqual(order(events(d, [])), ['id-13', 'id-11', 'id-12', 'id-10']);
+  const r = events(d, [{ 'event-id': 'id-12', response: 'not responded' }, { 'event-id': 'id-10', response: 'not responded' }]);
+  assert.deepEqual([r.changed, r.unchanged], [0, 2]);
+  assert.deepEqual(snapshot(d), before);
+  events(d, [{ 'event-id': 'id-12', response: 'declined' }, { 'event-id': 'id-11', response: 'not responded' }]);
+  assert.match(eventBlock(d, 'EV-0012'), /response: declined/);
+  assert.deepEqual(order(events(d, [])), ['id-13', 'id-10', 'id-11']);
+});
+
+test('events refuses an exclude-subject that is not a regular expression, naming it', () => {
+  const d = folder();
+  fs.writeFileSync(path.join(d, 'FEEDS.md'), read(d, 'FEEDS.md').replace('(?i)fellowship', '(?i)fellow(ship'));
+  const before = snapshot(d), r = run(d, ['events', 'outlook-calendar'], [event()]);
+  assert.equal(r.code, 1);
+  assert.ok(r.json.error.includes('"(?i)fellow(ship"'), r.json.error);
+  assert.deepEqual(snapshot(d), before);
+});
+
+test('events takes the dates of an all-day event as written, its end being the midnight after its last day', () => {
+  const d = calendar();
+  fs.writeFileSync(path.join(d, 'FEEDS.md'), read(d, 'FEEDS.md').replace(/timezone: .*/, 'timezone: America/New_York'));
+  const day = (subject, start, end, id) => ({ ...mine(subject, start, end, id), start: { dateTime: `${start}T00:00:00.0000000`, timeZone: 'UTC' }, end: { dateTime: `${end}T00:00:00.0000000`, timeZone: 'UTC' }, 'all-day': true });
+  const rows = [day('One day', '2026-10-14', '2026-10-15', 'd1'), day('Half term', '2026-10-26', '2026-10-31', 'd2')];
+  events(d, rows);
+  assert.match(eventBlock(d, 'EV-0050'), /\{kind: personal; start-date: 2026-10-14; status: scheduled;/);
+  assert.match(eventBlock(d, 'EV-0051'), /\{kind: personal; start-date: 2026-10-26; end-date: 2026-10-30; status: scheduled;/);
+  assert.deepEqual(events(d, rows), NOTHING);
+});
+
+test('events brings an archived Event back under its ID once it has moved to a later date', () => {
+  const d = calendar([], [...tracked(10, 'kind: meeting; start-datetime: 2026-08-03 10:00; status: scheduled; response: accepted; feed: outlook-calendar', 'feed-key: calid|id-10'),
+    '- EV-0011 Other {kind: personal; start-date: 2026-08-04; status: scheduled}']);
+  const before = snapshot(d);
+  assert.equal(events(d, [row(10, { start: london('2026-08-04T10:00'), end: london('2026-08-04T11:00') })]).unchanged, 1);
+  assert.deepEqual(snapshot(d), before, 'one still in the past is left there');
+  assert.deepEqual(events(d, [row(10)]).moved, [{ id: 'EV-0010', title: 'Event 10', from: '2026-08-03 10:00', to: '2026-10-14 10:00' }]);
+  assert.match(eventBlock(d, 'EV-0010'), /start-datetime: 2026-10-14 10:00/);
+  assert.equal(eventBlock(d, 'EV-0010', 'CALENDAR-ARCHIVE.md'), '');
+  assert.match(read(d, 'CALENDAR-ARCHIVE.md'), /EV-0011/);
+  assert.match(read(d, 'CALENDAR.md'), /next-id: 50 /);
+});
+
+test('events counts IDs from above every one in both calendar files, makes a missing CALENDAR.md, and keeps CRLF and each line it doesn\'t change', () => {
+  const d = calendar([], ['- EV-0070 Old {kind: personal; start-date: 2026-08-04; status: scheduled}']);
+  fs.rmSync(path.join(d, 'CALENDAR.md'));
+  assert.equal(events(d, [event()]).added[0].id, 'EV-0071');
+  assert.match(read(d, 'CALENDAR.md'), /^# Calendar\n<!-- What is in your calendar[^]*<!-- next-id: 72 -->\n\n- EV-0071 /);
+  // fields in another order, and a line that is no Event's
+  const e = calendar([...meeting(10), '', 'A note of mine']);
+  fs.writeFileSync(path.join(e, 'CALENDAR.md'), read(e, 'CALENDAR.md').replace('kind: meeting; start-datetime: 2026-10-14 10:00;', 'start-datetime: 2026-10-14 10:00; kind: meeting;').replace(/\n/g, '\r\n'));
+  const was = read(e, 'CALENDAR.md').split('\r\n');
+  events(e, [row(10), event()]);
+  const now = read(e, 'CALENDAR.md').split('\r\n');
+  assert.deepEqual(now.slice(2, was.length - 1), was.slice(2, -1));
+  assert.match(now[was.length - 1], /^- EV-0050 Calibration review/);
+  assert.ok(!now.some(l => l.includes('\n')), 'every line ends in CRLF');
+});
+
+test('events refuses what it can\'t use, naming an event by its place, and meetings names the command in its place', () => {
+  const d = folder(), before = snapshot(d), CAL = ['events', 'outlook-calendar'];
+  for (const [args, input, said] of [
+    [['events'], [event()], /usage: discern events <feed>/],
+    [['events', 'gmail'], [event()], /no "## gmail" block/],
+    [['events', 'outlook-mail'], [event()], /not a horizon feed/],
+    [CAL, [event(), event({ 'event-id': undefined })], /^event 1: .*event-id/],
+    [CAL, [event({ start: undefined })], /^event 0: start/],
+    [CAL, [event({ start: { dateTime: 'tomorrow', timeZone: 'UTC' } })], /^event 0: start/],
+    [CAL, [event({ end: '2026-10-14T10:00:00' })], /^event 0: end needs a time and its time zone/],
+    [CAL, [event({ response: 'yes' })], /^event 0: response must be one of accepted, tentative, not responded, declined/],
+    [CAL, [event({ attendees: 'a@b.example' })], /^event 0: attendees/],
+    [CAL, ['x'], /^event 0: expected an object/],
+    [['meetings'], [event()], /discern events <feed>/],
+  ]) {
+    const r = run(d, args, input);
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.json.error, said);
+  }
+  assert.deepEqual(snapshot(d), before);
+});
+
+test('what a Personal Event is called is in no output of any command, and in no file but the calendar\'s own', () => {
+  const d = folder(), WORD = 'Zyzzyva', LATER = '2026-12-01T09:00:00Z', seen = [], CAL = ['events', 'outlook-calendar'];
+  const say = (args, input, now) => { const r = run(d, args, input, now); seen.push([args.join(' '), r.out]); return r; };
+  const at = (o) => ({ ...mine(`${WORD} clinic`, '2026-10-14T19:00', '2026-10-14T20:00', 'z1'), ...o });
+  // new, the same, moved, renamed, cancelled, back, gone
+  for (const rows of [[at()], [at()], [at({ start: london('2026-10-15T19:00'), end: london('2026-10-15T20:00') })], [at({ subject: `${WORD} check-up` })], [at({ cancelled: true })], [at()], []]) {
+    assert.equal(say([...CAL, '--whole-window'], rows).code, 0);
+  }
+  for (const o of [{ start: undefined }, { start: WORD }, { end: { dateTime: WORD } }, { 'event-id': '' }, { response: WORD }, { attendees: WORD }, { event_id: 'x' }]) assert.equal(say(CAL, [at(o)]).code, 1);
+  for (const broken of [`[{"subject": "${WORD}" "start"`, WORD]) assert.equal(say(CAL, broken).code, 1);
+  say(['check']); say(['state', 'outlook-calendar']); say(['comment', 'EV-0012', '--author', 'calendar'], 'Text'); say(['ref', 'EV-0012', 'cal|2026-10-14|x']);
+  say(['match'], [{ key: 'a', scheme: 'mail', subject: 'Clinic' }, { key: 'b', scheme: 'mail', subject: 'Clinic times', conversation: 'c' }]);
+  // EV-0012 is the Personal Event: each command that takes an ID is given it, whether it does what it is asked or refuses
+  const id = 'EV-0012', mail = 'outlook-mail';
+  for (const args of [['comment', id, '--author', 'email', 'Text.'], ['comment', id, '--author', 'email', '--to-acknowledge', 'Text.'], ['comment', id, '--author', 'email', '--suggests', 'done', 'Text.'],
+    ...['people-involved', 'start-datetime', 'status', 'title'].map(f => ['change', id, '--author', 'email', '--field', f, '--to', 'Declan Moss', 'Text.']),
+    ['interaction', id, '--kind', 'linked', '--person', 'Declan Moss'], ['interaction', id, '--kind', 'done', '--person', 'Declan Moss'],
+    ['who', 'Declan Moss'], ['score'], ['score', '--report'], ['state', mail]]) say(args);
+  say(['propose', mail], [rel([id, 'T-0012'])]);
+  say(['propose', mail], [rel(['T-0012', id], { kind: 'prepares' })]);
+  say(['propose', mail], [rel([id, 'SYS-0001'], { kind: 'concerns' })]);
+  say(['propose', mail], [newPerson({ items: [id] })]);
+  say(['propose', mail], [{ change: 'involved', item: id, person: 'P-0003', 'received-datetime': '2026-10-12T08:14:00Z', why: 'Text.' }]);
+  say(['add', mail], [draft({ description: `For ${id}.` })]);
+  say(['add', mail], [draft({ title: 'Meet', type: 'meeting' })]);
+  say(['ignore'], [{ 'feed-key': 'mail|clinic', reason: 'not mine' }]);
+  say(['match'], [{ key: 'c', scheme: 'cal', subject: 'Clinic', date: '2026-10-14', suffix: 'transcript-1' }, { key: 'd', scheme: 'mail', subject: 'Clinic', 'meeting-date': '2026-10-14' }, { key: 'e', scheme: 'mail', pass: 'ask', subject: 'Clinic', when: '2026-10-09T10:00:00Z' }]);
+  say(['log'], 'A Run.');
+  assert.match(eventBlock(d, id), new RegExp(`^- ${id} ${WORD} clinic \{kind: personal`));
+  assert.ok(say(['commit', 'outlook-calendar', `last-run-utc=${LATER}`], undefined, LATER).json.archived > 0);
+  say(['check'], undefined, LATER); say(['upgrade']);
+  assert.match(read(d, 'CALENDAR-ARCHIVE.md'), new RegExp(WORD));
+  seen.forEach(([what, o]) => assert.doesNotMatch(o, new RegExp(WORD, 'i'), what));
+  const named = fs.readdirSync(d).filter(f => f.endsWith('.md') && read(d, f).toLowerCase().includes(WORD.toLowerCase()));
+  assert.deepEqual(named, ['CALENDAR-ARCHIVE.md']);
+});
+
+test('a calendar commit moves each Event whose last day is over 30 days ago to the archive, whatever its kind or status', () => {
+  const gone = [...tracked(10, 'kind: meeting; start-datetime: 2026-09-11 10:00; status: scheduled; acknowledged: no', 'description: Kept as it is'), ...tracked(11, 'kind: personal; start-date: 2026-09-01; end-date: 2026-09-11; status: cancelled'),
+    ...tracked(12, 'kind: focus; start-datetime: 2026-09-11 22:00; end-datetime: 2026-09-12 00:00; status: scheduled')];
+  const kept = [...tracked(13, 'kind: meeting; start-datetime: 2026-09-12 10:00; status: scheduled'), ...tracked(14, 'kind: personal; start-date: 2026-09-01; end-date: 2026-09-12; status: scheduled')];
+  const d = calendar([...gone, ...kept]), start = read(d, 'CALENDAR.md');
+  // another feed's commit, and one that records no run, leave the calendar be
+  for (const a of [['outlook-mail', 'last-result=x'], ['outlook-calendar', 'last-result=x']]) assert.equal(run(d, ['commit', ...a]).json.archived, undefined);
+  assert.equal(read(d, 'CALENDAR.md'), start);
+  const c = run(d, ['commit', 'outlook-calendar', `last-run-utc=${NOW}`]);
+  assert.equal(c.code, 0, c.out);
+  assert.equal(c.json.archived, 3);
+  assert.equal(read(d, 'CALENDAR.md'), ['# Calendar', '<!-- next-id: 50 -->', '', ...kept, ''].join('\n'));
+  const archive = ['# Calendar archive', '', ...gone, ''].join('\n');
+  assert.equal(read(d, 'CALENDAR-ARCHIVE.md'), archive);
+  assert.equal(run(d, ['commit', 'outlook-calendar', `last-run-utc=${NOW}`]).json.archived, 0);
+  assert.equal(read(d, 'CALENDAR-ARCHIVE.md'), archive);
   assert.equal(run(d, ['check']).code, 0);
 });
 
-test('meetings puts a new event straight into TASKS.md as an open Meeting, due at its local start', () => {
-  const d = folder();
-  const r = run(d, ['meetings'], [event()]);
-  assert.equal(r.code, 0, r.out);
-  assert.deepEqual(r.json.added, [{ id: 'T-0032', title: 'Calibration review', due: '2026-10-14 10:00' }]);
-  const tasks = read(d, 'TASKS.md');
-  assert.match(tasks, /^- \[ \] T-0032 Calibration review \{type: meeting; people-involved: Declan Moss; urgency: this week; priority: medium; due-date: 2026-10-14; due-time: 10:00; received-datetime: 2026-10-12 16:00\}\r?$/m);
-  assert.match(tasks, /  - feed-key: cal\|2026-10-14\|calibration review\r?\n  - feed-key: calid\|AAMkAGI-calibration-1014/);
-  assert.match(tasks, /<!-- next-id: 33 -->/);
-  assert.doesNotMatch(read(d, 'INBOX.md'), /Calibration review/);
+test('a calendar commit clears up a move cut short, and leaves a different archived Event that has the same ID for check to report', () => {
+  const commit = d => assert.equal(run(d, ['commit', 'outlook-calendar', `last-run-utc=${NOW}`]).code, 0);
+  const old = 'kind: meeting; start-datetime: 2026-09-01 10:00; status: scheduled', later = 'kind: meeting; start-datetime: 2026-10-14 10:00; status: scheduled', ids = [...'ab'].map(c => `feed-key: calid|${c}`);
+  // the same Event: its lines are the same, or they share the calendar's own ID
+  for (const [here, there] of [[tracked(10, old), tracked(10, old)], [tracked(10, old, ids[0]), tracked(10, old, ids[0])], [tracked(10, later, 'description: Back', ids[0], ids[1]), tracked(10, old, ids[1])]]) {
+    const d = calendar(here, there);
+    commit(d);
+    const both = read(d, 'CALENDAR.md') + read(d, 'CALENDAR-ARCHIVE.md');
+    assert.equal(both.split(here.join('\n')).length, 2);
+    assert.equal(both.match(/^- EV-0010 /gm).length, 1);
+    assert.equal(run(d, ['check']).code, 0);
+  }
+  // another Event, by its calendar ID or with none to go by
+  for (const there of [tracked(10, old, 'description: Another', ids[1]), tracked(10, old, 'description: Another')]) for (const [when, said] of [[later, /EV-0010 is in both CALENDAR\.md and CALENDAR-ARCHIVE\.md/], [old, /CALENDAR-ARCHIVE\.md: EV-0010 is used twice/]]) {
+    const here = tracked(10, when, 'description: This', ids[0]), d = calendar(here, there);
+    commit(d); commit(d);
+    const both = read(d, 'CALENDAR.md') + read(d, 'CALENDAR-ARCHIVE.md');
+    for (const e of [here, there]) assert.equal(both.split(e.join('\n')).length, 2, both);
+    const c = run(d, ['check']);
+    assert.equal(c.code, 1);
+    assert.match(c.out, said);
+  }
+});
+
+test('a calendar commit clears up an Event that a move cut short left in both files, keeping CALENDAR.md\'s copy', () => {
+  const old = (n, t) => `- EV-00${n} ${t} {kind: meeting; start-datetime: 2026-09-01 10:00; status: scheduled}\n  - feed-key: calid|id-${n}`;
+  const live = '- EV-0011 Live {kind: meeting; start-datetime: 2026-10-20 10:00; status: scheduled}\n  - feed-key: calid|id-11';
+  const d = calendar([old(10, 'Newer copy'), live], [old(10, 'Older copy'), old(11, 'Before it moved'), old(12, 'Other')]);
+  assert.equal(run(d, ['commit', 'outlook-calendar', `last-run-utc=${NOW}`]).code, 0);
+  const entries = (f) => read(d, f).match(/^- .*\n {2}- .*$/gm);
+  assert.deepEqual(entries('CALENDAR.md'), [live]);
+  assert.deepEqual(entries('CALENDAR-ARCHIVE.md'), [old(12, 'Other'), old(10, 'Newer copy')]);
   assert.equal(run(d, ['check']).code, 0);
 });
 
-test('meetings matches a Meeting already tracked by its cal feed key, and a second run adds and changes nothing', () => {
-  const d = folder();
-  const qa = event({ subject: 'Weekly QA sync', start: { dateTime: '2026-10-15T09:00:00', timeZone: 'GMT Standard Time' }, 'event-id': 'AAMkAGI-weekly-qa-sync-1015' });
-  const first = run(d, ['meetings'], [event(), qa]);
-  assert.equal(first.code, 0, first.out);
-  assert.deepEqual(first.json.added.map(a => a.id), ['T-0032']);
-  assert.deepEqual(first.json.unchanged, ['T-0031']);
-  const after = read(d, 'TASKS.md');
-  const again = run(d, ['meetings'], [event(), qa]);
-  assert.equal(again.code, 0, again.out);
-  assert.deepEqual(again.json, { added: [], moved: [], cancelled: [], unchanged: ['T-0032', 'T-0031'], dropped: [] });
-  assert.equal(read(d, 'TASKS.md'), after);
-});
-
-test('meetings gives a moved Meeting its new Due date and title, with a Comment to acknowledge for each of due-date and due-time that moved, and a second run leaves it be', () => {
-  const d = folder();
-  const moved = event({ subject: 'Fable Range 2027 – go/no-go', start: { dateTime: '2026-10-23T14:00:00', timeZone: 'Europe/London' }, 'event-id': 'AAMkAGI-fable-gonogo-1021' });
-  const r = run(d, ['meetings'], [moved]);
-  assert.equal(r.code, 0, r.out);
-  assert.deepEqual(r.json.moved, [{ id: 'T-0020', title: 'Fable Range 2027 – go/no-go', from: '2026-10-21 14:00', to: '2026-10-23 14:00' }]);
-  assert.deepEqual(r.json.added, []);
-  const tasks = read(d, 'TASKS.md');
-  assert.match(tasks, /^- \[ \] T-0020 Fable Range 2027 – go\/no-go \{type: meeting; people-involved: Hattie Lindqvist, Saoirse Gallagher; projects: PRJ-0001; tags: Product Safety; urgency: soon; priority: high; due-date: 2026-10-23; due-time: 14:00; dependencies: T-0019; received-datetime: 2026-10-05 09:10\}\r?$/m);
-  assert.match(tasks, /  - feed-key: cal\|2026-10-23\|fable range 2027 – go\/no-go/);
-  assert.match(tasks, /\n  - comment: \{added-datetime: 2026-10-12 16:00; author: calendar; acknowledged: no; changed: due-date; from: 2026-10-21; to: 2026-10-23\}\r?\n    Moved in the calendar\.\r?\n/);
-  assert.doesNotMatch(tasks, /changed: due-time/, 'its time of day stayed');
-  // moved to another time on the same day: one change, to due-time
-  const later = run(d, ['meetings'], [{ ...moved, start: { dateTime: '2026-10-23T16:30:00', timeZone: 'Europe/London' } }]);
-  assert.equal(later.code, 0, later.out);
-  assert.match(read(d, 'TASKS.md'), /\n  - comment: \{added-datetime: 2026-10-12 16:00; author: calendar; acknowledged: no; changed: due-time; from: 14:00; to: 16:30\}\r?\n    Moved in the calendar\.\r?\n/);
-  assert.equal(read(d, 'TASKS.md').match(/author: calendar; acknowledged: no; changed: due-date/g).length, 1);
-  fs.writeFileSync(path.join(d, 'TASKS.md'), tasks);
-  const again = run(d, ['meetings'], [moved]);
-  assert.deepEqual(again.json.unchanged, ['T-0020']);
-  assert.equal(read(d, 'TASKS.md'), tasks);
-  assert.equal(run(d, ['check']).code, 0);
-});
-
-test('meetings keeps a cancelled or declined Meeting open, retitled "Cancelled: …" with a Comment to acknowledge, and adds no untracked cancelled one', () => {
-  const d = folder();
-  const evs = [
-    event({ subject: 'Canceled: Weekly QA sync', start: { dateTime: '2026-10-15T09:00:00', timeZone: 'Europe/London' }, 'event-id': 'AAMkAGI-weekly-qa-sync-1015', cancelled: true }),
-    event({ subject: 'Imogen / Oliver 1:1', start: { dateTime: '2026-10-13T16:00:00', timeZone: 'Europe/London' }, 'event-id': 'AAMkAGI-imogen-oliver-1013', declined: true }),
-    event({ cancelled: true }),
-  ];
-  const r = run(d, ['meetings'], evs);
-  assert.equal(r.code, 0, r.out);
-  assert.deepEqual(r.json.cancelled, [{ id: 'T-0031', title: 'Cancelled: Weekly QA sync' }, { id: 'T-0018', title: 'Cancelled: 1:1 with Oliver' }]);
-  assert.deepEqual(r.json.added, []);
-  const tasks = read(d, 'TASKS.md');
-  assert.match(tasks, /^- \[ \] T-0031 Cancelled: Weekly QA sync \{type: meeting; [^}]*due-date: 2026-10-15; due-time: 09:00;/m);
-  assert.match(tasks, /^- \[ \] T-0018 Cancelled: 1:1 with Oliver \{/m);
-  assert.equal(tasks.match(/\n  - comment: \{added-datetime: 2026-10-12 16:00; author: calendar; acknowledged: no\}\r?\n    Found cancelled\.\r?\n/g).length, 2);
-  assert.doesNotMatch(tasks, /Calibration review/);
-  assert.doesNotMatch(read(d, 'DONE.md'), /T-0031|T-0018/);
-  const again = run(d, ['meetings'], evs);
-  assert.deepEqual(again.json, { added: [], moved: [], cancelled: [], unchanged: ['T-0031', 'T-0018'], dropped: [] });
-  assert.equal(read(d, 'TASKS.md'), tasks);
-});
-
-test('meetings never takes an older prep item carrying the Meeting\'s plain cal feed key for the Meeting itself', () => {
-  const d = folder();
-  const prep = { title: 'Prepare for Calibration review (14 Oct 10:00)', type: 'meeting', urgency: 'this week', priority: 'medium', 'due-date': '2026-10-14', 'due-time': '10:00', derived: true, interaction: 'none',
-    origin: 'Calendar "Calibration review" organised by Declan Moss', 'feed-keys': ['cal|2026-10-14|calibration review'] };
-  assert.equal(run(d, ['add', 'outlook-mail'], [prep]).code, 0);
-  const r = run(d, ['meetings'], [event({ 'event-id': undefined })]);
-  assert.equal(r.code, 0, r.out);
-  assert.deepEqual(r.json.added.map(a => a.title), ['Calibration review']);
-  assert.deepEqual(r.json.unchanged, []);
-  assert.match(read(d, 'INBOX.md'), /T-0032 Prepare for Calibration review \(14 Oct 10:00\) \{/);
-  assert.equal(run(d, ['check']).code, 0);
+test('state opens a horizon feed\'s window at its last run, no more than 30 days ago, and ends it 14 days from now unless told', () => {
+  const d = folder(), w = () => run(d, ['state', 'outlook-calendar']).json.window;
+  assert.deepEqual(w(), { after: '2026-10-08T21:18:02Z', before: '2026-10-26T15:00:00Z' });
+  run(d, ['commit', 'outlook-calendar', 'last-run-utc=2026-06-01T09:00:00Z', 'lookahead-duration=P7D']);
+  assert.deepEqual(w(), { after: '2026-09-12T15:00:00Z', before: '2026-10-19T15:00:00Z' });
+  run(d, ['commit', 'outlook-calendar', 'last-run-utc=', 'lookahead-duration=', 'kind=horizon']);
+  assert.deepEqual(w(), { after: NOW, before: '2026-10-26T15:00:00Z' });
 });
 
 const draft = (o = {}) => ({ title: 'Review the supplier sampling plan', type: 'task', 'raised-by': 'Meera Ilangovan', urgency: 'this week', priority: 'medium',
@@ -553,12 +932,11 @@ const draft = (o = {}) => ({ title: 'Review the supplier sampling plan', type: '
 
 test('add raises the counter first, writes the inbox and refuses duplicates (E10)', () => {
   const d = folder();
-  const r = run(d, ['add', 'outlook-mail'], [draft(), draft({ title: 'Prepare for supplier review', type: 'meeting', 'due-date': '2026-11-03', 'due-time': '14:00', 'feed-keys': ['mail|Supplier review – Feltcraft'] })]);
+  const r = run(d, ['add', 'outlook-mail'], [draft(), draft({ title: 'Prepare for supplier review', 'due-date': '2026-11-03', 'due-time': '14:00', 'feed-keys': ['mail|Supplier review – Feltcraft'] })]);
   assert.equal(r.code, 0, r.out);
-  assert.deepEqual(r.json.added.map(a => a.id), ['T-0032', 'T-0033']);
-  assert.ok(r.json.added[1].refs.includes('cal|2026-11-03|supplier review – feltcraft'));
-  assert.match(read(d, 'TASKS.md'), /<!-- next-id: 34 -->/);
-  assert.match(read(d, 'INBOX.md'), /T-0032 Review the supplier sampling plan \{type: task; raised-by: Meera Ilangovan; urgency: this week; priority: medium; received-datetime: 2026-10-24 10:00; interaction: message; feed: outlook-mail\}/);
+  assert.deepEqual(r.json.added.map(a => a.id), ['T-0034', 'T-0035']);
+  assert.match(read(d, 'TASKS.md'), /<!-- next-id: 36 -->/);
+  assert.match(read(d, 'INBOX.md'), /T-0034 Review the supplier sampling plan \{type: task; raised-by: Meera Ilangovan; urgency: this week; priority: medium; received-datetime: 2026-10-24 10:00; interaction: message; feed: outlook-mail\}/);
   const again = run(d, ['add', 'outlook-mail'], [draft()]);
   assert.equal(again.code, 1);
   assert.match(again.json.error, /duplicate/);
@@ -587,25 +965,25 @@ test('add writes who raised an item, who is involved, as a list or with commas, 
     draft({ 'raised-by': undefined, status: 'waiting', 'waiting-on': 'Unassigned', interaction: 'reply', 'feed-keys': ['mail|Three'] })]);
   assert.equal(r.code, 0, r.out);
   const t = read(d, 'INBOX.md');
-  assert.match(t, /T-0032 [^\n]*\{type: task; raised-by: Meera Ilangovan; people-involved: Kwame Mensah, Declan Moss; urgency/);
-  assert.match(t, /T-0033 [^\n]*\{type: task; people-involved: Kwame Mensah, Declan Moss; waiting-on: Kwame Mensah; urgency/);
-  assert.match(t, /T-0034 [^\n]*\{type: task; waiting-on: Unassigned; urgency/);
+  assert.match(t, /T-0034 [^\n]*\{type: task; raised-by: Meera Ilangovan; people-involved: Kwame Mensah, Declan Moss; urgency/);
+  assert.match(t, /T-0035 [^\n]*\{type: task; people-involved: Kwame Mensah, Declan Moss; waiting-on: Kwame Mensah; urgency/);
+  assert.match(t, /T-0036 [^\n]*\{type: task; waiting-on: Unassigned; urgency/);
   const c = run(d, ['check']);
   assert.equal(c.code, 0, c.out);
-  assert.deepEqual(c.json.warnings.filter(w => /T-003[234]/.test(w)), []);
+  assert.deepEqual(c.json.warnings.filter(w => /T-003[456]/.test(w)), []);
 });
 
 test('add refuses the keys and values of older Formats, naming each key\'s new name, and writes nothing', () => {
   const d = folder(), before = snapshot(d);
-  const old = { title: 'Review the plan', ty: 'Task', urg: 'week', p: 2, received: '2026-10-24T09:00:00Z', src: 'Email', refs: ['mail|Old keys'], 'source-keys': ['mail|Older keys'], due: '2026-10-30', st: 'Waiting', prj: 'PRJ-0001', tg: 'x', dep: 'T-0001', meeting_subject: 'x' };
+  const old = { title: 'Review the plan', ty: 'Task', urg: 'week', p: 2, received: '2026-10-24T09:00:00Z', src: 'Email', refs: ['mail|Old keys'], 'source-keys': ['mail|Older keys'], due: '2026-10-30', st: 'Waiting', prj: 'PRJ-0001', tg: 'x', dep: 'T-0001' };
   const r = run(d, ['add', 'outlook-mail'], [old]);
   assert.equal(r.code, 1, r.out);
   assert.match(r.json.error, /^nothing was written/);
   for (const [k, now] of [['ty', 'type'], ['urg', 'urgency'], ['p', 'priority'], ['received', 'received-datetime'], ['src', 'origin'], ['refs', 'feed-keys'], ['source-keys', 'feed-keys'],
-    ['due', 'due-date and due-time'], ['st', 'status'], ['prj', 'projects'], ['tg', 'tags'], ['dep', 'dependencies'], ['meeting_subject', 'meeting-subject']]) {
+    ['due', 'due-date and due-time'], ['st', 'status'], ['prj', 'projects'], ['tg', 'tags'], ['dep', 'dependencies']]) {
     assert.ok(r.json.error.includes(`draft 0: ${k} is an old name, not read: write ${now}`), `${k}: ${r.json.error}`);
   }
-  for (const [o, said] of [[{ type: 'Task' }, /type must be one of task, meeting/], [{ urgency: 'week' }, /urgency must be one of today, this week/],
+  for (const [o, said] of [[{ type: 'Task' }, /type must be one of task, process, document, fyi\b/], [{ urgency: 'week' }, /urgency must be one of today, this week/],
     [{ priority: 2 }, /priority must be one of high, medium, low/], [{ status: 'Waiting' }, /status must be waiting or in progress/],
     [{ 'due-date': '2026-10-30 09:00' }, /a time goes in due-time/], [{ 'due-time': '09:00' }, /due-time goes only beside a due-date/]]) {
     const b = run(d, ['add', 'outlook-mail'], [draft(o)]);
@@ -623,14 +1001,24 @@ test('every helper command that reads JSON refuses an old key with exit 1, and w
     [['match'], [{ scheme: 'cal', subject: 'QA weekly', date: '2026-10-12', event_id: 'ev1' }], 'event_id', 'event-id'],
     [['propose', 'outlook-mail'], [rel(['T-0012', 'T-0025'], { 'received-datetime': undefined, received: '2026-10-12T08:14:00Z' })], 'received', 'received-datetime'],
     [['propose', 'outlook-calendar'], [rel(['T-0012', 'T-0025'], { 'received-datetime': undefined, event_date: '2026-10-27' })], 'event_date', 'event-date'],
-    [['meetings'], [event({ 'event-id': undefined, event_id: 'AAMkAGI-calibration-1014' })], 'event_id', 'event-id'],
-    [['meetings'], [event({ web_link: 'https://example.test/e' })], 'web_link', 'web-link'],
+    [['events', 'outlook-calendar'], [event({ 'event-id': undefined, event_id: 'AAMkAGI-calibration-1014' })], 'event_id', 'event-id'],
+    [['events', 'outlook-calendar'], [event({ web_link: 'https://example.test/e' })], 'web_link', 'web-link'],
     [['ignore'], [{ ref: 'mail|Bake-off Friday sign-up', reason: 'social' }], 'ref', 'feed-key'],
     [['ignore'], [{ 'source-key': 'mail|Bake-off Friday sign-up', reason: 'social' }], 'source-key', 'feed-key'],
   ]) {
     const r = run(d, args, input);
     assert.equal(r.code, 1, `${args[0]} ${key}: ${r.out}`);
     assert.match(r.json.error, new RegExp(`${key} is an old name, not read: write ${now}`), `${args[0]} ${key}`);
+  }
+  assert.deepEqual(snapshot(d), before);
+});
+
+test('add refuses a Meeting: an Event comes from the calendar, and work for one is a Task', () => {
+  const d = folder(), before = snapshot(d);
+  for (const type of ['meeting', 'Meeting']) {
+    const r = run(d, ['add', 'outlook-mail'], [draft({ type, 'due-date': '2026-11-03' })]);
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.json.error, /a Meeting is an Event, which comes from the calendar.*a Task/);
   }
   assert.deepEqual(snapshot(d), before);
 });
@@ -682,7 +1070,7 @@ test('state: day windows from the cursor minus overlap, ask window, horizon and 
   assert.equal(run(d, ['state', 'outlook-mail']).json.windows[0].after, '2026-10-10T11:05:41Z');
   const h = run(d, ['state', 'outlook-calendar']).json;
   assert.equal(h.kind, 'horizon');
-  assert.deepEqual(h.window, { after: NOW, before: '2026-10-26T15:00:00Z' });
+  assert.deepEqual(h.window, { after: '2026-10-08T21:18:02Z', before: '2026-10-26T15:00:00Z' });
   run(d, ['commit', 'teams-chat', 'gap-utc=2026-09-28T00:00:00Z/2026-09-30T10:46:00Z']);
   const b = run(d, ['state', 'teams-chat']).json;
   assert.equal(b.mode, 'backfill');
@@ -814,9 +1202,9 @@ test('commit after a Run that left an ask unclassified on 9 Oct reports the days
 
 test('ref adds a feed key after the others, once', () => {
   const d = folder();
-  assert.equal(run(d, ['ref', 'T-0020', 'cal|2026-10-23|fable range 2027 – go/no-go']).code, 0);
-  assert.match(read(d, 'TASKS.md'), /calid\|AAMkAGI-fable-gonogo-1021\n {2}- feed-key: cal\|2026-10-21\|fable range 2027 – go\/no-go\n {2}- feed-key: cal\|2026-10-23/);
-  const tasks = read(d, 'TASKS.md'), again = run(d, ['ref', 'T-0020', 'cal|2026-10-23|fable range 2027 – go/no-go']);
+  assert.equal(run(d, ['ref', 'T-0012', 'mail|QP-08 rev F rollout']).code, 0);
+  assert.match(read(d, 'TASKS.md'), /feed-key: teams\|19:c40e9a\|\d+\n {2}- feed-key: mail\|QP-08 rev F rollout\n/);
+  const tasks = read(d, 'TASKS.md'), again = run(d, ['ref', 'T-0012', 'mail|QP-08 rev F rollout']);
   assert.equal(again.json.unchanged, true);
   assert.equal(read(d, 'TASKS.md'), tasks);
   assert.equal(run(d, ['ref', 'P-0003', 'mail|x']).code, 1);
@@ -874,13 +1262,13 @@ test('who and log', () => {
 
 test('--input gives a command its JSON as an argument, the same as stdin, and is read instead of stdin', () => {
   const d = folder();
-  const cands = [{ key: 'E21', scheme: 'cal', subject: 'Fable Range 2027 – go/no-go', date: '2026-10-23', 'event-id': 'AAMkAGI-fable-gonogo-1021' }];
+  const cands = [{ key: 'E21', scheme: 'mail', subject: 'SCAR-031 – colour variation in Russet felt, lot RF-2207' }];
   const piped = run(d, ['match'], cands);
   const arg = run(d, ['match', '--input', JSON.stringify(cands, null, 2)], 'not JSON at all');
   assert.equal(arg.code, 0, arg.out);
   assert.deepEqual(arg.json, piped.json);
-  assert.match(arg.json[0].action, /fable range 2027 – go\/no-go/);
-  const m = run(d, ['meetings', '--input', JSON.stringify([event()])]);
+  assert.match(JSON.stringify(arg.json[0]), /T-0007/);
+  const m = run(d, ['events', 'outlook-calendar', '--input', JSON.stringify([event()])]);
   assert.equal(m.code, 0, m.out);
   assert.equal(m.json.added[0].title, 'Calibration review');
 });
@@ -1368,14 +1756,19 @@ test('refresh-dates --to a week later moves the dates and records the new as-of 
 test('refresh-dates moves every kind of date, in prose too, and leaves times of day as written', { skip: !hasDates }, () => {
   const d = folder();
   assert.equal(shift(d, '--to', '2026-11-02').code, 0);
-  const tasks = read(d, 'TASKS.md'), inbox = read(d, 'INBOX.md');
-  assert.match(tasks, /due-date: 2026-12-08; due-time: 09:30; received-datetime: 2026-09-02 14:20\}/);
+  const tasks = read(d, 'TASKS.md'), inbox = read(d, 'INBOX.md'), calendar = read(d, 'CALENDAR.md');
+  assert.match(calendar, /EV-0001 [^\n]*start-datetime: 2026-12-08 09:30;/);
+  assert.match(calendar, /end-datetime: 2026-11-04 11:30;/);
+  assert.match(calendar, /Martin Gale \(2 Sep\)/);
+  assert.match(read(d, 'CALENDAR-ARCHIVE.md'), /start-datetime: 2026-09-10 11:00;/);
   assert.match(tasks, /from Meera Ilangovan \(24 Aug\)/);
   assert.match(tasks, /the ISO 9001 audit on 8 Dec\./);
-  assert.match(tasks, /Three-day recertification audit, 8–10 Dec,/);
-  assert.match(tasks, /feed-key: cal\|2026-12-08\|pennywhistle recertification audit/);
-  assert.match(inbox, /"Mk4 FAI – Tue 10 Nov"/);
-  assert.match(inbox, /feed-key: cal\|2026-11-10\|mk4 fai – tue 10 nov/);
+  assert.match(calendar, /Three-day recertification audit, 8–10 Dec,/);
+  assert.match(calendar, /feed-key: cal\|2026-12-08\|pennywhistle recertification audit/);
+  assert.match(calendar, /"Mk4 FAI – Tue 10 Nov"/);
+  assert.match(inbox, /due-date: 2026-11-04; received-datetime: 2026-10-29 14:32;/);
+  assert.match(inbox, /print order goes in on Wed 4 Nov\./);
+  assert.match(calendar, /feed-key: cal\|2026-11-10\|mk4 fai – tue 10 nov/);
   assert.match(read(d, 'PEOPLE.md'), /history: \{changed-date: 2026-07-22; changed: title\}/);
   assert.match(read(d, 'PEOPLE.md'), /Left Pennywhistle on 3 Oct 2026\./);
   assert.match(read(d, 'PROJECTS.md'), /Current certificate expires 21 Jan 2027\./);
@@ -1665,10 +2058,10 @@ test('serve gives the mtime of every file the page reads in one answer, 0 for a 
   const m = await (await api('api/mtimes')).json();
   assert.equal(m['PEOPLE.md'], Date.parse('2026-10-01T09:00:00Z'));
   assert.equal(m['IGNORED.md'], 0);
-  for (const f of ['TASKS.md', 'INBOX.md', 'DONE.md', 'PROJECTS.md', 'SYSTEMS.md', 'RELATIONSHIPS.md', 'ASK-AGENT.md', 'ASK-AGENT-LOG.md', 'FEEDS.md', 'DISCERNY.md', 'DISMISSED.md', 'INTERACTIONS.md']) {
+  for (const f of ['TASKS.md', 'INBOX.md', 'DONE.md', 'PROJECTS.md', 'SYSTEMS.md', 'RELATIONSHIPS.md', 'ASK-AGENT.md', 'ASK-AGENT-LOG.md', 'FEEDS.md', 'DISCERNY.md', 'DISMISSED.md', 'INTERACTIONS.md', 'CALENDAR.md', 'CALENDAR-ARCHIVE.md']) {
     assert.equal(m[f], fs.existsSync(path.join(d, f)) ? Math.floor(fs.statSync(path.join(d, f)).mtimeMs) : 0, f);
   }
-  assert.equal(Object.keys(m).length, 14);
+  assert.equal(Object.keys(m).length, 16);
 });
 
 test('serve lists the Drafts, .md and .txt only, by name, and none when there is no drafts folder', async (t) => {
@@ -1918,7 +2311,7 @@ test('add names the feed each Proposal came from, and refuses without one or wit
   assert.equal(run(d, ['add', 'defaults'], [draft()]).code, 1);
   const ok = run(d, ['add', 'teams-chat'], [draft()]);
   assert.equal(ok.code, 0, ok.out);
-  assert.match(read(d, 'INBOX.md'), /T-0032 Review the supplier sampling plan \{[^}]*; feed: teams-chat\}/);
+  assert.match(read(d, 'INBOX.md'), /T-0034 Review the supplier sampling plan \{[^}]*; feed: teams-chat\}/);
 });
 
 test('commit forgets a Dismiss once its feed can no longer read the message again, and only then', () => {
@@ -1927,6 +2320,7 @@ test('commit forgets a Dismiss once its feed can no longer read the message agai
     '- mail|Old thing {feed: outlook-mail; received-datetime: 2026-10-10 09:00; dismissed-date: 2026-10-10; reason: not actionable}',
     '- mail|Recent thing {feed: outlook-mail; received-datetime: 2026-10-12 14:30; dismissed-date: 2026-10-12; reason: not mine}',
     '- mail|Undated {feed: outlook-mail; dismissed-date: 2026-10-12; reason: duplicate}',
+    '- cal|2026-10-07|qa weekly|prep {feed: outlook-calendar; event-date: 2026-10-07; dismissed-date: 2026-10-06; reason: not actionable}',
     '- cal|2026-10-11|qa weekly|prep {feed: outlook-calendar; event-date: 2026-10-11; dismissed-date: 2026-10-10; reason: not actionable}',
     '- cal|2026-10-14|qa weekly|prep {feed: outlook-calendar; event-date: 2026-10-14; dismissed-date: 2026-10-10; reason: not actionable}',
     '- mail|No feed {received-datetime: 2026-10-10 09:00; dismissed-date: 2026-10-10; reason: not actionable}');
@@ -1935,17 +2329,18 @@ test('commit forgets a Dismiss once its feed can no longer read the message agai
   let c = run(d, ['commit', 'outlook-mail', 'read-till-utc=2026-10-12T15:00:00Z']);
   assert.equal(c.code, 0, c.out);
   assert.equal(c.json.forgotten, 2);
-  assert.deepEqual(left(), ['mail|Recent thing', 'mail|Undated', 'cal|2026-10-14|qa weekly|prep', 'mail|No feed']);
+  // The calendar's window starts at its last run, on 2026-10-08, so it can still read an event of the 11th.
+  assert.deepEqual(left(), ['mail|Recent thing', 'mail|Undated', 'cal|2026-10-11|qa weekly|prep', 'cal|2026-10-14|qa weekly|prep', 'mail|No feed']);
   // A line naming no feed waits for every stream feed, teams-chat too.
   c = run(d, ['commit', 'teams-chat', 'read-till-utc=2026-10-12T15:00:00Z']);
   assert.equal(c.json.forgotten, 1);
-  assert.deepEqual(left(), ['mail|Recent thing', 'mail|Undated', 'cal|2026-10-14|qa weekly|prep']);
+  assert.deepEqual(left(), ['mail|Recent thing', 'mail|Undated', 'cal|2026-10-11|qa weekly|prep', 'cal|2026-10-14|qa weekly|prep']);
   c = run(d, ['commit', 'outlook-mail', 'read-till-utc=2026-10-12T16:00:00Z']);
   assert.equal(c.json.forgotten, 1);
   // With no time, the end of the day it was dismissed bounds the message.
-  assert.deepEqual(left(), ['mail|Undated', 'cal|2026-10-14|qa weekly|prep']);
+  assert.deepEqual(left(), ['mail|Undated', 'cal|2026-10-11|qa weekly|prep', 'cal|2026-10-14|qa weekly|prep']);
   c = run(d, ['commit', 'outlook-calendar', 'last-run-utc=2026-10-15T09:00:00Z'], undefined, '2026-10-15T09:00:00Z');
-  assert.equal(c.json.forgotten, 1);
+  assert.equal(c.json.forgotten, 2);
   assert.deepEqual(left(), ['mail|Undated']);
   c = run(d, ['commit', 'outlook-mail', 'read-till-utc=2026-10-14T00:00:00Z']);
   assert.equal(c.json.forgotten, 1);
@@ -2083,7 +2478,7 @@ test('propose refuses a Proposal with no why, an end not in the folder, the wron
   for (const [p, said] of [
     [rel(['T-0012', 'T-0025'], { why: '' }), /why is required/],
     [rel(['T-0012', 'T-0999']), /T-0999 is not in the folder: add a new item first/],
-    [rel(['T-0012', 'SYS-0001'], { kind: 'related' }), /can only be concerns, not related/],
+    [rel(['T-0012', 'SYS-0001'], { kind: 'related' }), /T-0012 and SYS-0001 is concerns, not related/],
     [rel(['T-0012', 'T-0012']), /itself/],
     [rel(['T-0012']), /two ends/],
     [newPerson({ name: 'Meera Ilangovan' }), /already in PEOPLE\.md as P-0003: propose the address as a new email/],
@@ -2104,9 +2499,9 @@ test('propose refuses a Proposal with no why, an end not in the folder, the wron
 
 test('propose --dry-run shows the lines and writes nothing; a horizon feed gives event-date in place of received-datetime', () => {
   const d = folder(), before = read(d, 'INBOX.md');
-  const r = run(d, ['propose', 'outlook-calendar', '--dry-run'], [rel(['T-0029', 'T-0028'], { 'received-datetime': undefined, 'event-date': '2026-10-27' })]);
+  const r = run(d, ['propose', 'outlook-calendar', '--dry-run'], [rel(['T-0027', 'T-0028'], { 'received-datetime': undefined, 'event-date': '2026-10-27' })]);
   assert.equal(r.code, 0, r.out);
-  assert.deepEqual(r.json.would_propose, ['- Relate T-0029 and T-0028 {kind: related; feed: outlook-calendar; event-date: 2026-10-27}']);
+  assert.deepEqual(r.json.would_propose, ['- Relate T-0027 and T-0028 {kind: related; feed: outlook-calendar; event-date: 2026-10-27}']);
   assert.equal(read(d, 'INBOX.md'), before);
 });
 
@@ -2401,7 +2796,7 @@ test('change refuses the user\'s own fields, closing an Item, a done Item, a bad
     [['T-0012', '--field', 'people-involved', '--to', ''], /never takes anyone off/],
     [['T-0012', '--field', 'raised-by', '--to', 'Declan Moss'], /raised-by says who brought the Item, so a Skill gives it only on a new one/],
     [['P-0003', '--field', 'emails', '--to', 'x@y.example'], /title, company, department, manager/],
-    [['PRJ-0001', '--field', 'status', '--to', 'done'], /not an Item or a Person/],
+    [['PRJ-0001', '--field', 'status', '--to', 'done'], /not an Item, a Meeting or a Person/],
     [['T-0012', '--field', 'due-date'], /usage/],
     // the names of older Formats
     [['T-0012', '--field', 'who', '--to', 'Declan Moss'], /who is an old name, not read: write waiting-on or people-involved/],
@@ -2468,7 +2863,7 @@ test('check passes on the Example as the Migration leaves it, and reports any ol
     ['TASKS.md', /(T-0012 [^\n]*); people-involved: /, '$1; who: ', /TASKS\.md T-0012: who is the name an older Format gave raised-by, people-involved and waiting-on/],
     ['TASKS.md', /(T-0007 [^\n]*); waiting-on: [^;]*;/, '$1;', /TASKS\.md T-0007: it is waiting but has no waiting-on/],
     ['RELATIONSHIPS.md', /\s*$/, '\n- T-0012 -> P-0003 {kind: involves}\n', /RELATIONSHIPS\.md: "- T-0012 -> P-0003 \{kind: involves\}" is a kind of an older Format/],
-    ['INBOX.md', /\n- Relate T-0030 and T-0013 \{kind: related;/, '\n- Relate T-0030 and P-0013 {kind: involves;', /INBOX\.md ## Changes: "Relate T-0030 and P-0013" proposes a kind of an older Format/],
+    ['INBOX.md', /\n- Relate T-0030 and EV-0002 \{kind: related;/, '\n- Relate T-0030 and P-0013 {kind: involves;', /INBOX\.md ## Changes: "Relate T-0030 and P-0013" proposes a kind of an older Format/],
     ['TASKS.md', /(T-0012 [^\n]*)\}/, '$1; asg: 2026-09-29 10:15}', /TASKS\.md T-0012: asg is the name an older Format gave received-datetime/],
     ['TASKS.md', /\n  - origin: /, '\n  - src: ', /a src: line is the name an older Format gave origin/],
     ['DONE.md', /\n  - feed-key: /, '\n  - ref: ', /DONE\.md T-\d+: a ref: line is the name an older Format gave feed-key/],
@@ -2973,13 +3368,13 @@ test('change --sender goes on the Comment of a field change, is left off when un
 });
 
 test('raised-by-proposed on a Proposal: check accepts it, and the helper keeps it', () => {
-  const d = folder(), line = () => read(d, 'INBOX.md').split(/\r?\n/).find(l => l.includes('T-0029 '));
-  fs.writeFileSync(path.join(d, 'INBOX.md'), read(d, 'INBOX.md').replace(/(T-0029 [^\n]*?)interaction: \w+([^\n}]*)\}/, '$1interaction: none$2; raised-by-proposed: Tomasz Kowalczyk}'));
+  const d = folder(), line = () => read(d, 'INBOX.md').split(/\r?\n/).find(l => l.includes('T-0028 '));
+  fs.writeFileSync(path.join(d, 'INBOX.md'), read(d, 'INBOX.md').replace(/(T-0028 [^\n]*?)interaction: \w+([^\n}]*)\}/, '$1interaction: none$2; raised-by-proposed: Tomasz Kowalczyk}'));
   const c = run(d, ['check']);
   assert.equal(c.code, 0, c.out);
-  assert.deepEqual(c.json.warnings.filter(w => /T-0029/.test(w)), []);
-  assert.equal(run(d, ['change', 'T-0029', '--author', 'email', '--field', 'people-involved', '--to', 'Bethan Rhys', 'Copied in.']).code, 0);
-  assert.match(line(), /raised-by: Declan Moss; people-involved: Bethan Rhys;.*raised-by-proposed: Tomasz Kowalczyk/);
+  assert.deepEqual(c.json.warnings.filter(w => /T-0028/.test(w)), []);
+  assert.equal(run(d, ['change', 'T-0028', '--author', 'email', '--field', 'people-involved', '--to', 'Bethan Rhys', 'Copied in.']).code, 0);
+  assert.match(line(), /raised-by: Hattie Lindqvist; people-involved: Bethan Rhys;.*raised-by-proposed: Tomasz Kowalczyk/);
 });
 
 test('propose writes someone involved in an Item under "## Changes", and check passes', () => {
@@ -3040,16 +3435,112 @@ test('interaction refuses another kind, a bad ID, an Item in the Inbox or gone, 
   assert.deepEqual(logLines(d), []);
 });
 
+// EV-0010 is a Meeting, EV-0011 a Focus block, EV-0012 a Personal Event, and EV-0013 a Meeting in the archive
+const eachKind = () => calendar([...tracked(10, 'kind: meeting; start-datetime: 2026-10-14 10:00; status: scheduled; people-involved: Meera Ilangovan; acknowledged: no', 'origin: Calendar', 'feed-key: calid|id-10', '[ ] Book a room'),
+  ...tracked(11, 'kind: focus; start-datetime: 2026-10-14 12:00; status: scheduled'), ...tracked(12, 'kind: personal; start-datetime: 2026-10-14 13:00; status: scheduled')],
+  tracked(13, 'kind: meeting; start-datetime: 2026-09-01 10:00; status: scheduled; people-involved: Meera Ilangovan'));
+
+test('comment, ref and interaction take an Event, and leave the rest of the calendar as it was', () => {
+  const d = eachKind(), before = read(d, 'CALENDAR.md'), news = '  - comment: {added-datetime: 2026-10-12 16:00; author: email; acknowledged: no; sender: P-0005}\n    It is in room 4 now.\n';
+  const r = run(d, ['comment', 'EV-0010', '--author', 'email', '--to-acknowledge', '--sender', 'Bethan Rhys', 'It is in room 4 now.']);
+  assert.equal(r.code, 0, r.out);
+  assert.equal(r.json.file, 'CALENDAR.md');
+  assert.equal(read(d, 'CALENDAR.md'), before.replace('  - [ ] Book a room\n', `${news}$&`));
+  assert.equal(run(d, ['ref', 'EV-0010', 'mail|Event 10']).json.file, 'CALENDAR.md');
+  assert.equal(run(d, ['ref', 'EV-0010', 'mail|Event 10']).json.unchanged, true);
+  assert.match(eventBlock(d, 'EV-0010'), /feed-key: calid\|id-10\n {2}- feed-key: mail\|Event 10\n/);
+  // what the user replied counts at once, as a Meeting is on no Proposal's terms, and a Comment on a Focus block is just a record
+  assert.equal(run(d, ['comment', 'EV-0010', '--author', 'email', 'You replied on 12 Oct.']).json.reply, 'P-0003');
+  assert.equal(run(d, ['comment', 'EV-0011', '--author', 'agent', 'Drafted the notes for it.']).code, 0);
+  assert.equal(run(d, ['interaction', 'EV-0010', '--kind', 'linked', '--person', 'Bethan Rhys']).json.recorded, true);
+  assert.equal(run(d, ['interaction', 'EV-0013', '--kind', 'linked', '--person', 'Bethan Rhys']).json.recorded, true);
+  assert.deepEqual(logLines(d), ['- 2026-10-12 P-0003 reply EV-0010', '- 2026-10-12 P-0005 linked EV-0010', '- 2026-10-12 P-0005 linked EV-0013']);
+  const c = run(d, ['check']);
+  assert.equal(c.code, 0, c.out);
+});
+
+test('an Event is never finished or archived by a command, and a Focus block or Personal Event never waits to be acknowledged', () => {
+  const d = eachKind(), before = snapshot(d);
+  for (const [args, said] of [
+    [['comment', 'EV-0010', '--author', 'email', '--to-acknowledge', '--suggests', 'done', 'All done.'], /--suggests takes only done/],
+    [['comment', 'EV-0011', '--author', 'email', '--to-acknowledge', 'News.'], /EV-0011 is a Focus block or Personal Event.*only a Meeting/],
+    [['comment', 'EV-0012', '--author', 'email', '--to-acknowledge', 'News.'], /EV-0012 is a Focus block or Personal Event.*only a Meeting/],
+    [['comment', 'EV-0013', '--author', 'email', 'News.'], /EV-0013 is in CALENDAR-ARCHIVE\.md/],
+    [['ref', 'EV-0013', 'mail|x'], /EV-0013 is in CALENDAR-ARCHIVE\.md/],
+    [['comment', 'EV-0099', '--author', 'email', 'News.'], /EV-0099 is not in CALENDAR\.md/],
+    [['interaction', 'EV-0010', '--kind', 'done', '--person', 'P-0003'], /done is only for an Item/],
+    [['interaction', 'EV-0099', '--kind', 'linked', '--person', 'P-0003'], /EV-0099 is not in CALENDAR\.md or CALENDAR-ARCHIVE\.md/],
+  ]) {
+    const r = run(d, args);
+    assert.equal(r.code, 1, args.join(' '));
+    assert.match(r.json.error, said);
+  }
+  assert.deepEqual(snapshot(d), before);
+});
+
+test('change adds someone to the people involved in a Meeting, and refuses what is the calendar\'s or the user\'s own', () => {
+  const d = eachKind(), change = (id, field, to) => run(d, ['change', id, '--author', 'email', '--field', field, '--to', to, 'Bethan is joining.']);
+  const r = change('EV-0010', 'people-involved', 'Bethan Rhys');
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual([r.json.from, r.json.to, r.json.file], ['Meera Ilangovan', 'Meera Ilangovan, Bethan Rhys', 'CALENDAR.md']);
+  assert.match(eventBlock(d, 'EV-0010'), /people-involved: Meera Ilangovan, Bethan Rhys; acknowledged: no\}[^]*comment: \{[^}]*acknowledged: no; changed: people-involved; from: Meera Ilangovan; to: Meera Ilangovan, Bethan Rhys\}\n    Bethan is joining\./);
+  assert.equal(change('EV-0010', 'people-involved', 'Bethan Rhys').json.unchanged, true);
+  const c = run(d, ['check']);
+  assert.equal(c.code, 0, c.out);
+  const before = snapshot(d);
+  for (const f of ['start-datetime', 'start-date', 'end-datetime', 'end-date', 'status', 'response', 'title']) assert.match(change('EV-0010', f, '2026-10-15 10:00').json.error, new RegExp(`${f} .*calendar`), f);
+  for (const f of ['projects', 'kind', 'due-date']) assert.match(change('EV-0010', f, 'x').json.error, /an Event discern change takes --field people-involved, not/, f);
+  for (const id of ['EV-0011', 'EV-0012']) assert.match(change(id, 'people-involved', 'Bethan Rhys').json.error, /Focus block or Personal Event.*only a Meeting/);
+  assert.match(change('EV-0013', 'people-involved', 'Bethan Rhys').json.error, /EV-0013 is in CALENDAR-ARCHIVE\.md/);
+  assert.deepEqual(snapshot(d), before);
+});
+
+test('propose relates an Item to an Event, as related unless it prepares a Meeting', () => {
+  const d = noChanges(eachKind());
+  const r = run(d, ['propose', 'outlook-mail'], [rel(['T-0012', 'EV-0010'], { kind: 'prepares' }), rel(['EV-0011', 'T-0012']), rel(['T-0025', 'EV-0010']), rel(['EV-0013', 'SYS-0001']), rel(['T-0025', 'EV-0013'], { kind: 'prepares' })]);
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(r.json.proposed.map(l => l.replace(/;.*/, '')), ['- Relate T-0012 and EV-0010 {kind: prepares', '- Relate EV-0011 and T-0012 {kind: related', '- Relate T-0025 and EV-0010 {kind: related',
+    '- Relate EV-0013 and SYS-0001 {kind: concerns', '- Relate T-0025 and EV-0013 {kind: prepares']);
+  const c = run(d, ['check']);
+  assert.equal(c.code, 0, c.out);
+  assert.deepEqual(c.json.warnings.filter(w => /INBOX/.test(w)), []);
+  // one Relationship for a pair, whatever its kind
+  fs.appendFileSync(path.join(d, 'RELATIONSHIPS.md'), '- EV-0010 ~ T-0009 {kind: related}\n');
+  assert.deepEqual(run(d, ['propose', 'outlook-mail'], [rel(['EV-0010', 'T-0012']), rel(['T-0009', 'EV-0010'], { kind: 'prepares' })]).json.skipped.map(s => s.why), ['already proposed in the Inbox', 'T-0009 and EV-0010 are already related']);
+  for (const [p, said] of [[rel(['T-0009', 'EV-0011'], { kind: 'prepares' }), /EV-0011 is not a Meeting.*related/], [rel(['T-0009', 'EV-0012'], { kind: 'prepares' }), /EV-0012 is not a Meeting/],
+    [rel(['T-0009', 'EV-0010'], { kind: 'concerns' }), /related or prepares, not concerns/], [rel(['T-0009', 'EV-0099']), /EV-0099 is not in the folder/], [rel(['EV-0010', 'P-0005']), /"change": "involved"/]]) {
+    const x = run(d, ['propose', 'outlook-mail'], [p]);
+    assert.equal(x.code, 1, x.out);
+    assert.match(x.json.error, said);
+  }
+});
+
+test('propose adds someone to a Meeting, whether they are in PEOPLE.md yet or not, and to no other Event', () => {
+  const d = noChanges(eachKind()), inv = (o = {}) => ({ change: 'involved', item: 'EV-0010', person: 'P-0005', why: 'Asked to run it.', 'received-datetime': '2026-10-12T08:14:00Z', ...o });
+  const r = run(d, ['propose', 'outlook-mail'], [inv(), newPerson({ items: ['T-0027', 'EV-0010'] }), inv({ person: 'P-0003' })]);
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(r.json.proposed, ['- Add Bethan Rhys (P-0005) to the people involved in EV-0010 {feed: outlook-mail; received-datetime: 2026-10-12 09:14}',
+    '- New person Jo Bloggs {email: jo@acme.example; company: Acme; title: Buyer; items: T-0027, EV-0010; feed: outlook-mail; received-datetime: 2026-10-12 09:14}']);
+  assert.match(r.json.skipped[0].why, /Meera Ilangovan \(P-0003\) is already on EV-0010/);
+  const c = run(d, ['check']);
+  assert.equal(c.code, 0, c.out);
+  assert.deepEqual(c.json.warnings.filter(w => /INBOX/.test(w)), []);
+  for (const id of ['EV-0011', 'EV-0012', 'EV-0013']) {
+    assert.match(run(d, ['propose', 'outlook-mail'], [inv({ item: id })]).json.error, /item must be an open or inbox item, or a Meeting in CALENDAR\.md/, id);
+    assert.match(run(d, ['propose', 'outlook-mail'], [newPerson({ email: 'x@acme.example', name: 'X Y', items: [id] })]).json.error, new RegExp(`items: ${id} is not an open or inbox item, or a Meeting in CALENDAR\\.md`));
+  }
+});
+
 test('interaction refuses a folder in another Format', () => {
   const d = folderInFormat('0.2.0.1');
   assert.equal(gate(d, ['interaction', 'T-0001', '--kind', 'linked', '--person', 'P-0003']).code, 2);
 });
 
-test('meetings writes no events, for a new Meeting, a moved one or a cancelled one', () => {
+test('events counts as no Interaction, for a new Meeting, a moved one or a cancelled one', () => {
   const d = clean();
-  assert.equal(run(d, ['meetings'], [event()]).code, 0);
-  assert.equal(run(d, ['meetings'], [event({ start: { dateTime: '2026-11-02T09:00:00', timeZone: 'UTC' } })]).code, 0);
-  assert.equal(run(d, ['meetings'], [event({ cancelled: true })]).code, 0);
+  assert.equal(run(d, ['events', 'outlook-calendar'], [event()]).code, 0);
+  assert.equal(run(d, ['events', 'outlook-calendar'], [event({ start: { dateTime: '2026-11-02T09:00:00', timeZone: 'UTC' } })]).code, 0);
+  assert.equal(run(d, ['events', 'outlook-calendar'], [event({ cancelled: true })]).code, 0);
   assert.deepEqual(logLines(d), []);
 });
 
@@ -3263,9 +3754,9 @@ test('the log Migration on a copy of the Example: check passes, nothing is credi
   assert.deepEqual(logLines(d).filter(l => /P-0001/.test(l)), []);
   assert.ok(logLines(d).every(l => /inferred: yes\}$/.test(l)), 'every line is marked');
   assert.ok(logLines(d).some(l => / P-0007 decision start /.test(l)));
-  // Calendar-origin Meeting T-0018 has none; email-origin Meeting T-0003 has a message
-  assert.equal(inferred(d).some(l => / message T-0018 /.test(l)), false);
-  assert.ok(logLines(d).some(l => /P-0022 message T-0003 /.test(l)));
+  // EV-0003 came from a calendar invite and has none; EV-0001 came from a mail and has a message
+  assert.equal(inferred(d).some(l => / message EV-0003 /.test(l)), false);
+  assert.ok(logLines(d).some(l => /P-0022 message EV-0001 /.test(l)));
   // sent-to Items are replies, and old Teams wording a message
   assert.ok(logLines(d).some(l => /P-0020 reply T-0007 /.test(l)));
   assert.ok(logLines(d).some(l => /P-0006 message T-0012 /.test(l)));
@@ -3726,4 +4217,473 @@ test('an Upgrade of the Example as committed leaves no who and no involves Relat
   assert.match(read(d, 'TASKS.md'), /^- \[ \] T-0007 .*; people-involved: Desmond Achebe, Tomasz Kowalczyk; waiting-on: Desmond Achebe; /m);
   const c = run(d, ['check']);
   assert.equal(c.code, 0, c.out);
+});
+
+// ---------------------------------------------------------------- the calendar Migration
+// The Migration that makes Events of Meetings, found by its first line, whatever the build it landed in. Its tests make a small folder in the Format before it.
+const CALENDAR_SCRIPT = (() => {
+  const dir = path.join(REPO, 'migrations');
+  const n = fs.readdirSync(dir).find(x => fs.existsSync(path.join(dir, x, 'migrate.mjs')) && /^\/\/ Meetings move out of the Items/.test(fs.readFileSync(path.join(dir, x, 'migrate.mjs'), 'utf8')));
+  return path.join(dir, n || 'next', 'migrate.mjs');
+})();
+const migrateCalendar = (d, ...args) => spawnSync(process.execPath, [CALENDAR_SCRIPT, d, ...args], { encoding: 'utf8', env: { ...process.env, DISCERN_NOW: NOW } });
+const CALENDAR_FEED = ['## outlook-calendar', '- lookahead-duration: P7D', '- exclude-subject:', '  - (?i)^focus time', '  - (?i)fellowship'];
+// A folder of the lines given, in the Format before the calendar Migration. What isn't given is empty.
+function beforeCalendar({ tasks = [], inbox = [], changes = [], done = [], rels = [], asks = [], log = [], ignored = [], inter = [], feeds = CALENDAR_FEED, drafts = {}, next = 90, eol = '\n' } = {}) {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'discerny-')), put = (f, ls) => fs.writeFileSync(path.join(d, f), ls.join(eol));
+  put('TASKS.md', ['# Tasks', `<!-- next-id: ${next} -->`, '', ...tasks, '']);
+  put('INBOX.md', ['# Inbox', '', ...inbox, ...(changes.length ? ['', '## Changes', ...changes] : []), '']);
+  put('DONE.md', ['# Done', '', ...done, '']);
+  put('PEOPLE.md', ['# People', '', '## Team', '- Ada Byrne {id: P-0001}', '- Ben Cole {id: P-0002}', '- Cy Dunn {id: P-0003}', '']);
+  put('PROJECTS.md', ['# Projects', '', '- Relaunch {id: PRJ-0001}', '']);
+  put('SYSTEMS.md', ['# Systems', '', '- Ledger {id: SYS-0001}', '']);
+  put('RELATIONSHIPS.md', ['# Relationships', '<!-- One line per Relationship: `- A ~ B {kind: related}` or `- A -> B {kind: <kind>}` (concerns, owns, uses). -->', '', ...rels, '']);
+  put('ASK-AGENT.md', ['# Ask agent queue', '', ...asks, '']);
+  put('ASK-AGENT-LOG.md', ['# Ask agent log', '', ...log, '']);
+  put('IGNORED.md', ['# Ignored', '', ...ignored, '']);
+  put('INTERACTIONS.md', ['# Interactions', '<!-- One line per event: `- YYYY-MM-DD P-#### <kind> T-####`, the kind being message, comment, linked, reply or done. -->', '', ...inter, '']);
+  put('FEEDS.md', ['# Feeds', '', '## defaults', '- timezone: Europe/London', '', ...feeds, '']);
+  fs.writeFileSync(path.join(d, 'DISCERNY.md'), `# Discerny data folder\n\n<!-- format: ${FORMAT} -->\n`);
+  Object.entries(drafts).forEach(([n, ls]) => { fs.mkdirSync(path.join(d, 'drafts'), { recursive: true }); put(path.join('drafts', n), ls); });
+  return d;
+}
+// The folder after the Migration: f(file) -> the lines from its first entry on
+function afterCalendar(x) {
+  const d = beforeCalendar(x), w = migrateCalendar(d, '--write');
+  assert.equal(w.status, 0, w.stderr);
+  const none = n => !/^- /m.test(read(d, n));
+  const f = n => { const ls = read(d, n).split('\n'); return none(n) ? [] : ls.slice(ls.findIndex(l => /^- |^## Ch/.test(l))).filter(Boolean); };
+  return { d, out: w.stdout, f, none };
+}
+const WAS = (id) => ['  - comment: {added-datetime: 2026-10-12 16:00; author: agent}', `    Was ${id}.`];
+const checked = (d) => { const c = run(d, ['check']); assert.equal(c.code, 0, c.out); assert.deepEqual(c.json.warnings, []); };
+
+// A Meeting in each file, and everything that can name one
+const RICH = {
+  tasks: [
+    '- [ ] T-0001 Board review {type: meeting; raised-by: Ben Cole; people-involved: Cy Dunn, Unassigned; waiting-on: Ada Byrne; projects: PRJ-0001; tags: Money; urgency: soon; priority: high; due-date: 2026-10-20; due-time: 10:00; status: waiting; dependencies: T-0002, T-0005; received-datetime: 2026-10-01 09:00; interaction: message; kept: this}',
+    '  - origin: Email "Board"', '  - description: Bring the pack.', '    And the minutes.', '  - link: [Pack](drafts/T-0001-pack.md)', '  - feed-key: cal|2026-10-20|board review', '  - feed-key: calid|AAA',
+    '  - comment: {added-datetime: 2026-10-05 09:00; author: calendar; acknowledged: no; changed: due-date; from: 2026-10-19; to: 2026-10-20}', '    Moved in the calendar.',
+    '  - comment: {added-datetime: 2026-10-05 09:00; author: calendar; acknowledged: no; changed: due-time; from: 09:00; to: 10:00}', '    Moved in the calendar.',
+    '  - [x] Book the room', '  - [ ] Print the pack',
+    '- [ ] T-0002 Write the pack {type: task; urgency: soon}',
+    '- [ ] T-0003 Act on it {type: task; urgency: later; dependencies: T-0001 T-0002}',
+    '- [ ] T-0004 Prepare the numbers {type: task; urgency: soon}', '  - feed-key: cal|2026-10-20|board review|prep',
+    '- [ ] T-0005 Some day catch-up {type: meeting; people-involved: Cy Dunn; urgency: later}', '  - [ ] Pick a day'],
+  inbox: ['- [ ] T-0010 Supplier call {type: meeting; raised-by: Cy Dunn; urgency: soon; priority: medium; due-date: 2026-10-15; received-datetime: 2026-10-11 09:00; interaction: message; feed: outlook-mail}', '  - [ ] Read the quote',
+    '- [ ] T-0011 Get ready for the board {type: task; urgency: soon; interaction: none}', '  - feed-key: cal|2026-10-20|Board review|prep',
+    '- [ ] T-0012 Prepare for Supplier call {type: task; urgency: soon; interaction: none}'],
+  changes: ['- Relate T-0011 and T-0001 {kind: related; feed: outlook-calendar; event-date: 2026-10-20}', '  - why: Prep.', '- Relate T-0002 and T-0010 {kind: related; feed: outlook-mail; received-datetime: 2026-10-11 09:00}', '  - why: Same.',
+    '- Add Ben Cole (P-0002) to the people involved in T-0010 {feed: outlook-mail; received-datetime: 2026-10-11 09:00}', '  - why: Copied.', '- New person Eli Fox {email: e@x.example; items: T-0002, T-0001; feed: outlook-mail; received-datetime: 2026-10-11 09:00}', '  - why: Wrote.'],
+  done: ['- [x] T-0020 Kick-off {type: meeting; people-involved: Cy Dunn; urgency: soon; priority: medium; due-date: 2026-09-12; done-date: 2026-09-12}', '  - feed-key: cal|2026-09-12|kick-off', '  - [x] Slides',
+    '- [x] T-0021 Old kick-off {type: meeting; urgency: soon; priority: medium; due-date: 2026-09-11; due-time: 11:00; done-date: 2026-09-11}', '- [x] T-0022 Prepare for Kick-off {type: task; done-date: 2026-09-10}', '  - feed-key: cal|2026-09-12|kick-off'],
+  rels: ['- T-0001 ~ T-0004 {kind: related}', '- T-0002 ~ T-0020 {kind: related}', '- T-0001 -> SYS-0001 {kind: concerns}', '- T-0002 ~ T-0004 {kind: related}'],
+  asks: ['- T-0001 {requested-datetime: 2026-10-12 09:00}', '    Is T-0001 on?', '- T-0002 {requested-datetime: 2026-10-12 09:00}', '    Yes?'],
+  log: ['- T-0001 {requested-datetime: 2026-10-10 09:00; actioned-datetime: 2026-10-10 10:00}', '  - request: Draft it for T-0001', '  - result: Wrote drafts/T-0001-pack.md (not sent)'],
+  ignored: ['- rel|T-0001|T-0020 {ignored-date: 2026-10-01}', '- mail|x {ignored-date: 2026-10-01; reason: deleted by user (T-0001)}'],
+  inter: ['- 2026-10-01 P-0002 message T-0001', '- 2026-09-12 P-0003 done T-0021 {inferred: yes}', '- 2026-10-01 P-0002 comment T-0002'],
+  drafts: { 'T-0001-pack.md': ['# Draft', '', '- For: T-0001 (Board)', '', 'See T-0001.'], 'T-0002-x.md': ['# Draft', '', '- For: T-0002', ''] },
+};
+
+test('the calendar Migration\'s script imports only Node\'s built-in modules', () => {
+  const src = fs.readFileSync(CALENDAR_SCRIPT, 'utf8');
+  const from = [...src.matchAll(/\bfrom\s+['"]([^'"]+)['"]|\bimport\s*\(\s*['"]([^'"]+)['"]|\brequire\s*\(\s*['"]([^'"]+)['"]/g)].map(m => m[1] || m[2] || m[3]);
+  assert.ok(from.length);
+  assert.deepEqual(from.filter(s => !s.startsWith('node:')), []);
+});
+
+test('the calendar Migration makes an Event of every dated Meeting, one over 30 days past in the archive, with what it can keep', () => {
+  const { d, f } = afterCalendar(RICH);
+  assert.deepEqual(f('CALENDAR.md'), [
+    '- EV-0001 Board review {kind: meeting; start-datetime: 2026-10-20 10:00; status: scheduled; people-involved: Cy Dunn, Ben Cole; projects: PRJ-0001; feed: outlook-calendar; kept: this}',
+    '  - origin: Email "Board"', '  - description: Bring the pack.', '    And the minutes.', '  - link: [Pack](drafts/EV-0001-pack.md)', '  - feed-key: cal|2026-10-20|board review', '  - feed-key: calid|AAA',
+    '  - comment: {added-datetime: 2026-10-05 09:00; author: calendar; acknowledged: no; changed: start-datetime; from: 2026-10-19 09:00; to: 2026-10-20 10:00}', '    Moved in the calendar.', ...WAS('T-0001'),
+    '- EV-0002 Supplier call {kind: meeting; start-date: 2026-10-15; status: scheduled; people-involved: Cy Dunn}', ...WAS('T-0010'),
+    '- EV-0003 Kick-off {kind: meeting; start-date: 2026-09-12; status: scheduled; people-involved: Cy Dunn}', '  - feed-key: cal|2026-09-12|kick-off', ...WAS('T-0020')]);
+  assert.deepEqual(f('CALENDAR-ARCHIVE.md'), ['- EV-0004 Old kick-off {kind: meeting; start-datetime: 2026-09-11 11:00; status: scheduled}', ...WAS('T-0021')]);
+  // written as the app writes it, under the header the app uses
+  const C = new Function(`${fs.readFileSync(CORE_FILE, 'utf8')};return {evParse, evSerialize, CAL_HEAD, CAL_ARCHIVE_HEAD};`)();
+  [['CALENDAR.md', C.CAL_HEAD], ['CALENDAR-ARCHIVE.md', C.CAL_ARCHIVE_HEAD]].forEach(([n, head]) => {
+    assert.deepEqual(C.evParse(read(d, n)).pre, head.map(l => l.replace('next-id: 1', 'next-id: 5')));
+    assert.equal(C.evSerialize(C.evParse(read(d, n))), read(d, n));
+  });
+  checked(d);
+});
+
+test('the calendar Migration gives a Meeting\'s sub-tasks to a Task that prepares it: a Proposal for a Proposal, a done Task once it is done', () => {
+  const { d, f } = afterCalendar(RICH);
+  assert.deepEqual(f('TASKS.md'), [
+    '- [ ] T-0090 Prepare for Board review {type: task; projects: PRJ-0001; urgency: soon; priority: high; due-date: 2026-10-20; due-time: 10:00}', '  - origin: Sub-tasks of T-0001, the meeting "Board review"', '  - [x] Book the room', '  - [ ] Print the pack',
+    '- [ ] T-0002 Write the pack {type: task; urgency: soon}', '- [ ] T-0003 Act on it {type: task; urgency: later; dependencies: T-0002}',
+    '- [ ] T-0004 Prepare the numbers {type: task; urgency: soon}', '  - feed-key: cal|2026-10-20|board review|prep',
+    '- [ ] T-0005 Some day catch-up {type: task; people-involved: Cy Dunn; urgency: later}', '  - [ ] Pick a day']);
+  assert.match(read(d, 'TASKS.md'), /^<!-- next-id: 93 -->$/m);
+  assert.deepEqual(f('INBOX.md').slice(0, 6), [
+    '- [ ] T-0091 Prepare for Supplier call {type: task; urgency: soon; priority: medium; due-date: 2026-10-15; received-datetime: 2026-10-11 09:00; interaction: none; feed: outlook-mail}',
+    '  - origin: Sub-tasks of T-0010, the meeting "Supplier call"', '  - [ ] Read the quote', '- [ ] T-0011 Get ready for the board {type: task; urgency: soon; interaction: none}', '  - feed-key: cal|2026-10-20|Board review|prep',
+    '- [ ] T-0012 Prepare for Supplier call {type: task; urgency: soon; interaction: none}']);
+  assert.deepEqual(f('DONE.md'), ['- [x] T-0092 Prepare for Kick-off {type: task; urgency: soon; priority: medium; due-date: 2026-09-12; done-date: 2026-09-12}', '  - origin: Sub-tasks of T-0020, the meeting "Kick-off"', '  - [x] Slides',
+    '- [x] T-0022 Prepare for Kick-off {type: task; done-date: 2026-09-10}', '  - feed-key: cal|2026-09-12|kick-off']);
+  const only = afterCalendar({ tasks: ['- [ ] T-0001 Chat {type: meeting; due-date: 2026-10-20}', '  - [x] Ask'], next: 2 });
+  assert.ok(only.none('TASKS.md'));
+  assert.deepEqual(only.f('DONE.md'), ['- [x] T-0002 Prepare for Chat {type: task; due-date: 2026-10-20; done-date: 2026-10-12}', '  - origin: Sub-tasks of T-0001, the meeting "Chat"', '  - [x] Ask']);
+  assert.deepEqual(only.f('RELATIONSHIPS.md'), ['- T-0002 -> EV-0001 {kind: prepares}']);
+  checked(only.d);
+});
+
+test('the calendar Migration names the Event wherever a line named the Meeting, and leaves the IDs in prose', () => {
+  const { d, f } = afterCalendar(RICH);
+  assert.deepEqual(f('RELATIONSHIPS.md'), ['- T-0004 -> EV-0001 {kind: prepares}', '- EV-0003 ~ T-0002 {kind: related}', '- EV-0001 -> SYS-0001 {kind: concerns}', '- T-0002 ~ T-0004 {kind: related}',
+    '- T-0022 -> EV-0003 {kind: prepares}', '- EV-0001 ~ T-0002 {kind: related}', '- EV-0001 ~ T-0005 {kind: related}', '- EV-0001 ~ T-0003 {kind: related}', '- T-0090 -> EV-0001 {kind: prepares}', '- T-0092 -> EV-0003 {kind: prepares}']);
+  assert.deepEqual(f('INBOX.md').slice(6), ['## Changes', '- Relate T-0011 and EV-0001 {kind: prepares; feed: outlook-calendar; event-date: 2026-10-20}', '  - why: Prep.',
+    '- Relate T-0002 and EV-0002 {kind: related; feed: outlook-mail; received-datetime: 2026-10-11 09:00}', '  - why: Same.', '- Add Ben Cole (P-0002) to the people involved in EV-0002 {feed: outlook-mail; received-datetime: 2026-10-11 09:00}', '  - why: Copied.',
+    '- New person Eli Fox {email: e@x.example; items: T-0002, EV-0001; feed: outlook-mail; received-datetime: 2026-10-11 09:00}', '  - why: Wrote.',
+    '- Relate T-0091 and EV-0002 {kind: prepares; feed: outlook-calendar; event-date: 2026-10-15}', '  - why: It holds what were the meeting\'s sub-tasks.']);
+  assert.deepEqual(f('ASK-AGENT.md'), ['- EV-0001 {requested-datetime: 2026-10-12 09:00}', '    Is T-0001 on?', '- T-0002 {requested-datetime: 2026-10-12 09:00}', '    Yes?']);
+  assert.deepEqual(f('ASK-AGENT-LOG.md'), ['- EV-0001 {requested-datetime: 2026-10-10 09:00; actioned-datetime: 2026-10-10 10:00}', '  - request: Draft it for T-0001', '  - result: Wrote drafts/EV-0001-pack.md (not sent)']);
+  assert.deepEqual(f('IGNORED.md'), ['- rel|EV-0001|EV-0003 {ignored-date: 2026-10-01}', '- mail|x {ignored-date: 2026-10-01; reason: deleted by user (T-0001)}']);
+  assert.deepEqual(f('INTERACTIONS.md'), ['- 2026-10-01 P-0002 message EV-0001', '- 2026-09-12 P-0003 done EV-0004 {inferred: yes}', '- 2026-10-01 P-0002 comment T-0002']);
+  assert.deepEqual(fs.readdirSync(path.join(d, 'drafts')).sort(), ['EV-0001-pack.md', 'T-0002-x.md']);
+  assert.equal(read(d, 'drafts/EV-0001-pack.md'), '# Draft\n\n- For: EV-0001 (Board)\n\nSee T-0001.');
+  assert.match(read(d, 'RELATIONSHIPS.md'), /\(concerns, owns, uses, prepares\)/);
+});
+
+test('the calendar Migration lists what an Event has no place for, the Meetings no calendar run has seen, and the Meetings that became Tasks', () => {
+  const { out } = afterCalendar(RICH);
+  assert.match(out, /^ {2}EV-0001 Board review: status waiting; tags Money; priority high; urgency soon$/m);
+  assert.match(out, /^ {2}EV-0002 Supplier call: urgency soon$/m, 'medium is what every Meeting from the calendar had');
+  assert.match(out, /^Never seen in your calendar, .*\n {2}EV-0002 Supplier call\n {2}EV-0003 Kick-off\n {2}EV-0004 Old kick-off$/m);
+  assert.match(out, /^ {2}T-0005 Some day catch-up: a Meeting with no date, so now a Task$/m);
+});
+
+test('the calendar Migration makes the "Cancelled: " title the status, and a change of date or time one of the start', () => {
+  const c = (at, f, from, to, more = '') => `  - comment: {added-datetime: 2026-10-${at} 09:00; author: calendar; changed: ${f}; from: ${from}; to: ${to}${more}}`.replace('from: ;', 'from:;');
+  const { f, out } = afterCalendar({ tasks: ['- [ ] T-0001 Cancelled: Lunch {type: meeting; due-date: 2026-10-21; due-time: 12:30}', c('01', 'due-date', '2026-10-14', '2026-10-21'), '    A week on.', c('02', 'due-time', '12:00', '12:30'), '    Later.',
+    c('03', 'status', '', 'waiting', '; acknowledged: no'), '    Waits.', c('04', 'people-involved', '', 'Cy Dunn', '; acknowledged: no'), '    Cy too.', '  - comment: {added-datetime: 2026-10-05 09:00; author: email; acknowledged: no; suggests: done; sender: P-0002}', '    It is off.'] });
+  assert.deepEqual(f('CALENDAR.md').slice(0, -2), ['- EV-0001 Lunch {kind: meeting; start-datetime: 2026-10-21 12:30; status: cancelled}',
+    '  - comment: {added-datetime: 2026-10-01 09:00; author: calendar; changed: start-date; from: 2026-10-14; to: 2026-10-21}', '    A week on.',
+    '  - comment: {added-datetime: 2026-10-02 09:00; author: calendar; changed: start-datetime; from: 2026-10-21 12:00; to: 2026-10-21 12:30}', '    Later.',
+    '  - comment: {added-datetime: 2026-10-03 09:00; author: calendar; acknowledged: no}', '    Waits.', '  - comment: {added-datetime: 2026-10-04 09:00; author: calendar; changed: people-involved; from:; to: Cy Dunn; acknowledged: no}', '    Cy too.',
+    '  - comment: {added-datetime: 2026-10-05 09:00; author: email; acknowledged: no; sender: P-0002}', '    It is off.']);
+  assert.match(out, /EV-0001 has 1 Comment that changed a field an Event doesn't have/);
+});
+
+test('the calendar Migration asks once about what a prep Proposal prepares, and keeps a No to relating the two', () => {
+  const meeting = ['- [ ] T-0001 Chat {type: meeting; due-date: 2026-10-20}', '  - feed-key: cal|2026-10-20|chat'], key = '  - feed-key: cal|2026-10-20|chat|prep';
+  const prep = afterCalendar({ tasks: meeting, inbox: ['- [ ] T-0002 Read up {type: task}', key] });
+  assert.deepEqual(prep.f('INBOX.md').slice(2), ['## Changes', '- Relate T-0002 and EV-0001 {kind: prepares; feed: outlook-calendar; event-date: 2026-10-20}', '  - why: It is to get ready for this meeting.']);
+  const no = afterCalendar({ tasks: [...meeting, '- [ ] T-0002 Read up {type: task}', key], ignored: ['- rel|T-0001|T-0002 {ignored-date: 2026-10-01}'] });
+  assert.ok(no.none('RELATIONSHIPS.md'));
+  assert.match(no.out, /T-0002 prepares for EV-0001 by its feed key, but you said No/);
+  const open = afterCalendar({ tasks: [...meeting, '- [ ] T-0002 Read up {type: task; dependencies: T-0001}', key], changes: ['- Relate T-0002 and T-0001 {kind: related; feed: outlook-calendar; event-date: 2026-10-20}', '  - why: Prep.'] });
+  assert.deepEqual(open.f('RELATIONSHIPS.md'), ['- T-0002 -> EV-0001 {kind: prepares}']);
+  assert.doesNotMatch(read(open.d, 'INBOX.md'), /Changes|Relate/, 'a question already answered is not asked');
+  assert.equal(open.f('TASKS.md')[0], '- [ ] T-0002 Read up {type: task}');
+  [prep, no, open].forEach(x => checked(x.d));
+});
+
+test('the calendar Migration has a calendar feed look 14 days ahead and stop excluding focus blocks', () => {
+  const feeds = (...ls) => afterCalendar({ feeds: ['## outlook-mail', '- exclude-subject: (?i)focus', '', '## outlook-calendar', ...ls] });
+  const block = (r) => read(r.d, 'FEEDS.md').split('## outlook-calendar\n')[1].trim().split('\n');
+  const a = feeds('- lookahead-duration: P7D', '- exclude-subject:', '  - (?i)^focus time', '  - (?i)fellowship', '- invite-check-cap: 6');
+  assert.deepEqual(block(a), ['- lookahead-duration: P14D', '- exclude-subject:', '  - (?i)fellowship', '- invite-check-cap: 6']);
+  assert.match(a.out, /no longer excludes "\(\?i\)\^focus time", which would keep focus blocks out of the calendar\. Whatever else it kept out will now come in too$/m);
+  assert.match(read(a.d, 'FEEDS.md'), /## outlook-mail\n- exclude-subject: \(\?i\)focus\n/, 'a mail feed keeps its own');
+  assert.deepEqual(block(feeds('- lookahead-duration: P3W', '- exclude-subject:', '  - ^PREP', '- surface-only-if-tracked: true')), ['- lookahead-duration: P3W', '- surface-only-if-tracked: true']);
+  assert.deepEqual(block(feeds('- kind: horizon', '- exclude-subject: fellowship, focus')), ['- kind: horizon', '- exclude-subject: fellowship']);
+  const many = feeds('- lookahead-duration: P14D', '- exclude-subject: ^focus, ^(prep|yoga), fellowship');
+  assert.match(many.out, /no longer excludes "\^focus" or "\^\(prep\|yoga\)", which would keep focus blocks out of the calendar\. Whatever else they kept out will now come in too$/m);
+});
+
+test('the calendar Migration gives a Meeting the calendar feed that saw it: the only one, or outlook-calendar among several', () => {
+  const tasks = ['- [ ] T-0001 Chat {type: meeting; due-date: 2026-10-20}', '  - feed-key: calid|A', '- [ ] T-0002 Typed in {type: meeting; due-date: 2026-10-21}'];
+  const of = (...names) => afterCalendar({ tasks, feeds: names.flatMap(n => [`## ${n}`, '- kind: horizon', '']) });
+  const first = r => r.f('CALENDAR.md')[0], never = r => /^Never seen in your calendar, .*\n((?: {2}.*\n)+)/m.exec(r.out)[1];
+  for (const r of [of('holidays'), of('outlook-calendar', 'holidays'), of('holidays', 'outlook-calendar')]) {
+    assert.match(first(r), /; feed: (holidays|outlook-calendar)\}$/);
+    assert.equal(never(r), '  EV-0002 Typed in\n');
+  }
+  assert.match(first(of('holidays', 'outlook-calendar')), /feed: outlook-calendar/);
+  // with no telling which, no calendar run will cancel it and the user can delete it, so it is listed too
+  for (const r of [of('holidays', 'rota'), of()]) {
+    assert.equal(first(r), '- EV-0001 Chat {kind: meeting; start-date: 2026-10-20; status: scheduled}');
+    assert.equal(never(r), '  EV-0001 Chat\n  EV-0002 Typed in\n');
+  }
+});
+
+test('the calendar Migration previews and changes nothing; --write keeps line endings; again, it changes nothing', () => {
+  const d = beforeCalendar({ ...RICH, eol: '\r\n' }), before = snapshot(d), p = migrateCalendar(d);
+  assert.equal(p.status, 0, p.stderr);
+  assert.match(p.stdout, /^Would change:\nCALENDAR\.md\n/);
+  assert.deepEqual(snapshot(d), before);
+  const w = migrateCalendar(d, '--write');
+  assert.equal(w.status, 0, w.stderr);
+  assert.equal(w.stdout.replace('Changed:', 'Would change:'), p.stdout);
+  const lf = afterCalendar(RICH).d;
+  for (const f of ['CALENDAR.md', 'CALENDAR-ARCHIVE.md', 'TASKS.md', 'INBOX.md', 'DONE.md', 'RELATIONSHIPS.md', 'FEEDS.md', 'drafts/EV-0001-pack.md']) {
+    assert.doesNotMatch(read(d, f), /[^\r]\n/, f);
+    assert.equal(read(d, f).replace(/\r/g, ''), read(lf, f), f);
+  }
+  const after = snapshot(d), again = migrateCalendar(d, '--write');
+  assert.equal(again.status, 0, again.stderr);
+  assert.match(again.stdout, /^Nothing to change/);
+  assert.deepEqual(snapshot(d), after);
+});
+
+test('the calendar Migration makes the calendar files as they start, in a folder with no Meetings', () => {
+  const d = beforeCalendar({ tasks: ['- [ ] T-0001 A task {type: task}'], feeds: [] });
+  assert.equal(migrateCalendar(d, '--write').status, 0);
+  for (const f of ['CALENDAR.md', 'CALENDAR-ARCHIVE.md']) assert.equal(read(d, f), fs.readFileSync(path.join(REPO, 'new_discerny_repo', f), 'utf8').replace(/\r/g, ''), f);
+});
+
+test('the calendar Migration has INTERACTIONS.md say that a line can name an Event, in a folder with no Meeting too', () => {
+  const d = beforeCalendar({ tasks: ['- [ ] T-0001 A task {type: task}'], inter: ['- 2026-10-01 P-0002 message T-0001'] });
+  const old = fs.readFileSync(path.join(REPO, 'new_discerny_repo', 'INTERACTIONS.md'), 'utf8').replace(/\r/g, '').replace('<T-#### or EV-####>', 'T-####');
+  assert.match(old, /<kind> T-####/);
+  fs.writeFileSync(path.join(d, 'INTERACTIONS.md'), old + '- 2026-10-01 P-0002 message T-0001\n');
+  const w = migrateCalendar(d, '--write');
+  assert.match(w.stdout, /INTERACTIONS\.md\n  header comment names Events/);
+  assert.equal(read(d, 'INTERACTIONS.md'), fs.readFileSync(path.join(REPO, 'new_discerny_repo', 'INTERACTIONS.md'), 'utf8').replace(/\r/g, '') + '- 2026-10-01 P-0002 message T-0001\n');
+  assert.match(migrateCalendar(d, '--write').stdout, /^Nothing to change/);
+});
+
+test('the calendar Migration picks up where it was stopped, after any file, to the same end', () => {
+  const start = beforeCalendar(RICH), end = afterCalendar(RICH).d, order = migrateCalendar(start).stdout.split('\n').filter(l => /^\S+\.md$/.test(l));
+  assert.ok(order.length > 10, order.join());
+  assert.deepEqual([order[0], order.at(-1)], ['CALENDAR.md', 'TASKS.md']);
+  const all = (d) => Object.fromEntries(fs.readdirSync(d, { recursive: true }).filter(f => /\.md$/.test(f)).map(f => [f.replaceAll(path.sep, '/'), read(d, f)]));
+  for (let n = 1; n < order.length; n++) {
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), 'discerny-'));
+    fs.cpSync(start, d, { recursive: true });
+    order.slice(0, n).forEach(f => {
+      const to = f.replace('T-0001', 'EV-0001');
+      if (to !== f) fs.rmSync(path.join(d, f));
+      fs.copyFileSync(path.join(end, to), path.join(d, to));
+    });
+    const w = migrateCalendar(d, '--write');
+    assert.equal(w.status, 0, w.stderr);
+    assert.deepEqual(all(d), all(end), `stopped after ${order[n - 1]}`);
+  }
+});
+
+// The folder as a run leaves it when stopped after each of the files it writes, in turn, then picked up: it ends as an unbroken one does.
+function stoppedAnywhere(x) {
+  const start = beforeCalendar(x), end = afterCalendar(x).d, order = migrateCalendar(start).stdout.split('\n').filter(l => /^\S+\.md$/.test(l));
+  assert.equal(order.at(-1), 'TASKS.md');
+  const all = (d) => Object.fromEntries(fs.readdirSync(d).filter(f => /\.md$/.test(f)).map(f => [f, read(d, f)]));
+  for (let n = 1; n < order.length; n++) {
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), 'discerny-'));
+    fs.cpSync(start, d, { recursive: true });
+    order.slice(0, n).forEach(f => fs.copyFileSync(path.join(end, f), path.join(d, f)));
+    const w = migrateCalendar(d, '--write');
+    assert.equal(w.status, 0, w.stderr);
+    assert.deepEqual(all(d), all(end), `stopped after ${order[n - 1]}`);
+  }
+  assert.match(migrateCalendar(end, '--write').stdout, /^Nothing to change/);
+}
+
+test('the calendar Migration makes one Event of a Meeting that is the same in two files, and removes both', () => {
+  const copy = ['- [ ] T-0001 Chat {type: meeting; due-date: 2026-10-20; urgency: soon}', '  - description: The same', '  - [ ] Read up'], other = '- [ ] T-0002 Write it {type: task}';
+  for (const [where, x] of [['TASKS.md and INBOX.md', { tasks: [...copy, other], inbox: copy }], ['TASKS.md and DONE.md', { tasks: [...copy, other], done: copy }], ['INBOX.md and DONE.md', { tasks: [other], inbox: copy, done: copy }], ['TASKS.md', { tasks: [...copy, other, ...copy] }]]) {
+    const r = afterCalendar(x), all = ['TASKS.md', 'INBOX.md', 'DONE.md'].map(f => read(r.d, f)).join('\n');
+    assert.deepEqual(r.f('CALENDAR.md'), ['- EV-0001 Chat {kind: meeting; start-date: 2026-10-20; status: scheduled}', '  - description: The same', ...WAS('T-0001')], where);
+    assert.ok(r.out.includes(`EV-0001 Chat, 2026-10-20, was T-0001 in ${where}\n`), r.out);
+    assert.doesNotMatch(all, /^- \[.\] T-0001 /m, where);
+    assert.equal(all.match(/Prepare for Chat/g).length, 1, where);
+    checked(r.d);
+    stoppedAnywhere(x);
+  }
+  // one with no date stays an Item, once
+  const none = ['- [ ] T-0001 Chat {type: meeting; urgency: soon}'], x = { tasks: none, inbox: none, done: none }, r = afterCalendar(x);
+  assert.deepEqual([r.f('TASKS.md'), r.none('INBOX.md'), r.none('DONE.md')], [['- [ ] T-0001 Chat {type: task; urgency: soon}'], true, true]);
+  checked(r.d);
+  stoppedAnywhere(x);
+});
+
+test('the calendar Migration stops, in the preview too, when a Meeting\'s ID is in two files that differ, naming the ID and the files', () => {
+  const m = '- [ ] T-0001 Chat {type: meeting; due-date: 2026-10-20}', x = '- [ ] T-0002 Call {type: meeting; due-date: 2026-10-21}';
+  for (const [where, more] of [
+    [/T-0001 is in TASKS\.md and DONE\.md/, { tasks: [m, x], done: [m.replace('[ ]', '[x]').replace('}', '; done-date: 2026-10-20}')] }],
+    [/T-0001 is in TASKS\.md and INBOX\.md/, { tasks: [m, x], inbox: [m, '  - description: More'] }],
+    [/T-0001 is in INBOX\.md and DONE\.md/, { tasks: [x], inbox: [m], done: ['- [x] T-0001 Chat {type: task; done-date: 2026-10-01}'] }],
+    [/T-0001 is in TASKS\.md twice/, { tasks: [m, m.replace('Chat', 'Chats')] }],
+  ]) {
+    const d = beforeCalendar(more), before = snapshot(d);
+    for (const args of [[], ['--write']]) {
+      const r = migrateCalendar(d, ...args);
+      assert.equal(r.status, 1, r.stdout);
+      assert.match(r.stderr, where);
+      assert.doesNotMatch(r.stderr, /T-0002/);
+      assert.deepEqual(snapshot(d), before);
+    }
+  }
+  // two Items that share an ID and are no Meeting are not its business, and each keeps its own dependencies
+  const two = afterCalendar({ tasks: [m, '- [ ] T-0003 Write it {type: task; dependencies: T-0001, T-0004}', '- [ ] T-0004 Read it {type: task}'], inbox: ['- [ ] T-0003 Write it up {type: task; dependencies: T-0004}'] });
+  assert.equal(two.f('TASKS.md')[0], '- [ ] T-0003 Write it {type: task; dependencies: T-0004}');
+  assert.equal(two.f('INBOX.md')[0], '- [ ] T-0003 Write it up {type: task; dependencies: T-0004}');
+  const one = afterCalendar({ tasks: [m, '- [ ] T-0003 Write it {type: task; dependencies: T-0001}', '- [ ] T-0004 Read it {type: task}'], inbox: ['- [ ] T-0003 Write it up {type: task; dependencies: T-0004}'] });
+  assert.equal(one.f('TASKS.md')[0], '- [ ] T-0003 Write it {type: task}');
+  assert.equal(one.f('INBOX.md')[0], '- [ ] T-0003 Write it up {type: task; dependencies: T-0004}');
+});
+
+test('the calendar Migration numbers a new Task above every Item ID any file names, and fills no gap', () => {
+  const meeting = (id, title) => [`- [ ] ${id} ${title} {type: meeting; due-date: 2026-10-20}`, '  - [ ] Read up'];
+  const x = { tasks: meeting('T-0005', 'Chat'), inbox: meeting('T-0006', 'Call'), done: meeting('T-0007', 'Sync').map(l => l.replace('[ ]', '[x]')), next: 3 };
+  for (const [more, first] of [
+    [{}, 8],
+    [{ ignored: ['- mail|x {ignored-date: 2026-10-01; reason: deleted by user (T-0040)}'] }, 41],
+    [{ log: ['- T-0041 {requested-datetime: 2026-10-10 09:00; actioned-datetime: 2026-10-10 10:00}', '  - request: Do it'] }, 42],
+    [{ inter: ['- 2026-10-01 P-0002 message T-0042'] }, 43],
+    [{ drafts: { 'T-0043-x.md': ['# Draft'] } }, 44],
+    [{ tasks: [...x.tasks, '  - description: See T-0044, not AT-0090 or T-20261012'] }, 45],
+    [{ next: 60 }, 60],
+  ]) {
+    const given = { ...x, ...more }, r = afterCalendar(given), ids = ['TASKS.md', 'INBOX.md', 'DONE.md'].map(f => /^- \[.\] (T-\d+) Prepare for /m.exec(read(r.d, f))[1]);
+    assert.deepEqual(ids, [0, 1, 2].map(n => 'T-' + String(first + n).padStart(4, '0')));
+    assert.match(read(r.d, 'TASKS.md'), new RegExp(`^<!-- next-id: ${first + 3} -->$`, 'm'));
+    if (!given.drafts) stoppedAnywhere(given);
+  }
+  // with no counter at all
+  const d = beforeCalendar(x);
+  fs.writeFileSync(path.join(d, 'TASKS.md'), read(d, 'TASKS.md').replace('<!-- next-id: 3 -->\n', ''));
+  assert.equal(migrateCalendar(d, '--write').status, 0);
+  assert.match(read(d, 'TASKS.md'), /^- \[ \] T-0008 Prepare for Chat /m);
+  assert.match(read(d, 'TASKS.md'), /^<!-- next-id: 11 -->$/m);
+});
+
+// The commit before the one that gave the Example its CALENDAR.md, or HEAD while it has none
+function beforeItsCalendar() {
+  const h = spawnSync('git', ['-C', DATA, 'log', '--diff-filter=A', '-1', '--format=%H', '--', 'CALENDAR.md'], { encoding: 'utf8' }).stdout?.trim();
+  return h ? `${h}~1` : 'HEAD';
+}
+for (const [what, rev] of [['before its CALENDAR.md', beforeItsCalendar()], ['at Release v0.4.0.11', 'v0.4.0.11']]) {
+  test(`an Upgrade of the Example ${what} leaves no Meeting Item, keeps each one as an Event, and check passes`, (t) => {
+    const from = committed(rev);
+    if (from === DATA) return t.skip('the test data has no history');
+    const was = ['TASKS.md', 'INBOX.md', 'DONE.md'].flatMap(f => [...read(from, f).matchAll(/^- \[[ x]\] (T-\d+) .*\{type: meeting[;}]/gm)].map(m => m[1]));
+    assert.ok(was.length > 5);
+    const d = upgraded(pinned(from)), cal = read(d, 'CALENDAR.md') + read(d, 'CALENDAR-ARCHIVE.md');
+    assert.deepEqual([...cal.matchAll(/^ {4}Was (T-\d+)\.$/gm)].map(m => m[1]).sort(), was.sort());
+    ['TASKS.md', 'INBOX.md', 'DONE.md'].forEach(f => assert.doesNotMatch(read(d, f), /type: meeting/));
+    ['RELATIONSHIPS.md', 'ASK-AGENT.md', 'INTERACTIONS.md'].forEach(f => was.forEach(id => assert.ok(!read(d, f).includes(id), `${f} names ${id}`)));
+    was.forEach(id => assert.doesNotMatch(read(d, 'INBOX.md').split('## Changes')[1], new RegExp(`^- .*${id}`, 'm')));
+    checked(d);
+    const after = snapshot(d), again = migrateCalendar(d, '--write');
+    assert.match(again.stdout, /^Nothing to change/);
+    assert.deepEqual(snapshot(d), after);
+  });
+}
+
+// ---------------------------------------------------------------- check on the calendar files
+// A folder with the Events given (what each line says after its ID and title, then its sub-lines), and check run on it
+function checkCalendar({ events = [], archive = [], next = 50, ...rest }) {
+  const d = beforeCalendar({ tasks: ['- [ ] T-0001 Write it {type: task}'], ...rest });
+  fs.writeFileSync(path.join(d, 'CALENDAR.md'), ['# Calendar', ...(next ? [`<!-- next-id: ${next} -->`] : []), '', ...events, ''].join('\n'));
+  fs.writeFileSync(path.join(d, 'CALENDAR-ARCHIVE.md'), ['# Calendar archive', '', ...archive, ''].join('\n'));
+  const r = run(d, ['check']);
+  return { ...r, errors: r.json.errors, warnings: r.json.warnings };
+}
+const EV = (n, meta = '', kind = 'meeting') => `- EV-000${n} Hush${n} {kind: ${kind}; start-datetime: 2026-10-20 10:00; status: scheduled${meta && '; ' + meta}}`;
+
+test('check passes calendar files with every kind of Event and each field one can have', () => {
+  const r = checkCalendar({
+    events: [EV(1, 'response: not responded; show-as: free; people-involved: Cy Dunn; projects: PRJ-0001; acknowledged: no; feed: outlook-calendar'), '  - origin: Calendar', '  - description: Hush', '    more', '  - link: [Hush](https://x.example)',
+      '  - feed-key: cal|2026-10-20|hush', '  - comment: {added-datetime: 2026-10-05 09:00; author: calendar; acknowledged: no; changed: start-datetime; from: 2026-10-19 09:00; to: 2026-10-20 10:00}', '    Moved.',
+      '- EV-0002 Hush {kind: personal; start-datetime: 2026-10-20 23:00; end-datetime: 2026-10-21 00:00; status: cancelled}', '- EV-0003 Hush {kind: focus; start-date: 2026-10-20; end-date: 2026-10-22; status: scheduled}'],
+    archive: [EV(4, 'people-involved: Someone Gone')],
+    rels: ['- T-0001 -> EV-0001 {kind: prepares}', '- EV-0002 ~ T-0001 {kind: related}', '- EV-0001 -> SYS-0001 {kind: concerns}', '- EV-0001 ~ EV-0004 {kind: related}'],
+    changes: ['- Relate T-0001 and EV-0004 {kind: prepares; feed: outlook-calendar; event-date: 2026-10-20}', '  - why: x', '- Add Ben Cole (P-0002) to the people involved in EV-0001 {feed: outlook-mail; received-datetime: 2026-10-11 09:00}', '  - why: x'],
+  });
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual([r.errors, r.warnings, r.json.events, r.json.items], [[], [], 4, 1]);
+});
+
+test('check names each thing wrong with an Event by its ID, and never quotes its title or its lines', () => {
+  const C1 = 'CALENDAR.md EV-0001', has = (events, want, where = 'errors', more = {}) => {
+    const r = checkCalendar({ events: [].concat(events), ...more });
+    assert.ok(r[where].some(m => m.startsWith(want)), `wanted ${want}: ${r.out}`);
+    assert.equal(r.code, where === 'errors' ? 1 : 0, r.out);
+    assert.doesNotMatch(r.out, /hush/i);
+  };
+  has([EV(1), EV(1)], 'CALENDAR.md: EV-0001 is used twice');
+  has(EV(1), 'EV-0001 is in both CALENDAR.md and CALENDAR-ARCHIVE.md', 'errors', { archive: [EV(1)] });
+  has(EV(1), 'CALENDAR.md has no <!-- next-id', 'errors', { next: 0 });
+  has(EV(1), 'CALENDAR.md next-id is 4 but EV-0007 exists: raise it to 8', 'errors', { next: 4, archive: [EV(7)] });
+  has('- EV-0001 Hush {start-date: 2026-10-20; status: scheduled}', `${C1} has no kind`);
+  has('- EV-0001 Hush {kind: focus; start-date: 2026-10-20}', `${C1} has no status`);
+  has('- EV-0001 Hush {kind: focus; status: scheduled}', `${C1} has no start-datetime or start-date`);
+  has(EV(1, 'start-date: 2026-10-20'), `${C1} has both start-datetime and start-date`);
+  has('- EV-0001 Hush {kind: focus; start-date: 2026-02-30; status: scheduled}', `${C1} has start-date "2026-02-30": write YYYY-MM-DD`);
+  has(EV(1, 'end-datetime: 2026-10-20 25:00'), `${C1} has end-datetime "2026-10-20 25:00": write YYYY-MM-DD HH:MM`);
+  has(EV(1, 'projects: PRJ-0009'), `${C1}: projects names PRJ-0009`);
+  has([EV(1), '  - feed-key: hush'], `${C1} has a feed key with no scheme`);
+  has([EV(1), '  - comment: {added-datetime: 2026-10-05 09:00}', '    Hush'], `${C1}: a Comment (added 2026-10-05 09:00) has no author`);
+  has(EV(1, '', 'party'), `${C1}: kind is "party"`, 'warnings');
+  has(EV(1, 'response: maybe'), `${C1}: response is "maybe"`, 'warnings');
+  has(EV(1, 'show-as: busy'), `${C1}: show-as is "busy"`, 'warnings');
+  has(EV(1, 'acknowledged: yes'), `${C1}: acknowledged is "yes"`, 'warnings');
+  has(EV(1).replace('status: scheduled', 'status: waiting'), `${C1}: status is "waiting"`, 'warnings');
+  has(EV(1, 'people-involved: Nobody Known'), `${C1}: people-involved "Nobody Known"`, 'warnings');
+  has(EV(1, 'end-date: 2026-10-20'), `${C1} has start-datetime with end-date`, 'warnings');
+  has(EV(1, 'end-datetime: 2026-10-20 09:00'), `${C1} ends before it starts`, 'warnings');
+  has([EV(1), '  - [ ] Hush'], `${C1}: unrecognised line`, 'warnings');
+  has([EV(1), '  - comment: {author: email; suggests: done}', '    Hush'], `${C1}: a Comment (added with no time) has suggests`, 'warnings');
+  has([EV(1), '  - comment: {author: calendar; changed: due-date; from: 2026-10-01; to: 2026-10-20}', '    Hush'], `${C1}: a Comment (added with no time) has changed: due-date`, 'warnings');
+});
+
+test('check finds a Relationship an Event can\'t have, a second one between a pair, and an Event that isn\'t there', () => {
+  const events = [EV(1), EV(2, '', 'focus')], rel = (want, ...rels) => {
+    const r = checkCalendar({ events, rels, tasks: ['- [ ] T-0001 Write it {type: task}', '- [ ] T-0002 Read it {type: task}'] });
+    assert.equal(r.code, 1);
+    assert.equal(r.errors.length, 1, r.out);
+    assert.match(r.errors[0], want);
+  };
+  rel(/EV-0009 does not exist/, '- EV-0009 ~ T-0001 {kind: related}');
+  rel(/EV-0002 is not a meeting/, '- T-0001 -> EV-0002 {kind: prepares}');
+  rel(/T-#### -> EV-####/, '- EV-0001 -> T-0001 {kind: prepares}');
+  rel(/T-#### -> EV-####/, '- T-0001 -> T-0002 {kind: prepares}');
+  rel(/People involved/, '- EV-0001 ~ P-0002 {kind: related}');
+  rel(/Project field/, '- EV-0001 ~ PRJ-0001 {kind: related}');
+  rel(/duplicate - T-0001 -> EV-0001/, '- EV-0001 ~ T-0001 {kind: related}', '- T-0001 -> EV-0001 {kind: prepares}');
+  const c = checkCalendar({ events, changes: ['- Relate T-0001 and EV-0002 {kind: prepares; feed: outlook-calendar; event-date: 2026-10-20}', '- Relate T-0001 and EV-0009 {kind: related; feed: outlook-calendar; event-date: 2026-10-20}',
+    '- Add Ben Cole (P-0002) to the people involved in EV-0009 {feed: outlook-mail; received-datetime: 2026-10-11 09:00}'] });
+  assert.equal(c.code, 0, c.out);
+  assert.equal(c.warnings.length, 3, c.out);
+  [/EV-0002 is not a meeting/, /names EV-0009/, /names EV-0009/].forEach((re, i) => assert.match(c.warnings[i], re));
+});
+
+test('check calls an empty calendar file and an Item still kept as a meeting errors, and a folder with no calendar files fine', () => {
+  const d = beforeCalendar({ tasks: ['- [ ] T-0001 Sync {type: meeting; due-date: 2026-10-20}'] });
+  let r = run(d, ['check']);
+  assert.equal(r.json.errors.length, 1, r.out);
+  assert.match(r.json.errors[0], /TASKS\.md T-0001: type: meeting .*run discern upgrade/);
+  fs.writeFileSync(path.join(d, 'TASKS.md'), read(d, 'TASKS.md').replace('type: meeting', 'type: task'));
+  assert.equal(run(d, ['check']).code, 0);
+  ['CALENDAR.md', 'CALENDAR-ARCHIVE.md'].forEach(f => fs.writeFileSync(path.join(d, f), ''));
+  r = run(d, ['check']);
+  ['CALENDAR.md is empty', 'CALENDAR-ARCHIVE.md is empty'].forEach(m => assert.ok(r.json.errors.includes(m), r.out));
+});
+
+// The text an agent or a User reads, and the app's own code, without the Migrations and the tests, which still meet the old Format.
+const shipped = () => spawnSync('git', ['-C', REPO, 'ls-files'], { encoding: 'utf8' }).stdout.split('\n')
+  .filter(f => /\.(md|json|mjs|js|html|toml)$/.test(f) && !/^(migrations|tools\/test)\/|^CHANGELOG\.md$/.test(f));
+
+test('the docs, Skills, starter folder, evals and code have no Meeting type of Item, nor the settings and fields that went with it', () => {
+  const files = shipped();
+  ['AGENTS.md', 'FEED-SKILLS.md', 'README.md', 'tools/discern.mjs', 'tools/evals/README.md', 'new_discerny_repo/TASKS.md', '.claude/skills/discern-outlook-calendar/SKILL.md', 'ui/core.js']
+    .forEach(f => assert.ok(files.includes(f), f));
+  const found = files.flatMap(f => fs.readFileSync(path.join(REPO, f), 'utf8').split(/\r?\n/)
+    // The helper names the old type and the old command only to refuse them.
+    .filter(l => !(f === 'tools/discern.mjs' && /errors\.push\(.*an older Format kept a meeting|^CMD\.meetings = \(\) => fail\(/.test(l)))
+    .filter(l => /\btype: "?meeting\b|"type": "meeting"|\bdiscern(\.mjs)? meetings\b|meeting-subject|surface-only-if-tracked/i.test(l)).map(l => `${f}: ${l.trim().slice(0, 120)}`));
+  assert.deepEqual(found, []);
+});
+
+test('every helper command the docs and Skills name is one the helper has', () => {
+  const known = [...fs.readFileSync(CLI, 'utf8').matchAll(/^CMD(?:\.(\w+)|\['([\w-]+)'\]) = /gm)].map(m => m[1] || m[2]).filter(c => c !== 'meetings');
+  assert.ok(known.includes('events') && known.length > 15, known.join(', '));
+  const named = shipped().filter(f => f.endsWith('.md')).flatMap(f => [...fs.readFileSync(path.join(REPO, f), 'utf8')
+    .matchAll(/`(?:node tools\/discern\.mjs|discern) ([a-z][a-z-]*)/g)].map(m => [f, m[1]]));
+  assert.ok(named.length > 50);
+  assert.deepEqual(named.filter(([, c]) => !known.includes(c)), []);
 });

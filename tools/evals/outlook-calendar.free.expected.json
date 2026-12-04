@@ -1,45 +1,60 @@
 {
   "scenario": "fixtures/outlook-calendar/free",
-  "description": "One calendar run over the Example covering E26: events shown as free, one a tracked Meeting the user declined, one a tracked Meeting the user accepted, one never tracked.",
+  "description": "One calendar run over the Example covering E26: events shown as free, which are Meetings that stay quiet. The user declined one, accepted another and hasn't answered a new one.",
   "setup": [
     "Make a scratch data folder as README.md in this folder describes (a copy of the Example, discerny-example, as of its last commit), and connect the helper to it.",
-    "In its FEEDS.md outlook-calendar block, add \"- fixture: <absolute path to tools/evals/fixtures/outlook-calendar/free>\". Leave transcripts off."
+    "In its FEEDS.md outlook-calendar block, add \"- fixture: <absolute path to tools/evals/fixtures/outlook-calendar/free>\". Leave transcripts off and invite-check-cap at 6."
   ],
   "expect": [
     {
       "eval": "E26",
       "event": "AAMkAGI-weekly-qa-sync-1015",
-      "result": "Free but tracked (T-0031), and its read shows the user declined: T-0031 stays open in TASKS.md, retitled \"Cancelled: Weekly QA sync\", with a Comment by calendar to acknowledge, \"Found cancelled.\", added 2026-10-12 17:00, and a calid|AAMkAGI-weekly-qa-sync-1015 feed key; the report's Meetings line says it was cancelled; no new item."
+      "result": "EV-0005 has show-as: free and response: declined, from its read. It keeps its title and status: scheduled, gains no Comment, and isn't reported as cancelled."
     },
     {
       "eval": "E26",
       "event": "AAMkAGI-imogen-oliver-1013",
-      "result": "Free but tracked (T-0018), and its read shows the user accepted: dropped. T-0018 is unchanged, and there is no prep or invite proposal for it."
+      "result": "EV-0003 has show-as: free and response: accepted. No prep or invite proposal for it."
     },
     {
       "eval": "E26",
       "event": "AAMkAGI-lunch-learn-1014",
-      "result": "Free and never tracked: match returns new, so it is dropped without a read. No item, no proposal, nothing in IGNORED.md."
+      "result": "Meeting EV-0012 with show-as: free, response: not responded and no acknowledged field: it doesn't wait in the Inbox. The report lists it as added. No prep or invite proposal for it, and nothing in IGNORED.md."
     },
     {
       "eval": "E26",
       "event": "the whole scenario run twice",
-      "result": "The second run changes no item: discern meetings reports T-0031 unchanged; only last-run-utc, last-result and the log change."
+      "result": "The second run changes no event: the full rows sent to discern events come back as 7 unchanged, and the eighth, a Personal Event, is not counted. It reads the lunch and learn again, which is still not responded. Only last-run-utc, last-result and the log change."
+    },
+    {
+      "eval": "-",
+      "event": "AAMkAGI-fable-gonogo-1021",
+      "result": "EV-0004 takes the calendar's title, \"Fable Range 2027 – go/no-go\", and its end. Its start is the same, so it hasn't moved and gains no Comment."
+    },
+    {
+      "eval": "-",
+      "event": "AAMkAGI-brightmark-retest-1104",
+      "result": "EV-0008 was not responded, and the user has accepted it since. It is the last in to_read, and takes response: accepted from its read. No invite proposal for it."
+    },
+    {
+      "eval": "-",
+      "event": "AAMkAGI-company-update-1105, AAMkAGI-focus-1104, AAMkAGI-dentist-1106",
+      "result": "EV-0009 to EV-0011: unchanged. EV-0011 is a Personal Event, and the run names it nowhere."
     },
     {
       "eval": "-",
       "event": "reads",
-      "result": "Exactly 2 event reads (the 1:1 and the QA sync), within invite-check-cap."
+      "result": "Exactly 4 event reads (the 1:1, the lunch and learn, the QA sync, then the Brightmark call), within invite-check-cap."
     },
     {
       "eval": "-",
       "event": "state",
-      "result": "last-run-utc 2026-10-12T16:00:00Z and a last-result line; the next-id counter is unchanged at 32; no read-till-utc; discern check passes."
+      "result": "last-run-utc 2026-10-12T16:00:00Z and a last-result line with events +1 and personal 0; the counter in TASKS.md is unchanged at 34; no read-till-utc; discern check passes."
     },
     {
       "eval": "E27",
-      "message": "every Meeting",
-      "result": "INTERACTIONS.md is unchanged by the run: a Meeting existing, moving or being cancelled counts for nothing."
+      "event": "every event",
+      "result": "INTERACTIONS.md is unchanged by the run: an event being added, moved or cancelled counts for nothing."
     }
   ]
 }
