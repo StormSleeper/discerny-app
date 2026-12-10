@@ -684,16 +684,48 @@ test('kick reports a lost folder, a moved server and a failed read through the h
   assert.equal(save.events.at(-1), 'redraw');
 });
 
+const OLDEST_NOW = /var OLDEST_FORMAT='([^']+)'/.exec(CORE)[1];
+
 test('a folder whose Format changed is refused through folderState, and pending jobs are dropped', async () => {
-  const t = loadFiles({ folder: { 'DISCERNY.md': '<!-- format: 0.0.1.5 -->\n' } });
+  assert.equal(OLDEST_NOW, '0.4.0.2');
+  const t = loadFiles({ folder: { 'DISCERNY.md': '<!-- format: 0.4.0.3 -->\n' } });
   t.Q.jobs.push({ label: 'a' });
   await t.F.kick();
   const said = t.events.find(e => e[0] === 'folderState');
   assert.equal(said[1].ready, false);
   assert.equal(said[1].gate.mode, 'fmtold');
+  assert.equal(said[1].gate.format, '0.4.0.3');
   assert.match(said[1].gate.msg, /not written/);
   assert.equal(t.Q.jobs.length, 0);
   assert.equal(t.events.filter(e => e[0] === 'runJob').length, 0);
+});
+
+test('a folder older than the oldest Format an Upgrade starts from, or with no Format recorded, gets its own gate and nothing is written', async () => {
+  for (const [folder, format] of [[{ 'DISCERNY.md': '<!-- format: 0.3.0.8 -->\n' }, '0.3.0.8'], [{ 'DISCERNY.md': '# Discerny\n' }, ''], [{}, '']]) {
+    const t = loadFiles({ folder });
+    assert.deepEqual({ ...(await t.F.formatGate()) }, { mode: 'fmtunsupported', msg: '', format });
+    t.Q.jobs.push({ label: 'a' });
+    await t.F.kick();
+    const said = t.events.find(e => e[0] === 'folderState');
+    assert.equal(said[1].gate.mode, 'fmtunsupported', JSON.stringify(folder));
+    assert.equal(t.Q.jobs.length, 0);
+    assert.equal(t.events.filter(e => e[0] === 'runJob').length, 0);
+  }
+  const at = loadFiles({ folder: { 'DISCERNY.md': `<!-- format: ${OLDEST_NOW} -->\n` } });
+  assert.equal((await at.F.formatGate()).mode, 'fmtold');
+});
+
+test('a DISCERNY.md whose format line can\'t be read gets its own gate, not the too-old one, and nothing is written', async () => {
+  for (const text of ['<!-- format: 0.5.0.8\n\nThis folder holds Discerny data.\n', '<!-- format: -->\n', '<!-- format: banana -->\n', '<!-- format 0.5.0.8 -->\n']) {
+    const t = loadFiles({ folder: { 'DISCERNY.md': text } });
+    assert.deepEqual({ ...(await t.F.formatGate()) }, { mode: 'fmtunreadable', msg: '', format: '' }, text);
+    t.Q.jobs.push({ label: 'a' });
+    await t.F.kick();
+    const said = t.events.find(e => e[0] === 'folderState');
+    assert.equal(said[1].gate.mode, 'fmtunreadable', text);
+    assert.equal(t.Q.jobs.length, 0);
+    assert.equal(t.events.filter(e => e[0] === 'runJob').length, 0);
+  }
 });
 
 // ---------------------------------------------------------------- model as it runs
@@ -1979,6 +2011,35 @@ test('page() draws the app when the folder is read, and the gate when it isn\'t'
   S.ready = true;
   S.m = null;
   assert.match(V.page(), /data-k="gate"/);
+});
+
+test('the gate for a folder too old to Upgrade names its Format, or that none is recorded, and Release v0.4.0.11', () => {
+  const { V, S } = loadViews();
+  S.ready = false;
+  S.folder = 'Acme';
+  const url = 'https://github.com/StormSleeper/discerny-app/releases/tag/v0.4.0.11';
+  const tail = ', older than the oldest Format this version of Discerny can upgrade (0.4.0.2). Upgrade it with Release v0.4.0.11 first, from <a href="' + url + '" target="_blank" rel="noopener noreferrer">' + url + '</a>, then with this version. Then reload this page.';
+  S.gate = { mode: 'fmtunsupported', msg: '', format: '0.3.0.8' };
+  assert.match(V.page(), /<h1 id="gate-h">This folder is too old for this Discerny<\/h1>/);
+  assert.ok(V.page().includes('<p>“Acme” is in Format 0.3.0.8' + tail + '</p>'), V.page());
+  S.gate = { mode: 'fmtunsupported', msg: '', format: '' };
+  assert.ok(V.page().includes('<p>“Acme” records no Format in DISCERNY.md' + tail + '</p>'), V.page());
+  S.folder = 'A & <b>';
+  assert.ok(V.page().includes('<p>“A &amp; &lt;b&gt;” records no Format in DISCERNY.md' + tail + '</p>'), V.page());
+  S.folder = 'Acme';
+  S.gate = { mode: 'fmtold', msg: '', format: '0.4.0.3' };
+  assert.match(V.page(), /“Acme” is in Format 0\.4\.0\.3, older than the Format \d+\.\d+\.\d+\.\d+ this version of Discerny reads and writes\. Ask your agent/);
+  assert.doesNotMatch(V.page(), /<a href/);
+});
+
+test('the gate for a DISCERNY.md whose format line can\'t be read shows the form it should take and says to fix it, not to upgrade', () => {
+  const { V, S } = loadViews();
+  S.ready = false;
+  S.folder = 'Acme';
+  S.gate = { mode: 'fmtunreadable', msg: '', format: '' };
+  assert.match(V.page(), /<h1 id="gate-h">This folder’s Format can’t be read<\/h1>/);
+  assert.ok(V.page().includes('<p>The format line in DISCERNY.md in “Acme” can’t be read. It should take the form &lt;!-- format: &lt;version&gt; --&gt;, with the folder’s Format version in place of &lt;version&gt;. Fix that line in DISCERNY.md, then reload this page. Don’t upgrade the folder: an upgrade can’t tell which Format it is in.</p>'), V.page());
+  assert.doesNotMatch(V.page(), /v0\.4\.0\.11|upgrade my Discerny folder/);
 });
 
 test('the page offers the User\'s own types wherever it offers a type, and keeps one it doesn\'t know', () => {

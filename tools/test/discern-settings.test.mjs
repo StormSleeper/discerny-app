@@ -6,9 +6,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  REPO, CLI, BASE, CORE_FILE, committed, folder, run, read, snapshot, mine, app, runApp, plain, script, serve,
-  rel, noChanges, prio, SETTINGS_DEFAULTS, withSettings, settingProblems, SETTINGS_SCRIPT, migrateSettings,
-  OLD_IGNORED_HEAD, beforeSettings, m,
+  REPO, CLI, BASE, CORE_FILE, committed, folder, run, read, mine, app, runApp, serve, noChanges, prio,
+  SETTINGS_DEFAULTS, withSettings, settingProblems, m,
 } from './discern-setup.mjs';
 
 test('check says nothing about SETTINGS.toml when it is missing, empty or short of a key', () => {
@@ -143,78 +142,7 @@ test('nothing in the page writes SETTINGS.toml: it is not among the files the pa
     assert.doesNotMatch(fs.readFileSync(path.join(REPO, f), 'utf8'), /writeText\(\s*SETTINGS_FILE/, f);
 });
 
-test('the settings Migration\'s script imports only Node\'s built-in modules', () => {
-  const src = fs.readFileSync(SETTINGS_SCRIPT, 'utf8');
-  const from = [...src.matchAll(/\bfrom\s+['"]([^'"]+)['"]|\bimport\s*\(\s*['"]([^'"]+)['"]|\brequire\s*\(\s*['"]([^'"]+)['"]/g)].map(m => m[1] || m[2] || m[3]);
-  assert.ok(from.length);
-  assert.deepEqual(from.filter(s => !s.startsWith('node:')), []);
-});
-
-test('the settings Migration previews and changes nothing; --write makes SETTINGS.toml with every default and rewords the IGNORED.md header; again, it changes nothing', () => {
-  const d = beforeSettings();
-  const before = snapshot(d), p = migrateSettings(d);
-  assert.equal(p.status, 0, p.stderr);
-  assert.match(p.stdout, /Would change:\nSETTINGS\.toml\n  .*\nIGNORED\.md\n  /);
-  assert.deepEqual(snapshot(d), before);
-  const w = migrateSettings(d, '--write');
-  assert.equal(w.status, 0, w.stderr);
-  const text = read(d, 'SETTINGS.toml');
-  for (const [table, keys] of Object.entries(SETTINGS_DEFAULTS)) {
-    const body = text.split(`[${table}]`)[1].split(/^\[/m)[0];
-    for (const [k, v] of Object.entries(keys)) assert.match(body, new RegExp(`^${k} = ${v}\\b`, 'm'), `[${table}] ${k}`);
-  }
-  const ign = read(d, 'IGNORED.md');
-  assert.doesNotMatch(ign, /28 days/);
-  assert.match(ign, /Priority pause/);
-  assert.match(ign, /pause-days in SETTINGS\.toml/);
-  const after = snapshot(d), again = migrateSettings(d, '--write');
-  assert.equal(again.status, 0, again.stderr);
-  assert.match(again.stdout, /Nothing to change/);
-  assert.deepEqual(snapshot(d), after);
-});
-
-test('the settings Migration leaves an existing SETTINGS.toml alone, however it reads', () => {
-  for (const text of ['[priority]\npause-days = 3\n', 'not even toml\n', '']) {
-    const d = withSettings(beforeSettings(), text);
-    const w = migrateSettings(d, '--write');
-    assert.equal(w.status, 0, w.stderr);
-    assert.equal(read(d, 'SETTINGS.toml'), text);
-    assert.doesNotMatch(w.stdout, /SETTINGS\.toml/);
-    assert.doesNotMatch(read(d, 'IGNORED.md'), /28 days/);
-  }
-});
-
-test('the settings Migration rewords the header however it was wrapped, keeps line endings, and never touches a data line', () => {
-  const wrapped = ['# Ignored',
-    '<!-- A No to a proposed change is kept here too, as rel|<id>|<id> (either order) or person|<address>;',
-    '     a No to a Priority person is kept as priority|<P-id>, and pauses them for',
-    '     28 days only. -->', ''];
-  const oneLine = ['# Ignored', '<!-- a No to a Priority person is kept as priority|<P-id>, and pauses them for 28 days only. -->', ''];
-  for (const [head, eol] of [[OLD_IGNORED_HEAD, '\r\n'], [wrapped, '\r\n'], [wrapped, '\n'], [oneLine, '\n']]) {
-    const d = beforeSettings(eol, head);
-    const data = '- mail|pauses them for 28 days only {ignored-date: 2026-10-01; reason: a subject}';
-    fs.appendFileSync(path.join(d, 'IGNORED.md'), data + eol);
-    assert.equal(migrateSettings(d, '--write').status, 0);
-    const ign = read(d, 'IGNORED.md');
-    assert.ok(ign.includes(data + eol), 'the data line is as it was');
-    assert.equal(ign.split(eol).slice(0, head.length + 2).join('\n').includes('28 days'), false, ign.slice(0, 400));
-    assert.match(ign, /Priority pause/);
-    if (eol === '\r\n') assert.doesNotMatch(ign, /[^\r]\n/); else assert.doesNotMatch(ign, /\r/);
-  }
-});
-
-test('the settings Migration changes nothing in an IGNORED.md whose header says something else, and a folder without one is fine', () => {
-  const d = beforeSettings('\n', ['# Ignored', '<!-- my own words -->', '']);
-  const was = read(d, 'IGNORED.md');
-  assert.equal(migrateSettings(d, '--write').status, 0);
-  assert.equal(read(d, 'IGNORED.md'), was);
-  const e = beforeSettings();
-  fs.rmSync(path.join(e, 'IGNORED.md'));
-  assert.equal(migrateSettings(e, '--write').status, 0);
-  assert.equal(fs.existsSync(path.join(e, 'IGNORED.md')), false);
-});
-
-test('an Upgrade of the Example as committed gives it SETTINGS.toml, with check passing and no warning about it', () => {
+test('the Example has SETTINGS.toml, with check passing and no warning about it', () => {
   const c = run(folder(), ['check']);
   assert.equal(c.code, 0, c.out);
   assert.deepEqual(settingProblems(c.json.warnings), []);

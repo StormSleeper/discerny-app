@@ -194,7 +194,18 @@ test('a reply Task is due at the Meeting\'s start when the Meeting starts before
   assert.deepEqual([r.json[0]['due-date'], r.json[0]['due-time']], ['2026-10-19', '09:00']);
 });
 
-test('teams matching: legacy and new refs, containers by prefix (E19)', () => {
+test('a two-part teams feed key in IGNORED.md, as discern ignore wrote one for a whole chat, still ignores the chat', () => {
+  const d = folder();
+  fs.writeFileSync(path.join(d, 'IGNORED.md'), read(d, 'IGNORED.md').replace(/\s*$/, '\n- teams|19:ab12cd {ignored-date: 2026-10-18; reason: personal}\n'));
+  const r = run(d, ['match'], [
+    { key: 'chat', scheme: 'teams', chat: '19:ab12cd34@thread.v2', message: '1' },
+    { key: 'other', scheme: 'teams', chat: '19:ab99ff@thread.v2', message: '1' },
+  ]);
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(r.json.map(x => [x.key, x.outcome]), [['chat', 'ignored'], ['other', 'new']]);
+});
+
+test('teams matching: message and whole-chat refs, containers by prefix (E19)', () => {
   const d = folder();
   const r = run(d, ['match'], [
     { key: 'related', scheme: 'teams', chat: '19:b77d02f3a9@thread.v2', message: '1760000000001' },

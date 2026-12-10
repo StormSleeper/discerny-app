@@ -53,7 +53,6 @@ test('connect writes data_folder in config.toml, and commands then use it with n
   const toml = read(a, 'config.toml');
   assert.match(toml, /^# /);
   assert.ok(toml.includes(`data_folder = '${d}'`), toml);
-  assert.equal(fs.existsSync(appFile(a, 'data-folder.txt')), false);
   assert.deepEqual(runApp(a, ['connect']).json, { folder: d, from: 'config.toml', ok: true });
   assert.equal(runApp(a, ['state', 'outlook-mail']).json.user.name, 'Imogen Hartley');
 });
@@ -91,22 +90,6 @@ test('a config.toml outside the subset the helper reads is exit 1 naming the lin
       assert.match(r.json.error, new RegExp(`config\\.toml line ${line}\\b`), `${bad} / ${args[0]}`);
     }
     assert.equal(read(a, 'config.toml'), text);
-  }
-});
-
-test('an App folder upgraded with only data-folder.txt still finds its folder, and the next connect or new moves it to config.toml', () => {
-  for (const how of ['connect', 'new']) {
-    const a = app(), d = folder();
-    fs.writeFileSync(appFile(a, 'data-folder.txt'), d + '\n');
-    assert.deepEqual(runApp(a, ['connect']).json, { folder: d, from: 'data-folder.txt', ok: true });
-    assert.equal(runApp(a, ['state', 'outlook-mail']).json.user.name, 'Imogen Hartley');
-    fs.writeFileSync(appFile(a, 'config.toml'), '# no folder yet\n[ui]\nwide = true\n');
-    assert.equal(runApp(a, ['connect']).json.from, 'data-folder.txt');
-    const e = how === 'new' ? path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'discerny-new-')), 'mine') : folder();
-    assert.equal(runApp(a, [how, e]).code, 0, how);
-    assert.equal(fs.existsSync(appFile(a, 'data-folder.txt')), false, how);
-    assert.equal(read(a, 'config.toml'), `# no folder yet\ndata_folder = '${e}'\n[ui]\nwide = true\n`, how);
-    assert.deepEqual(runApp(a, ['connect']).json, { folder: e, from: 'config.toml', ok: true }, how);
   }
 });
 

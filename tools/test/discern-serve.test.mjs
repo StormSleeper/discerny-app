@@ -7,8 +7,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import {
-  REPO, CLI, BASE, CORE_FILE, FORMAT, upgraded, folder, run, read, GATE_APP, folderInFormat, snapshot, app,
-  runApp, appFile, plain, beside, serve, raw, servesPageFiles, switchTo, LOG, m,
+  REPO, CLI, BASE, CORE_FILE, FORMAT, upgraded, folder, run, read, GATE_APP, GATE_FORMAT, OLDER, UNSUPPORTED, NEWER, folderInFormat, snapshot, app,
+  runApp, appFile, beside, serve, raw, servesPageFiles, switchTo, LOG, m,
 } from './discern-setup.mjs';
 
 test('serve prints its URL and folder, and /api/info names the folder and the app version', async (t) => {
@@ -216,7 +216,7 @@ test('serve lists the Drafts, .md and .txt only, by name, and none when there is
 });
 
 test('serve on a folder in another Format listens, says so, gives only DISCERNY.md and refuses every other read and write with 409', async (t) => {
-  for (const format of ['0.0.1.5', '0.2.0.1', 'next']) {
+  for (const format of [OLDER, UNSUPPORTED, NEWER, 'next']) {
     const d = folderInFormat(format), before = snapshot(d);
     const said = await serve(t, d, { a: GATE_APP });
     assert.equal(said.folder, d);
@@ -285,7 +285,7 @@ test('serve switches to another data folder, serves it, and records it in config
 });
 
 test('serve refuses to switch to a folder with no TASKS.md or in another Format, or without its own Origin, and stays where it was', async (t) => {
-  const a = app('0.1.0.0'), d = folderInFormat('0.1.0.0');
+  const a = app(GATE_FORMAT), d = folderInFormat(GATE_FORMAT);
   assert.equal(runApp(a, ['connect', d]).code, 0);
   const { url, session } = await serve(t, null, { a });
   const toml = read(a, 'config.toml');
@@ -293,7 +293,7 @@ test('serve refuses to switch to a folder with no TASKS.md or in another Format,
   const none = await switchTo(url, empty);
   assert.equal(none.status, 400);
   assert.match(await none.text(), /has no TASKS\.md, so it is not a Discerny data folder/);
-  for (const format of ['0.0.1.5', '0.2.0.1', 'next']) {
+  for (const format of [OLDER, UNSUPPORTED, NEWER, 'next']) {
     const r = await switchTo(url, folderInFormat(format));
     assert.equal(r.status, 409, format);
     assert.match(await r.text(), new RegExp(`Format ${format}`));

@@ -3,8 +3,9 @@
 // tools/discern.mjs and the parser tests load this file by itself and pick out its top-level names, so they stay
 // globals, unwrapped, and other concerns may call them bare. It also creates the one global namespace, D.
 'use strict';
-var VERSION='0.5.0.9'; // the app's version; tools/discern.mjs reads it from here
+var VERSION='0.5.0.10'; // the app's version; tools/discern.mjs reads it from here
 var FORMAT='0.5.0.8'; // the Format version this app reads and writes: the newest folder in migrations/, next while one is unlanded, or 0.1.0.0 while there are none
+var OLDEST_FORMAT='0.4.0.2'; // the oldest Format an Upgrade can start from: an older folder is upgraded with Release v0.4.0.11 first
 // An Item's field values as the files write them, and the words the page shows for them
 var URG={today:'Today','this week':'This week',soon:'Soon',later:'Later',fyi:'FYI'};
 var URG_ORDER=['today','this week','soon','later','fyi'];
@@ -531,8 +532,17 @@ function versionCmp(a,b){if(a===b)return 0;if(a==='next')return 1;if(b==='next')
   for(var i=0;i<Math.max(x.length,y.length);i++){var d=(+x[i]||0)-(+y[i]||0);if(d)return d<0?-1:1;}return 0;}
 // DISCERNY.md records a data folder's Format version as <!-- format: <version> -->; no file or no comment means 0.1.0.0
 function formatOf(text){var m=/<!--\s*format:\s*(\S+?)\s*-->/.exec(String(text||''));return m?m[1]:'0.1.0.0';}
-// how a folder's Format version stands against this app's: 'same', 'older' or 'newer'
-function formatIs(v){var c=versionCmp(v,FORMAT);return c?(c<0?'older':'newer'):'same';}
+// how a folder's Format version stands against this app's: 'same', 'older', 'newer', or 'unsupported' when it is
+// older than OLDEST_FORMAT, so that no Upgrade from this app can bring it up to date
+function formatIs(v){var c=versionCmp(v,FORMAT);return !c?'same':c>0?'newer':versionCmp(v,OLDEST_FORMAT)<0?'unsupported':'older';}
+// What DISCERNY.md's text says of its folder's Format: {folder, is, recorded}, is as formatIs says. With no file or no format comment,
+// recorded is false and the folder is 0.1.0.0, older than any Format. A format comment that isn't <!-- format: <version> -->
+// (unclosed, empty, not a version, no colon) is 'unreadable', with folder null: the User fixes that line, as no Upgrade can tell the Format.
+function folderFormat(text){text=String(text||'');
+  var m=/<!--\s*format:\s*(\S+?)\s*-->/.exec(text);
+  if(m&&/^(\d+(\.\d+)*|next)$/.test(m[1]))return{folder:m[1],is:formatIs(m[1]),recorded:true};
+  if(m||/<!--\s*format\b/i.test(text))return{folder:null,is:'unreadable',recorded:true};
+  return{folder:formatOf(''),is:formatIs(formatOf('')),recorded:false};}
 // whether an item passes a list's filters: o.tag, one tag, and o.prjs, the IDs of a project and the projects under it
 function inFilter(i,o){
   return (!o.tag||tagsOf(i).indexOf(o.tag)>=0)&&(!o.prjs||prjOf(i).some(function(p){return o.prjs.indexOf(p)>=0;}));}
@@ -851,7 +861,7 @@ var ASK_HEAD = ['# Ask agent queue',
 
 // What the rest of the UI, the helper and the tests use. Every later concern adds its own D.<concern>.
 var D = { core: {
-  VERSION: VERSION, FORMAT: FORMAT, URG: URG, URG_ORDER: URG_ORDER, TYPES: TYPES, TYPE_NAME: TYPE_NAME,
+  VERSION: VERSION, FORMAT: FORMAT, OLDEST_FORMAT: OLDEST_FORMAT, URG: URG, URG_ORDER: URG_ORDER, TYPES: TYPES, TYPE_NAME: TYPE_NAME,
   STATUS: STATUS, STATUS_LABEL: STATUS_LABEL, PRIORITIES: PRIORITIES, PRIORITY_LABEL: PRIORITY_LABEL,
   prioRank: prioRank, ol: ol, nl: nl, CHANGES_HEAD: CHANGES_HEAD, parse: parse, serSub: serSub, dueOf: dueOf,
   setDue: setDue, receivedOf: receivedOf, serItem: serItem, ITEM_RANK: ITEM_RANK, PERSON_RANK: PERSON_RANK,
@@ -867,7 +877,7 @@ var D = { core: {
   cleanTag: cleanTag, eParse: eParse, eSerItem: eSerItem, eSerialize: eSerialize, fmtEId: fmtEId,
   eNextId: eNextId, eSetNextId: eSetNextId, ensureEIds: ensureEIds, REL_RE: REL_RE, rParse: rParse,
   kindOf: kindOf, relLine: relLine, setPriority: setPriority, priorityIds: priorityIds,
-  priorityStatus: priorityStatus, versionCmp: versionCmp, formatOf: formatOf, formatIs: formatIs,
+  priorityStatus: priorityStatus, versionCmp: versionCmp, formatOf: formatOf, formatIs: formatIs, folderFormat: folderFormat,
   inFilter: inFilter, workbench: workbench, tokensOf: tokensOf, itemMatch: itemMatch, urgForDue: urgForDue, isOverdue: isOverdue,
   snooze: snooze, quickItem: quickItem, tzOf: tzOf, stampIn: stampIn, byTime: byTime,
   INTERACTIONS_FILE: INTERACTIONS_FILE, INTER_HEAD: INTER_HEAD, INTER_KINDS: INTER_KINDS,

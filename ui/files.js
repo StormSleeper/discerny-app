@@ -128,9 +128,14 @@ function isPermErr(e) { return !!e && (e.name === 'NotAllowedError' || e.name ==
 function isMoved(e) { return !!e && e.name === 'FolderChanged'; }
 function errText(e) { return (e && (e.message || e.name)) || 'unknown error'; }
 // The gate for a folder whose DISCERNY.md records a Format other than this app's, or null when they match.
+// A folder too old for any Upgrade from this app ('unsupported') gets its own mode, format '' when it records none,
+// and so does one whose format line can't be read ('unreadable').
 async function formatGate() {
-  var v = formatOf(await readText('DISCERNY.md')), is = formatIs(v);
-  return is === 'same' ? null : { mode: v === 'next' ? 'fmtnext' : is === 'older' ? 'fmtold' : 'fmtnew', msg: '', format: v };
+  var f = folderFormat(await readText('DISCERNY.md')), v = f.folder, is = f.is;
+  if (is === 'same') return null;
+  if (is === 'unreadable') return { mode: 'fmtunreadable', msg: '', format: '' };
+  if (is === 'unsupported') return { mode: 'fmtunsupported', msg: '', format: f.recorded ? v : '' };
+  return { mode: v === 'next' ? 'fmtnext' : is === 'older' ? 'fmtold' : 'fmtnew', msg: '', format: v };
 }
 // An open folder whose Format changed (an Upgrade ran while the page was open) is refused, not written to.
 function refuseFormat(g) {

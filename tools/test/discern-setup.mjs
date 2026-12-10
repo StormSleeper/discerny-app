@@ -14,11 +14,7 @@ export const CLI = path.join(REPO, 'tools', 'discern.mjs');
 export const DATA = path.resolve(process.env.DISCERNY_TEST_DATA || path.join(REPO, '..', 'discerny-example'));
 export const NOW = '2026-10-12T15:00:00Z';
 export const DATES = path.join('tools', 'refresh-dates.mjs');
-// OLD() is the Example as last committed with the short field codes, which the tests of the older Migrations start from,
-// built the first time a test file asks for it;
-// BASE is the Example as committed, upgraded to the app's Format, which every other test starts from.
-let old;
-export const OLD = () => (old ??= pinned(committed(shortCodes())));
+// BASE is the Example as committed, upgraded to the app's Format, which every test starts from.
 export const BASE = upgraded(pinned(committed()));
 export const CORE_FILE = path.join(REPO, 'ui', 'core.js');
 export const FORMAT = /var FORMAT='([^']+)'/.exec(fs.readFileSync(CORE_FILE, 'utf8'))[1];
@@ -39,13 +35,6 @@ export function committed(rev = 'HEAD') {
   fs.rmSync(tar, { force: true });
   if (x.status !== 0) throw new Error(`tar failed: ${x.stderr}`);
   return d;
-}
-
-// The commit before the one that took the short codes ("{ty:") out of the Example's TASKS.md, or HEAD while it has them.
-export function shortCodes() {
-  const git = (...args) => spawnSync('git', ['-C', DATA, ...args], { encoding: 'utf8' });
-  const h = git('log', '-1', '--format=%H', '-S', '{ty:', '--', 'TASKS.md').stdout?.trim();
-  return h && !git('show', `${h}:TASKS.md`).stdout.includes('{ty:') ? `${h}~1` : 'HEAD';
 }
 
 // The tests expect the dates the Example had on Monday 12 October 2026, so its date tool shifts
@@ -96,16 +85,23 @@ export function run(dir, args, input, now = NOW, cli = CLI) {
 }
 export const read = (d, f) => fs.readFileSync(path.join(d, f), 'utf8');
 
-// The Format gate is tested on a copy of the app pinned to Format 0.1.0.0, so that older, newer and
-// next folders mean the same whatever Format the app itself has reached.
-export const GATE_APP = app('0.1.0.0'), GATE = path.join(GATE_APP, 'tools', 'discern.mjs');
+// The Format gate is tested on a copy of the app pinned to Format 0.4.0.9, so that older, newer and
+// next folders mean the same whatever Format the app itself has reached. Its oldest Format is the app's own.
+export const GATE_FORMAT = '0.4.0.9';
+export const GATE_APP = app(GATE_FORMAT), GATE = path.join(GATE_APP, 'tools', 'discern.mjs');
 export const gate = (dir, args, input) => run(dir, args, input, NOW, GATE);
+// The oldest Format an Upgrade can start from, and the Release that last upgraded older folders.
+export const OLDEST_FORMAT = /var OLDEST_FORMAT='([^']+)'/.exec(fs.readFileSync(CORE_FILE, 'utf8'))[1];
+export const OLDEST_RELEASE = 'v0.4.0.11';
+// Formats against GATE_FORMAT: one an Upgrade can bring up to date, one older than OLDEST_FORMAT, and one newer.
+export const OLDER = '0.4.0.3', UNSUPPORTED = '0.3.0.8', NEWER = '0.9.0.1';
 
-export const folderInFormat = (format) => {
-  const d = folder();
+// Records a Format in a folder's DISCERNY.md, in place of whatever it had.
+export const inFormat = (d, format) => {
   fs.writeFileSync(path.join(d, 'DISCERNY.md'), `# Discerny data folder\n\n<!-- format: ${format} -->\n\nThis folder holds Discerny data.\n`);
   return d;
 };
+export const folderInFormat = (format) => inFormat(folder(), format);
 
 export const snapshot = (d) => Object.fromEntries(fs.readdirSync(d, { recursive: true }).sort()
   .filter(f => fs.statSync(path.join(d, f)).isFile()).map(f => [f, read(d, f)]));
@@ -188,9 +184,6 @@ export function runApp(a, args, env = {}) {
 
 export const appFile = (a, f) => path.join(a, f);
 
-// The same folder as it was before any Migration: with no DISCERNY.md, it is in Format 0.1.0.0.
-export const plain = (d) => { fs.rmSync(path.join(d, 'DISCERNY.md'), { force: true }); return d; };
-
 // A made-up Migration script: it adds its version as a line of MIGRATED.txt, so the order they ran in shows.
 export const script = (v, extra = '') => `import fs from 'node:fs';
 import path from 'node:path';
@@ -227,41 +220,6 @@ export const beside = (d) => fs.readdirSync(path.dirname(d)).sort();
 
 export const OPTIONAL = '# Fill in urgency\n\nOptional: yes\n\nSet urg on open Items from what they say.\n';
 export const REQUIRED = '# Split owners\n\nOptional: no\n\nSplit each shared owner into one person.\n';
-
-// The first Migration, which brought the older feed key forms up to date. It's the oldest folder in migrations/.
-export const FIRST = fs.readdirSync(path.join(REPO, 'migrations')).filter(n => n === 'next' || /^\d+(\.\d+)*$/.test(n))
-  .sort((x, y) => x === 'next' ? 1 : y === 'next' ? -1 : x.localeCompare(y, 'en', { numeric: true }))[0];
-export const FIRST_SCRIPT = path.join(REPO, 'migrations', FIRST, 'migrate.mjs');
-
-// A copy of the Example in Format 0.1.0.0 with a feed key of every older form, and the files the
-// first Migration should leave. Meeting T-0029 in INBOX.md loses its cal| key, so the Migration
-// should give it back exactly; INBOX.md has Windows line endings, which it should keep.
-export function oldForms(d) {
-  plain(d);
-  const inbox = read(d, 'INBOX.md').replace(/\r\n/g, '\n'), cal = /\n {2}- ref: cal\|2026-\d\d-\d\d\|mk4 fai[^\n]*/.exec(inbox)[0];
-  const tasks = (form) => read(d, 'TASKS.md').replace('<!-- next-id: 32 -->', '<!-- next-id: 35 -->') + [
-    '- [ ] T-0032 Print shop chat {ty:Task; urg:later; p:3; asg:2026-10-10 09:00}',
-    `  - ref: teams|c40e9a12${form ? '' : '|*'}`,
-    '- [ ] T-0033 Supplier day {ty:Meeting; urg:week; p:2; due:2026-10-23 11:00; asg:2026-10-10 09:00}',
-    `  - ref: teams|ab12cd34${form ? '' : '|*'}`,
-    '  - ref: mail|RE: Accepted:  Supplier day  agenda',
-    ...(form ? [] : ['  - ref: cal|2026-10-23|supplier day agenda']),
-    '  - [ ] Bring the samples',
-    '',
-  ].join('\n');
-  const done = (form) => read(d, 'DONE.md') + [
-    '- [x] T-0034 Old sync {ty:Meeting; due:2026-09-01 09:00; done:2026-09-01}',
-    `  - ref: teams|ef56ab78${form ? '' : '|*'}`,
-    '  - ref: mail|Old sync',
-    '',
-  ].join('\n');
-  const ignored = (form) => read(d, 'IGNORED.md') + `teams|99aa88bb${form ? '' : '|*'} | 2026-10-01 | chatter\n- teams|77cc66dd${form ? '' : '|*'} | 2026-10-02 | more chatter\n`;
-  const want = { 'TASKS.md': tasks(false), 'INBOX.md': inbox.replace(/\n/g, '\r\n'), 'DONE.md': done(false), 'IGNORED.md': ignored(false) };
-  const had = { 'TASKS.md': tasks(true), 'INBOX.md': inbox.replace(cal, '').replace(/\n/g, '\r\n'), 'DONE.md': done(true), 'IGNORED.md': ignored(true) };
-  Object.entries(had).forEach(([f, t]) => fs.writeFileSync(path.join(d, f), t));
-  return want;
-}
-export const migrate = (d, ...args) => spawnSync(process.execPath, [FIRST_SCRIPT, d, ...args], { encoding: 'utf8' });
 
 // The Example's date tool, run from the copy it shifts. A folder without the tool skips these.
 export const hasDates = fs.existsSync(path.join(BASE, DATES));
@@ -333,34 +291,6 @@ export const switchTo = (url, folderPath, headers = { Origin: new URL(url).origi
 export const dismissed = (d, ...lines) => fs.writeFileSync(path.join(d, 'DISMISSED.md'), ['# Dismissed', '<!-- header -->', '', ...lines, ''].join('\n'));
 export const dismissedKeys = (text) => text.split('\n').filter(l => l.startsWith('- ')).map(l => l.slice(2, l.lastIndexOf(' {')));
 
-// A file's header comment, on one line or several, swapped for the one an older Format had.
-export const withHead = (t, head) => t.replace(/^<!--(?!\s*(?:next-id|format):)[^]*?-->$/m, head);
-
-// The Migration that moved Dismisses out of IGNORED.md: the one whose script creates DISMISSED.md.
-export const DISMISS_SCRIPT = fs.readdirSync(path.join(REPO, 'migrations')).map(n => path.join(REPO, 'migrations', n, 'migrate.mjs'))
-  .find(f => fs.existsSync(f) && fs.readFileSync(f, 'utf8').includes("'DISMISSED.md'"));
-export const OLD_HEADS = {
-  'IGNORED.md': '<!-- One line per source key never to be proposed again, ignored by a source skill or dismissed by the user: ref | YYYY-MM-DD | reason. Parse from the right (the source key may contain " | "). -->',
-  'INBOX.md': '<!-- Proposals for new items from the discern-* source skills, waiting for the user to clarify them. Accept moves an item to TASKS.md; Dismiss logs it in IGNORED.md. -->',
-  'SOURCES.md': '<!-- Settings and state for source skills. "## defaults" holds settings every source skill shares; each skill then keeps its own "## <source-name>" block. Times are UTC (ISO 8601); durations are ISO 8601 (PT2H, P1D). Skills change single lines through tools/discern.mjs. See SOURCE-SKILLS.md. -->',
-};
-// A copy of the Example as the Format had it before: Dismisses in IGNORED.md, the old header comments and no
-// DISMISSED.md. INBOX.md has Windows line endings, which the Migration should keep.
-export function dismissesIgnored(d) {
-  fs.rmSync(path.join(d, 'DISMISSED.md'), { force: true });
-  const head = (f, t) => withHead(t.replace(/\r\n/g, '\n'), OLD_HEADS[f]);
-  const keep = ['mail|Bake-off Friday sign-up | 2026-09-17 | social', 'mail|Weekly digest | 2026-09-18 | not actionable', 'mail|Mk3 brochure photography – proofs | 2026-10-08 | deleted by user (T-0016)'];
-  fs.writeFileSync(path.join(d, 'IGNORED.md'), ['# Ignored', OLD_HEADS['IGNORED.md'], '', keep[0],
-    'mail|Toy Industry Weekly: autumn trade fair preview | 2026-09-23 | not actionable (T-0010)', keep[1],
-    '- teams|19:c40e9a|1758962400999 | 2026-09-24 | not mine (T-0011)', 'mail|A | b | 2026-09-25 | duplicate (T-0012)',
-    'inbox|Call the printer | 2026-09-26 | already handled (T-0013)', 'mail|Old | 2026-09-27 | dismissed (T-0014)', keep[2], ''].join('\n'));
-  fs.writeFileSync(path.join(d, 'INBOX.md'), head('INBOX.md', read(d, 'INBOX.md')).replace(/\n/g, '\r\n'));
-  fs.writeFileSync(path.join(d, 'SOURCES.md'), head('SOURCES.md', read(d, 'FEEDS.md')));
-  fs.rmSync(path.join(d, 'FEEDS.md'));
-  return keep;
-}
-export const migrateDismiss = (d, ...args) => spawnSync(process.execPath, [DISMISS_SCRIPT, d, ...args], { encoding: 'utf8' });
-
 // ---------------------------------------------------------------- change Proposals in the Inbox
 export const rel = (ids, o = {}) => ({ change: 'relationship', ids, 'received-datetime': '2026-10-12T08:14:00Z', why: 'Both chase the SCAR-031 8D report.', ...o });
 export const newPerson = (o = {}) => ({ change: 'person', name: 'Jo Bloggs', email: 'jo@acme.example', company: 'Acme', title: 'Buyer', items: ['T-0027'], 'received-datetime': '2026-10-12T08:14:00Z', why: 'Asked about the dashboard.', ...o });
@@ -373,107 +303,12 @@ export function noChanges(d) {
 }
 export const changeLines = d => { const t = read(d, 'INBOX.md').replace(/\r\n/g, '\n'); return t.slice(t.search(/^## Changes$/m)).trimEnd().split('\n'); };
 
-// The Migration that brought in change Proposals, found by what it says it does, as next or once it has its number.
-export const CHANGES_SCRIPT = (() => {
-  const dir = path.join(REPO, 'migrations');
-  const n = fs.readdirSync(dir).find(x => fs.existsSync(path.join(dir, x, 'migrate.mjs')) && /holds change Proposals too/.test(fs.readFileSync(path.join(dir, x, 'migrate.mjs'), 'utf8')));
-  return path.join(dir, n || 'next', 'migrate.mjs');
-})();
-export const OLD_HEADS_2 = {
-  'INBOX.md': '<!-- Proposals for new items from the discern-* source skills, waiting for the user to clarify them. Accept moves an item to TASKS.md; Dismiss remembers its message in DISMISSED.md. IDs come from the next-id counter in TASKS.md. -->',
-  'IGNORED.md': '<!-- One line per source key never to be proposed again, ignored by a source skill or deleted by the user: ref | YYYY-MM-DD | reason. Parse from the right (the source key may contain " | "). A Proposal the user dismisses goes in DISMISSED.md instead. -->',
-};
-// the headers as that Migration leaves them; a later one rewords them again
-export const NEW_HEADS_2 = {
-  'INBOX.md': '<!-- Proposals from the discern-* source skills, waiting for the user to clarify them. New items come first: Accept moves an item to TASKS.md; Dismiss remembers its message in DISMISSED.md. IDs come from the next-id counter in TASKS.md. Changes to records follow under "## Changes", one line each with a "- why:" sub-line: a Relationship, a new person or a new email address, which the user answers Yes or No. -->',
-  'IGNORED.md': '<!-- One line per source key never to be proposed again, ignored by a source skill or deleted by the user: ref | YYYY-MM-DD | reason. Parse from the right (the source key may contain " | "). A Proposal the user dismisses goes in DISMISSED.md instead. A No to a proposed change is kept here too, as rel|<id>|<id> (either order) or person|<address>. -->',
-};
-export const migrateChanges = (d, ...args) => spawnSync(process.execPath, [CHANGES_SCRIPT, d, ...args], { encoding: 'utf8' });
-
-// The Migration that turns notes into a Description and Comments and makes the user P-0001. It is found by its
-// first line, whatever the build it landed in. Its tests make a small folder in the Format before it, since the
-// Example is in the Format after it.
-export const DESCRIPTIONS_SCRIPT = (() => {
-  const dir = path.join(REPO, 'migrations');
-  const n = fs.readdirSync(dir).find(x => fs.existsSync(path.join(dir, x, 'migrate.mjs')) && /^\/\/ Notes become a Description and Comments/.test(fs.readFileSync(path.join(dir, x, 'migrate.mjs'), 'utf8')));
-  return path.join(dir, n, 'migrate.mjs');
-})();
-export const migrateNotes = (d, ...args) => spawnSync(process.execPath, [DESCRIPTIONS_SCRIPT, d, ...args], { encoding: 'utf8' });
-
-// user: the P-id whose note says they are the user of Discerny, or none
-export function notesFolder(user = 'P-0001') {
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'discerny-notes-'));
-  const said = id => id === user ? '  - note: The user of Discerny. Head of QA.' : '  - note: Supplier quality.';
-  const files = {
-    'TASKS.md': ['# Tasks', '<!-- next-id: 4 -->', '',
-      '- [ ] T-0001 Close the CAPA {ty:Task; who:Meera Ilangovan; urg:week; p:1}',
-      '  - src: Email "CAPA" from Meera (10 Aug)',
-      '  - note: Two returns reported.',
-      '  - note: The effectiveness check is left.',
-      '  - link: [CAPA log](https://example.test/capa)',
-      '  - ref: mail|CAPA',
-      '  - my: Ask Meera about the fixture.',
-      '  - my: And the new jaw.',
-      '  - [x] Root cause signed off',
-      '  - my: Then tell Lena.',
-      '- [ ] T-0002 Cancelled: Weekly QA sync {ty:Meeting; urg:week; p:2; due:2026-10-15 09:00}',
-      '  - src: Calendar "Weekly QA sync" organised by Meera',
-      '  - ref: cal|2026-10-15|weekly qa sync',
-      '  - note: Found cancelled by the calendar Run on 2026-10-12 17:00',
-      '- [ ] T-0003 Ask P-0001 and P-0004 about it {ty:Task; urg:later; p:3}',
-      '  - src: Teams',
-      ''].join('\r\n'),
-    'PEOPLE.md': ['# People', '<!-- next-id: 5 -->', '', '## QA',
-      '- Imogen Hartley {id:P-0001; title:Head of QA}', said('P-0001'),
-      '- Meera Ilangovan {id:P-0003; mgr:Imogen Hartley}', '  - note: Leads EN 71 testing.', '  - note: Owns the app.', '  - hist: 2026-07-08 | Job title: a → b',
-      '- Tomasz Kowalczyk {id:P-0004; mgr:Imogen Hartley}', said('P-0004'), ''].join('\n'),
-    'PROJECTS.md': ['# Projects', '<!-- next-id: 2 -->', '', '- Fable Range {id:PRJ-0001; type:Project; st:Active}', '  - note: Eleven puppets.', '  - note: Go/no-go 28 Oct.', '  - link: [Site](https://example.test/fable)', ''].join('\n'),
-    'SYSTEMS.md': ['# Systems', '<!-- next-id: 2 -->', '', '- QualiTrack {id:SYS-0001; type:Application; st:Live}', ''].join('\n'),
-    'RELATIONSHIPS.md': ['# Relationships', '', '- P-0004 -> SYS-0001 | owns', '- T-0003 -> P-0001 | involves', ''].join('\n'),
-    'SOURCES.md': ['# Sources', '', '## defaults', '- timezone: Europe/London', '- priority_people: P-0004, P-0003', '- apply_task_updates: false', '- page_cap: 10', ''].join('\n'),
-    'ASK-AGENT.md': ['# Ask agent queue', '', '- P-0004 | 2026-10-11 09:00 | Ask P-0001 whether this is me', ''].join('\n'),
-    'drafts/T-0003-ask.md': '# Draft – not sent\n\n- For: T-0003\n\nHi P-0004 (not P-00041),\n',
-  };
-  for (const [f, t] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(d, f)), { recursive: true }); fs.writeFileSync(path.join(d, f), t); }
-  return d;
-}
-
 export const prio = (o = {}) => ({ change: 'priority', person: 'P-0005', why: 'Sent four actionable messages this week.', 'received-datetime': '2026-10-12T08:14:00Z', ...o });
-
-// The Migration that brought in field changes and Priority person Proposals, found by what it says it does.
-export const PRIORITY_SCRIPT = (() => {
-  const dir = path.join(REPO, 'migrations');
-  const n = fs.readdirSync(dir).find(x => fs.existsSync(path.join(dir, x, 'migrate.mjs')) && /^\/\/ A Skill now applies a change to an Item's or a Person's field itself/.test(fs.readFileSync(path.join(dir, x, 'migrate.mjs'), 'utf8')));
-  return path.join(dir, n || 'next', 'migrate.mjs');
-})();
-export const migratePriority = (d, ...args) => spawnSync(process.execPath, [PRIORITY_SCRIPT, d, ...args], { encoding: 'utf8' });
 
 // ---------------------------------------------------------------- SETTINGS.toml
 export const SETTINGS_DEFAULTS = { priority: { 'pause-days': 28 }, score: { 'half-life-days': 30, 'high-percent': 20, 'min-people': 10 }, weights: { message: 2, comment: 2, linked: 2, reply: 1, done: 1 } };
 export const withSettings = (d, text) => { fs.writeFileSync(path.join(d, 'SETTINGS.toml'), text); return d; };
 export const settingProblems = (lines) => lines.filter(l => /SETTINGS\.toml/.test(l));
-
-// The Migration that brought in SETTINGS.toml, found by what it says it does.
-export const SETTINGS_SCRIPT = (() => {
-  const dir = path.join(REPO, 'migrations');
-  const n = fs.readdirSync(dir).find(x => fs.existsSync(path.join(dir, x, 'migrate.mjs')) && /^\/\/ The Priority pause and the Interaction score's settings now live in SETTINGS\.toml/.test(fs.readFileSync(path.join(dir, x, 'migrate.mjs'), 'utf8')));
-  return path.join(dir, n || 'next', 'migrate.mjs');
-})();
-export const migrateSettings = (d, ...args) => spawnSync(process.execPath, [SETTINGS_SCRIPT, d, ...args], { encoding: 'utf8' });
-// A folder as the Format before this Migration left it: no SETTINGS.toml, and IGNORED.md's header saying 28 days.
-export const OLD_IGNORED_HEAD = ['# Ignored',
-  '<!-- One line per source key never to be proposed again, ignored by a source skill or deleted by the user:',
-  '     `- <source key> {ignored-date: YYYY-MM-DD; reason: not actionable}`. Parse the braces from the final " {".',
-  '     A Proposal the user dismisses goes in DISMISSED.md instead.',
-  '     A No to a proposed change is kept here too, as rel|<id>|<id> (either order) or person|<address>;',
-  '     a No to a Priority person is kept as priority|<P-id>, and pauses them for 28 days only. -->', ''];
-export function beforeSettings(eol = '\n', head = OLD_IGNORED_HEAD) {
-  const d = folder();
-  fs.rmSync(path.join(d, 'SETTINGS.toml'), { force: true });
-  const body = read(d, 'IGNORED.md').replace(/\r\n/g, '\n').split('\n').filter(l => l.startsWith('- '));
-  fs.writeFileSync(path.join(d, 'IGNORED.md'), [...head, ...body, ''].join(eol));
-  return d;
-}
 
 // ---------------------------------------------------------------- INTERACTIONS.md
 export const LOG = 'INTERACTIONS.md';
@@ -486,33 +321,6 @@ export const eachKind = () => calendar([...tracked(10, 'kind: meeting; start-dat
   ...tracked(11, 'kind: focus; start-datetime: 2026-10-14 12:00; status: scheduled'), ...tracked(12, 'kind: personal; start-datetime: 2026-10-14 13:00; status: scheduled')],
   tracked(13, 'kind: meeting; start-datetime: 2026-09-01 10:00; status: scheduled; people-involved: Meera Ilangovan'));
 
-// ---- The Migration that infers a first log, found by what it says it does.
-export const LOG_SCRIPT = (() => {
-  const dir = path.join(REPO, 'migrations');
-  const n = fs.readdirSync(dir).find(x => fs.existsSync(path.join(dir, x, 'migrate.mjs')) && /^\/\/ A first Interaction log, inferred/.test(fs.readFileSync(path.join(dir, x, 'migrate.mjs'), 'utf8')));
-  return path.join(dir, n || 'next', 'migrate.mjs');
-})();
-export const migrateLog = (d, ...args) => {
-  const r = spawnSync(process.execPath, [LOG_SCRIPT, d, ...args], { encoding: 'utf8', env: { ...process.env, DISCERN_NOW: '2026-10-12' } });
-  assert.equal(r.status, 0, r.stderr);
-  return r.stdout;
-};
-export const DAY1 = '2026-10-01';
-export const OLD_ITEM = (id, title, meta, origin, rest = []) => [`- [ ] ${id} ${title} {type: task; ${meta}}`, ...(origin === null ? [] : [`  - origin: ${origin}`]), ...rest];
-// A folder as the Format before this Migration left it, with only these Items, Relationships and people's lines to read.
-export function beforeLog({ tasks = [], done = [], inbox = [], changes = [], rels = [], ignored = [], priority = 'P-0004', eol = '\n' } = {}) {
-  const d = folder();
-  fs.rmSync(path.join(d, LOG), { force: true });
-  const put = (f, ls) => fs.writeFileSync(path.join(d, f), ls.join(eol));
-  put('TASKS.md', ['# Tasks', '<!-- next-id: 900 -->', ...tasks.flat(), '']);
-  put('DONE.md', ['# Done', ...done.flat(), '']);
-  put('INBOX.md', ['# Inbox', ...inbox.flat(), ...(changes.length ? ['', '## Changes', ...changes] : []), '']);
-  put('RELATIONSHIPS.md', ['# Relationships', ...rels, '']);
-  put('IGNORED.md', ['# Ignored', ...ignored, '']);
-  fs.writeFileSync(path.join(d, 'SOURCES.md'), read(d, 'FEEDS.md').replace(/^- priority-people:.*$/m, `- priority-people: ${priority}`));
-  fs.rmSync(path.join(d, 'FEEDS.md'));
-  return d;
-}
 export const inferred = (d) => logLines(d).filter(l => !l.includes(' decision '));
 export const m = 'who: Meera Ilangovan; received-datetime: 2026-10-01 09:00';
 

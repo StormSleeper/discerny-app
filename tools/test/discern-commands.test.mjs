@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  REPO, NOW, folder, run, read, snapshot, event, calendar, meeting, events, block, draft, tooBig, beside,
-  migrate, rel, noChanges, LOG, m, report, checked,
+  REPO, NOW, folder, run, read, snapshot, event, calendar, meeting, events, block, draft, tooBig, beside, rel,
+  noChanges, LOG, m, report, checked,
 } from './discern-setup.mjs';
 
 test('state opens a horizon feed\'s window at its last run, no more than 30 days ago, and ends it 14 days from now unless told', () => {

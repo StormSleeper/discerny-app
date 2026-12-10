@@ -20,7 +20,7 @@ This file is the contract for any agent that reads or edits a Discerny data fold
 ## Start here
 
 1. Find the data folder: run `node tools/discern.mjs connect` in the app folder, which prints it as `folder`. Without Node, it is `data_folder` in `config.toml` in the app folder: a path in single quotes as written, or in double quotes with `\\` and `\"` standing for `\` and `"`. If none is connected (exit 2), ask the user which folder holds their Discerny data and run `node tools/discern.mjs connect <folder>`; to start a new one, `node tools/discern.mjs new <folder>` copies the starter files and connects to the copy. Never write data files into the app folder. Run each helper command on its own; if the session isn't in the app folder, call the helper by its full path (`node <app folder>/tools/discern.mjs …`) rather than changing folder.
-2. If the helper refuses the data folder because of its Format (exit 2, naming the folder's Format and the app's), do no work on it. Tell the user what the message says. For an older folder, offer the Upgrade: they can ask you to "upgrade my Discerny folder", which the `discern-upgrade` skill does. Never edit the folder by hand, `DISCERNY.md` included, to get past the refusal.
+2. If the helper refuses the data folder because of its Format (exit 2, naming the folder's Format and the app's), do no work on it. Tell the user what the message says. For an older folder, offer the Upgrade: they can ask you to "upgrade my Discerny folder", which the `discern-upgrade` skill does. A folder older than Format 0.4.0.2, or with no Format recorded, is too old for this app to Upgrade: the message says to Upgrade it with Release v0.4.0.11 first, then with this version, and gives the Release's link. Pass that on and offer nothing more. A `DISCERNY.md` whose format line is there but can't be read is refused too: the message shows the form the line should take, `<!-- format: <version> -->`. Tell the user to fix that line themselves, and don't offer the Upgrade. The UI refuses the same folders with the same advice, and writes nothing to them. Never edit the folder by hand, `DISCERNY.md` included, to get past the refusal.
 3. Read only what the request needs. Do not read every file. The tables below say when each file is needed.
 4. Find items by searching for their ID (`T-0012`, `EV-0004`, `P-0003`, `PRJ-0001`, `SYS-0002`), then read or edit only those lines.
 5. Ignore `new_discerny_repo/` in the app folder. It holds the blank starter files a new data folder is copied from. Never read or change it unless the user asks you to.
@@ -51,15 +51,15 @@ This file is the contract for any agent that reads or edits a Discerny data fold
 | `drafts/` | Messages you drafted for the user (`<ID>-<slug>.md`). Never sent | when asked |
 | `INTERACTIONS.md` | The log of Interactions, the events the user has let through the inbox, and their decisions about Priority people. See "Interactions" | never to edit; `discern interaction` adds to it |
 | `SETTINGS.toml` | The user's settings for this folder: the Priority pause, how the Interaction score counts, and the user's own project and system types. See "Settings" | when the user asks about a setting; the helper reads it for you |
-| `DISCERNY.md` | What the folder is, and its Format version as `<!-- format: <version> -->`. No file, or no comment, means 0.1.0.0. `discern check` reports it. Only an Upgrade changes it; never edit it | never; run `discern check` |
+| `DISCERNY.md` | What the folder is, and its Format version as `<!-- format: <version> -->`. No file, or no comment, means a folder older than any Format this app can Upgrade; a comment that isn't in that form can't be read, and only the user puts it right (see "Start here"). `discern check` reports it. Only an Upgrade or the user changes it; never edit it | never; run `discern check` |
 
 ### In the app folder
 
 | File | Holds | Agent reads |
 |---|---|---|
 | `FEED-SKILLS.md` | The protocol every feed skill follows | when running or writing a feed skill |
-| `tools/discern.mjs` | The helper: `connect` and `new` for the data folder, `serve` to open the UI in a browser, `upgrade` for one in an older Format, `interaction` to record an Interaction, `score --report` to see what's driving Interaction scores, and the IDs, times, feed key matching and writes feed skills need | run it; never read it |
-| `migrations/` | One folder per Format change, which `discern upgrade` runs. Its `README.md` says how to write one | when an Upgrade stops at a Migration's `INSTRUCTIONS.md`, or when changing the Format |
+| `tools/discern.mjs` | The helper: `connect` and `new` for the data folder, `serve` to open the UI in a browser, `upgrade` for one in an older Format (0.4.0.2 or later), `interaction` to record an Interaction, `score --report` to see what's driving Interaction scores, and the IDs, times, feed key matching and writes feed skills need | run it; never read it |
+| `migrations/` | One folder per Format change since 0.4.0.2, which `discern upgrade` runs. Its `README.md` says how to write one | when an Upgrade stops at a Migration's `INSTRUCTIONS.md`, or when changing the Format |
 | `tools/evals/` | Recorded connector responses and expected results for testing the skills | only when testing a skill |
 | `.claude/skills/` | The `discern-*` skills for Claude | when running one |
 | `config.toml` | The app folder's settings. `data_folder` is the path of the connected data folder, written by `discern connect` and `discern new` | when Node is missing |
@@ -113,7 +113,7 @@ When you point the user at an item, event or record, give its ID, or `View/ID` i
 - `raised-by-proposed`: on a proposal with `interaction: none`, the `raised-by` the skill wrote (`-` if it wrote none), from when the user changes `raised-by` in the inbox until they change it back. It stays on the item. The UI writes it: never write it yourself.
 - `feed-key`: the item's **feed key**, a hidden key that ties it to the feed thread, message or event it came from, so the same thing is never proposed twice: a scheme, then keys joined by `|`. The UI never shows or edits it, and renaming the item does not affect it. An item may carry several. A feed key ending in `|*` stands for a whole chat or thread: on an item it means "related", never "already seen" (the older bare form `teams|chat-prefix` means the same). `FEED-SKILLS.md` lists the schemes and how they match.
 - `note:` and `my:` lines are retired: the Description and Comments replaced them. Never write one; `discern check` warns about any left.
-- Field names are whole words. The short codes of older Formats (`ty`, `urg`, `st` and the rest) are not read: an Upgrade renames them, and `discern check` reports any left as an error. Never write one.
+- Field names are whole words. The short codes of older Formats (`ty`, `urg`, `st` and the rest) are not read: `discern check` reports any as an error, saying to write the new name. Never write one.
 - The user can merge a duplicate item into the item it duplicates, in the UI. The survivor keeps its ID and gains the duplicate's fields, Description, Comments, feed keys and the rest; every reference to the duplicate (`RELATIONSHIPS.md`, `dependencies`, the agent queue and its log, `rel|` lines in `IGNORED.md`, `INTERACTIONS.md`) is made to the survivor, and the duplicate's ID is never used again. The survivor gets a Comment from `user`, "Merged T-#### into this.", so an ID you can't find may turn up by searching for it.
 - Completing an item means moving it to `DONE.md` as `[x]` with `done-date: YYYY-MM-DD`. The UI does this itself; do it only when asked, and then record it: see "Interactions".
 
@@ -149,7 +149,7 @@ Every item, event and record has at most one Description and any number of Comme
 
 - **The Description** says what the item, event or record is. Whoever creates it writes it: you, a feed skill or the user. After that only the user changes it, or you when the user asks you to. It is one `  - description:` sub-line, its further lines indented 4 spaces; a blank line in it is a line of just those 4 spaces.
 - **A Comment** is something added later: news, an answer, a decision. Its line holds only its fields, in braces, and its text follows on lines indented 4 spaces, as in the Description:
-  - `added-datetime`: when it was added, local time in `timezone`. Comments the Migration made from old notes have none: they come first, as older than any dated one.
+  - `added-datetime`: when it was added, local time in `timezone`. Comments an Upgrade made from old notes have none: they come first, as older than any dated one.
   - `author`: `user` for the user; the skill's word for a feed skill (`email`, `calendar`, `teams`); `agent` for you, working an agent request or something the user asked you in a conversation.
   - `acknowledged: no`, only on a **Comment to acknowledge** (below).
   - `changed`, `from` and `to`, only on a **field change** (below): the field as this file names it, its value before and its value after. `from` is empty when the field had no value, and `to` when it was cleared.

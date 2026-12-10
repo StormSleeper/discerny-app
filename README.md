@@ -172,6 +172,8 @@ The `main` branch holds only releases, and each one is tagged `v<version>`, such
 
 Each data folder records the Format it is written in, in its `DISCERNY.md`. When you update the app, if the first two numbers of its version differ from the last release you had, your data folders need an Upgrade before the new app will work on them. The UI and the helper say so when they open a folder that needs one, and won't work on it until it's upgraded. If only the last two numbers differ, just pull.
 
+This app can Upgrade a folder from Format 0.4.0.2 on, the Format of Release v0.4.0.11. A folder older than that, or one whose `DISCERNY.md` records no Format, must be upgraded with [Release v0.4.0.11](https://github.com/StormSleeper/discerny-app/releases/tag/v0.4.0.11) first, then with this app. The UI and the helper say so, and change nothing in it.
+
 To upgrade a folder, do either of these:
 
 - Ask your agent to "upgrade my Discerny folder". It shows you each change before making it, and does any steps that need judgement with you.

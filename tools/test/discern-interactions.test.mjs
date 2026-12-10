@@ -7,10 +7,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import {
-  REPO, CLI, CORE_FILE, folder, run, read, gate, folderInFormat, snapshot, event, mine, calendar, meeting,
-  events, eventBlock, block, draft, app, plain, script, serve, rel, newPerson, noChanges, changeLines, LOG,
-  logLines, clean, eachKind, LOG_SCRIPT, migrateLog, DAY1, OLD_ITEM, beforeLog, inferred, m, scoreLog, report,
-  SCORED_LOG, decided, FIVE_FOR, FIVE_AGAINST, migrateFeeds, migratePeople, EV,
+  REPO, CLI, CORE_FILE, folder, run, read, gate, folderInFormat, snapshot, event, mine, calendar, events, eventBlock,
+  block, draft, app, serve, rel, newPerson, noChanges, changeLines, LOG, logLines, clean, eachKind, inferred,
+  m, scoreLog, report, SCORED_LOG, decided, FIVE_FOR, FIVE_AGAINST, EV, NEWER,
 } from './discern-setup.mjs';
 
 test('new makes INTERACTIONS.md with its header and no lines, the page\'s header word for word, and check passes', () => {
@@ -329,7 +328,7 @@ test('propose adds someone to a Meeting, whether they are in PEOPLE.md yet or no
 });
 
 test('interaction refuses a folder in another Format', () => {
-  const d = folderInFormat('0.2.0.1');
+  const d = folderInFormat(NEWER);
   assert.equal(gate(d, ['interaction', 'T-0001', '--kind', 'linked', '--person', 'P-0003']).code, 2);
 });
 
@@ -353,169 +352,7 @@ test('match words its commands with the sender and the person replied to', () =>
   assert.match(by.b.action, /--reply-to "Desmond Achebe" "Chased Desmond on 9 Oct\."/);
 });
 
-test('the log Migration\'s script imports only Node\'s built-in modules', () => {
-  const src = fs.readFileSync(LOG_SCRIPT, 'utf8');
-  const from = [...src.matchAll(/\bfrom\s+['"]([^'"]+)['"]|\bimport\s*\(\s*['"]([^'"]+)['"]|\brequire\s*\(\s*['"]([^'"]+)['"]/g)].map(x => x[1] || x[2] || x[3]);
-  assert.ok(from.length);
-  assert.deepEqual(from.filter(s => !s.startsWith('node:')), []);
-});
-
-test('the log Migration reads an Item\'s origin with any quoted subject removed', () => {
-  const cases = [
-    ['Email "Sampling plan" from Meera Ilangovan (1 Oct)', 'message'],
-    ['Email "Notes sent to the board" from Meera Ilangovan (1 Oct)', 'message'],
-    ['Email "Lessons from the audit" sent to meera@example.example (1 Oct)', 'reply'],
-    ['Email "Transcript of the audit" sent to meera@example.example (1 Oct)', 'reply'],
-    ['Teams chat "QA team" with Meera Ilangovan (1 Oct)', 'message'],
-    ['Teams Stageworks — Meera Ilangovan, 1 Oct', 'message'],
-    ['Teams 1:1 — Imogen Hartley asked Meera Ilangovan, 1 Oct', 'reply'],
-    ['Teams chat "Imogen Hartley asked for this" with Meera Ilangovan (1 Oct)', 'message'],
-    ['Transcript of "Calendar review from Meera" (1 Oct)', 'linked'],
-    ['Added 2026-10-01', 'linked'],
-    [null, 'linked'],
-  ];
-  const d = beforeLog({ tasks: cases.map(([o], i) => OLD_ITEM(`T-0${100 + i}`, `Item ${i}`, m, o)) });
-  migrateLog(d, '--write');
-  cases.forEach(([o, kind], i) => assert.ok(logLines(d).includes(`- ${DAY1} P-0003 ${kind} T-0${100 + i} {inferred: yes}`), `${o} -> ${kind}: ${logLines(d).join(' | ')}`));
-  assert.equal(inferred(d).length, cases.length);
-});
-
-test('the log Migration: a Calendar-origin Meeting is nothing, an email-origin Meeting is a message, and done is added when it is done', () => {
-  const cal = 'who: Oliver Pemberton; received-datetime: 2026-10-01 09:00';
-  const d = beforeLog({
-    tasks: [['- [ ] T-0100 1:1 {type: meeting; ' + cal + '}', '  - origin: Calendar invite "Imogen / Oliver" from Oliver Pemberton (9 Oct)'],
-      ['- [ ] T-0101 Sync {type: meeting; ' + cal + '}', '  - origin: Calendar "Sync" organised by Oliver Pemberton'],
-      ['- [ ] T-0102 Review {type: meeting; ' + m + '}', '  - origin: Email "Review" from Meera Ilangovan (1 Oct)']],
-    done: [['- [x] T-0103 Past sync {type: meeting; ' + cal + '; done-date: 2026-10-05}', '  - origin: Calendar "Sync" organised by Oliver Pemberton'],
-      ['- [x] T-0104 Done task {type: task; ' + m + '; done-date: 2026-10-06}', '  - origin: Email "Done" from Meera Ilangovan (1 Oct)']],
-  });
-  migrateLog(d, '--write');
-  assert.deepEqual(inferred(d), [`- ${DAY1} P-0003 message T-0102 {inferred: yes}`, `- ${DAY1} P-0003 message T-0104 {inferred: yes}`, '- 2026-10-05 P-0002 done T-0103 {inferred: yes}', '- 2026-10-06 P-0003 done T-0104 {inferred: yes}']);
-});
-
-test('the log Migration reads acknowledged, dated Comments, and skips the rest', () => {
-  const c = (f, text) => [`  - comment: {${f}}`, `    ${text}`];
-  const d = beforeLog({
-    tasks: [OLD_ITEM('T-0100', 'With Comments', 'who: Meera Ilangovan; received-date: 2026-10-01', 'Calendar "Sync" organised by Meera Ilangovan', [
-      ...c('added-datetime: 2026-10-03 09:00; author: email', 'Meera says it passed.'),
-      ...c('added-datetime: 2026-10-04 09:00; author: teams', 'You replied on 4 Oct.'),
-      ...c('added-datetime: 2026-10-05 09:00; author: email', 'Chased Meera on 5 Oct.'),
-      ...c('added-datetime: 2026-10-05 10:00; author: email; changed: who; from: Meera Ilangovan; to: Tomasz Kowalczyk', 'Handed over.'),
-      ...c('added-datetime: 2026-10-06 09:00; author: email; changed: who; from: Tomasz Kowalczyk; to: Nobody Known', 'Handed on.'),
-      ...c('added-datetime: 2026-10-07 09:00; author: user', 'Mine.'),
-      ...c('added-datetime: 2026-10-07 09:00; author: agent', 'An agent.'),
-      ...c('added-datetime: 2026-10-07 09:00; author: calendar', 'Moved.'),
-      ...c('added-datetime: 2026-10-08 09:00; author: email; acknowledged: no', 'Waiting.'),
-      ...c('author: email', 'Undated.'),
-    ])],
-  });
-  const preview = migrateLog(d);
-  assert.match(preview, /1 Comments still to acknowledge/);
-  assert.match(preview, /1 undated Comments/);
-  migrateLog(d, '--write');
-  assert.deepEqual(inferred(d), ['- 2026-10-03 P-0003 comment T-0100 {inferred: yes}', '- 2026-10-04 P-0003 reply T-0100 {inferred: yes}', '- 2026-10-05 P-0003 reply T-0100 {inferred: yes}', '- 2026-10-05 P-0004 linked T-0100 {inferred: yes}']);
-});
-
-test('the log Migration: involves Relationships are linked once, by the Item\'s date, and the Inbox, the User, Unassigned and someone not in PEOPLE.md get nothing', () => {
-  const d = beforeLog({
-    tasks: [OLD_ITEM('T-0100', 'Linked', m, 'Added 2026-10-01'), OLD_ITEM('T-0101', 'Mine', 'who: Imogen Hartley; received-date: 2026-10-01', 'Email "x" from Imogen Hartley (1 Oct)'),
-      OLD_ITEM('T-0102', 'None', 'who: Unassigned; received-date: 2026-10-01', 'Email "x" from Someone (1 Oct)'), OLD_ITEM('T-0103', 'Gone', 'who: Nobody Known; received-date: 2026-10-01', 'Email "x" from Nobody Known (1 Oct)'),
-      OLD_ITEM('T-0104', 'Undated', 'who: Meera Ilangovan', 'Email "x" from Meera Ilangovan (1 Oct)'), OLD_ITEM('T-0105', 'No who', 'received-date: 2026-10-01', 'Email "x" from Someone (1 Oct)')],
-    inbox: [OLD_ITEM('T-0106', 'Waiting', m, 'Email "x" from Meera Ilangovan (1 Oct)')],
-    rels: ['- T-0100 -> P-0003 {kind: involves}', '- T-0100 -> P-0004 {kind: involves}', '- T-0100 -> P-0001 {kind: involves}', '- T-0100 -> P-0999 {kind: involves}', '- T-0106 -> P-0004 {kind: involves}', '- T-0100 -> SYS-0001 {kind: concerns}', '- T-0555 -> P-0004 {kind: involves}'],
-  });
-  const preview = migrateLog(d);
-  assert.match(preview, /Items still in the Inbox/);
-  assert.match(preview, /undated Items/);
-  assert.match(preview, /who not in PEOPLE\.md/);
-  migrateLog(d, '--write');
-  assert.deepEqual(inferred(d), [`- ${DAY1} P-0003 linked T-0100 {inferred: yes}`, `- ${DAY1} P-0004 linked T-0100 {inferred: yes}`]);
-});
-
-test('the log Migration logs decisions: start for Priority people, with their score at its date, and no from IGNORED.md with no breakdown', () => {
-  const d = beforeLog({ tasks: [OLD_ITEM('T-0100', 'Linked', 'who: Tomasz Kowalczyk; received-datetime: 2026-09-12 09:00', 'Email "x" from Tomasz Kowalczyk (12 Sep)')],
-    priority: 'P-0004, P-0001, P-0999, P-0005', ignored: ['- priority|P-0003 {ignored-date: 2026-09-20; reason: the user said no}', '- priority|P-0003 {ignored-date: 2026-10-02; reason: the user said no}', '- priority|P-0999 {ignored-date: 2026-10-02; reason: the user said no}', '- mail|Other {ignored-date: 2026-10-02; reason: x}'] });
-  migrateLog(d, '--write');
-  const ds = logLines(d).filter(l => l.includes(' decision '));
-  assert.deepEqual(ds, ['- 2026-09-20 P-0003 decision no {inferred: yes}', '- 2026-10-02 P-0003 decision no {inferred: yes}',
-    '- 2026-10-12 P-0004 decision start {score: 1; message: 1; comment: 0; linked: 0; reply: 0; done: 0; half-life-days: 30; inferred: yes}',
-    '- 2026-10-12 P-0005 decision start {score: 0; message: 0; comment: 0; linked: 0; reply: 0; done: 0; half-life-days: 30; inferred: yes}']);
-  // check reads the app's Format, which the Migrations after this one bring the folder up to
-  migrateFeeds(d, '--write'); migratePeople(d, '--write');
-  assert.equal(run(d, ['check']).code, 0);
-});
-
-test('the log Migration works out a start score with the folder\'s own settings', () => {
-  const d = beforeLog({ tasks: [OLD_ITEM('T-0100', 'Linked', 'who: Tomasz Kowalczyk; received-datetime: 2026-10-02 09:00', 'Email "x" from Tomasz Kowalczyk (2 Oct)')] });
-  fs.writeFileSync(path.join(d, 'SETTINGS.toml'), '[score]\nhalf-life-days = 10\n[weights]\nmessage = 8\n');
-  migrateLog(d, '--write');
-  assert.ok(logLines(d).includes('- 2026-10-12 P-0004 decision start {score: 4; message: 4; comment: 0; linked: 0; reply: 0; done: 0; half-life-days: 10; inferred: yes}'), logLines(d).join(' | '));
-});
-
-test('the log Migration fills in interaction on waiting Proposals and sender on waiting Comments, leaving fields already there alone', () => {
-  const ack = (f = '') => ['  - comment: {added-datetime: 2026-10-08 09:00; author: email; acknowledged: no' + f + '}', '    News.'];
-  const d = beforeLog({
-    inbox: [OLD_ITEM('T-0100', 'Mail', m, 'Email "x" from Meera Ilangovan (1 Oct)'), OLD_ITEM('T-0101', 'Sent', m, 'Email "x from y" sent to a@b.example (1 Oct)'),
-      OLD_ITEM('T-0102', 'Prep', m, 'Calendar "x" organised by Meera Ilangovan, 1 Oct 09:00–10:00'), OLD_ITEM('T-0103', 'Transcript', m, 'Transcript of "x" (1 Oct)'),
-      OLD_ITEM('T-0104', 'Has one', m + '; interaction: none', 'Email "x" from Meera Ilangovan (1 Oct)'),
-      ['- [ ] T-0105 No braces', '  - origin: Teams 1:1 — Imogen Hartley asked Meera Ilangovan, 1 Oct'],
-      OLD_ITEM('T-0106', 'With news', m, 'Email "x" from Meera Ilangovan (1 Oct)', ack())],
-    changes: ['- Relate T-0100 and T-0101 {kind: related; source: outlook-mail; received-datetime: 2026-10-15 10:41}', '  - why: Both.'],
-    tasks: [OLD_ITEM('T-0110', 'Open', m, 'Added 2026-10-01', [...ack(), ...ack('; sender: P-0004'), ...ack('; changed: who; from: A; to: Tomasz Kowalczyk')]),
-      OLD_ITEM('T-0111', 'Calendar', m, 'Added 2026-10-01', ['  - comment: {added-datetime: 2026-10-08 09:00; author: calendar; acknowledged: no}', '    Moved.']),
-      OLD_ITEM('T-0112', 'Nobody', 'who: Nobody Known', 'Added 2026-10-01', ack())],
-  });
-  const was = read(d, 'INBOX.md');
-  assert.match(migrateLog(d), /interaction filled in on 6 Proposals/);
-  assert.equal(read(d, 'INBOX.md'), was, 'a preview changes nothing');
-  assert.equal(fs.existsSync(path.join(d, LOG)), false, 'a preview writes no log');
-  migrateLog(d, '--write');
-  const inbox = read(d, 'INBOX.md'), tasks = read(d, 'TASKS.md');
-  const said = (id) => new RegExp(`${id} .*interaction: (\\w+)`).exec(inbox)?.[1];
-  assert.deepEqual(['T-0100', 'T-0101', 'T-0102', 'T-0103', 'T-0104', 'T-0105', 'T-0106'].map(said), ['message', 'reply', 'none', 'linked', 'none', 'reply', 'message']);
-  assert.match(inbox, /T-0105 No braces \{interaction: reply\}/);
-  assert.match(inbox, /T-0106 [^\n]*\n[^\n]*\n  - comment: \{added-datetime: 2026-10-08 09:00; author: email; acknowledged: no; sender: P-0003\}/);
-  assert.match(inbox, /## Changes\n- Relate T-0100 and T-0101 \{kind: related; source: outlook-mail; received-datetime: 2026-10-15 10:41\}\n/, 'Changes untouched');
-  assert.equal((tasks.match(/acknowledged: no; sender: P-0003\}/g) || []).length, 1, 'the one with no sender');
-  assert.equal((tasks.match(/acknowledged: no; sender: P-0004\}/g) || []).length, 1, 'one already there is left alone');
-  assert.match(tasks, /author: calendar; acknowledged: no\}/);
-  assert.match(tasks, /changed: who; from: A; to: Tomasz Kowalczyk\}/);
-  // check reads the app's Format, which the Migrations after this one bring the folder up to
-  migrateFeeds(d, '--write'); migratePeople(d, '--write');
-  assert.equal(run(d, ['check']).code, 0, run(d, ['check']).out);
-});
-
-test('the log Migration previews counts by kind, the ten highest by Person and what it skipped; it changes nothing the second time', () => {
-  const people = ['Meera Ilangovan', 'Tomasz Kowalczyk', 'Bethan Rhys', 'Kwame Mensah', 'Pippa Lorne', 'Oliver Pemberton', 'Hattie Lindqvist', 'Felix Okafor', 'Saoirse Gallagher', 'Declan Moss', 'Anya Volkova'];
-  const d = beforeLog({ tasks: people.map((w, i) => OLD_ITEM(`T-0${100 + i}`, 'x', `who: ${w}; received-date: 2026-10-01`, `Email "x" from ${w} (1 Oct)`)), inbox: [OLD_ITEM('T-0200', 'Waiting', m, 'Email "x" from Meera Ilangovan (1 Oct)')] });
-  const p = migrateLog(d);
-  assert.match(p, /by kind: message 11, comment 0, linked 0, reply 0, done 0/);
-  const top = /most events: (.*)/.exec(p)[1].split(', ');
-  assert.equal(top.length, 10);
-  assert.match(p, /Skipped/);
-  assert.match(p, /1 Items still in the Inbox/);
-  migrateLog(d, '--write');
-  const snap = snapshot(d);
-  assert.match(migrateLog(d), /Nothing to change/);
-  migrateLog(d, '--write');
-  assert.deepEqual(snapshot(d), snap);
-});
-
-test('the log Migration adds nothing to a log that has lines, but still fills in what is waiting, and keeps line endings', () => {
-  const d = beforeLog({ tasks: [OLD_ITEM('T-0100', 'x', m, 'Added 2026-10-01')], inbox: [OLD_ITEM('T-0101', 'y', m, 'Added 2026-10-01')], eol: '\r\n' });
-  fs.writeFileSync(path.join(d, LOG), '# Interactions\r\n- 2026-01-01 P-0003 reply T-0001\r\n');
-  migrateLog(d, '--write');
-  assert.deepEqual(logLines(d), ['- 2026-01-01 P-0003 reply T-0001']);
-  assert.match(read(d, 'INBOX.md'), /interaction: linked\}\r\n  - origin/);
-  assert.equal(read(d, 'INBOX.md').replace(/\r\n/g, '').includes('\n'), false);
-  const e = beforeLog({ tasks: [OLD_ITEM('T-0100', 'x', m, 'Added 2026-10-01')] });
-  fs.writeFileSync(path.join(e, LOG), '# Interactions\r\n');
-  migrateLog(e, '--write');
-  assert.equal(read(e, LOG).replace(/\r\n/g, '').includes('\n'), false, 'an existing log keeps its line endings');
-  assert.equal(inferred(e).length, 1);
-});
-
-test('the log Migration on a copy of the Example: check passes, nothing is credited to the User, waiting things are filled, and an Upgrade gives this Format', () => {
+test('the Example\'s log: every line inferred, nothing credited to the User, waiting things filled, and check passes', () => {
   const d = folder();
   assert.ok(inferred(d).length > 20, read(d, LOG));
   assert.deepEqual(logLines(d).filter(l => /P-0001/.test(l)), []);
@@ -527,7 +364,9 @@ test('the log Migration on a copy of the Example: check passes, nothing is credi
   // sent-to Items are replies, and old Teams wording a message
   assert.ok(logLines(d).some(l => /P-0020 reply T-0007 /.test(l)));
   assert.ok(logLines(d).some(l => /P-0006 message T-0012 /.test(l)));
-  assert.ok(logLines(d).some(l => /P-0020 linked T-0007 /.test(l)) === false || true);
+  // the contact on T-0007 gets its reply and no linked as well; the others on it are linked
+  assert.equal(logLines(d).some(l => /P-0020 linked T-0007 /.test(l)), false);
+  assert.ok(logLines(d).some(l => /P-0004 linked T-0007 /.test(l)));
   // waiting ones
   const inbox = read(d, 'INBOX.md');
   assert.match(inbox, /T-0027 .*interaction: message/);
@@ -577,7 +416,7 @@ test('score without --report says how to use it, and a folder in another Format 
   const r = run(folder(), ['score']);
   assert.equal(r.code, 1);
   assert.match(r.json.error, /discern score --report/);
-  assert.equal(gate(folderInFormat('0.2.0.1'), ['score', '--report']).code, 2);
+  assert.equal(gate(folderInFormat(NEWER), ['score', '--report']).code, 2);
 });
 
 test('score --report compares the breakdowns logged with yes and promote against those logged with no and demote', () => {

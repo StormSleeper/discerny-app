@@ -332,16 +332,25 @@ var GATE = {
   error: ['Something went wrong', '%s', 'Try again', 'pick'],
   fmtold: ['This folder needs an upgrade', '“%s” is in Format %f, older than the Format %a this version of Discerny reads and writes. Ask your agent to “upgrade my Discerny folder”, or run node tools/discern.mjs upgrade in the Discerny app folder. Then reload this page.', 'Choose a different folder', 'refolder'],
   fmtnew: ['This folder needs a newer Discerny', '“%s” is in Format %f, newer than the Format %a this version of Discerny reads and writes. Get the newer Discerny from github.com/StormSleeper/discerny-app and open the folder with that.', 'Choose a different folder', 'refolder'],
+  fmtunsupported: ['This folder is too old for this Discerny', '“%s” %w, older than the oldest Format this version of Discerny can upgrade (%o). Upgrade it with Release v0.4.0.11 first, from %l, then with this version. Then reload this page.', 'Choose a different folder', 'refolder'],
+  fmtunreadable: ['This folder’s Format can’t be read', 'The format line in DISCERNY.md in “%s” can’t be read. It should take the form <!-- format: <version> -->, with the folder’s Format version in place of <version>. Fix that line in DISCERNY.md, then reload this page. Don’t upgrade the folder: an upgrade can’t tell which Format it is in.', 'Choose a different folder', 'refolder'],
   fmtnext: ['This folder was upgraded by an unreleased Discerny', '“%s” is in Format next: a test build of Discerny upgraded it, so no released version can read it. This version reads and writes Format %a. Restore the backup copy the upgrade made beside the folder.', 'Choose a different folder', 'refolder'],
   nofolder: ['No folder connected', 'Choose the Discerny data folder to open: the one with TASKS.md and PEOPLE.md in it.', '', ''],
   srvdown: ['The Discerny server isn’t running', 'Start it again with node tools/discern.mjs serve in the Discerny app folder, then retry.', 'Retry', 'srvretry'],
   nosupport: ['Open this file in Chrome or Edge', 'This browser can’t edit files in a folder. Discerny needs Google Chrome or Microsoft Edge.', '', ''],
   loading: ['Opening your folder…', 'Reading your files.', '', '']
 };
+// The page of the Release that last upgraded folders older than OLDEST_FORMAT, which a gate's %l links to.
+var OLDEST_RELEASE_URL = 'https://github.com/StormSleeper/discerny-app/releases/tag/v0.4.0.11';
 function vGate() {
-  var g = GATE[S.gate.mode] || GATE.pick, msg = g[1].replace('%s', S.gate.mode === 'error' ? (S.gate.msg || 'Unknown error') : S.folder).replace('%f', S.gate.format).replace('%a', FORMAT);
+  var g = GATE[S.gate.mode] || GATE.pick;
+  // each part of the text around %l is filled in and escaped on its own, so that only the link is markup
+  var msg = g[1].split('%l').map(function (part) {
+    return esc(part.replace('%s', S.gate.mode === 'error' ? (S.gate.msg || 'Unknown error') : S.folder).replace('%f', S.gate.format).replace('%a', FORMAT)
+      .replace('%w', S.gate.format ? 'is in Format ' + S.gate.format : 'records no Format in DISCERNY.md').replace('%o', OLDEST_FORMAT));
+  }).join('<a href="' + esc(OLDEST_RELEASE_URL) + '" target="_blank" rel="noopener noreferrer">' + esc(OLDEST_RELEASE_URL) + '</a>');
   var h = '<div class="gate" data-k="gate"><main class="gate-c" aria-labelledby="gate-h"><div class="brand" style="padding:0"><span class="logo" aria-hidden="true">' + LOGO + '</span><span class="brand-t"><b>Discerny</b><span>Version ' + VERSION + '</span></span></div>' +
-    '<h1 id="gate-h">' + esc(g[0]) + '</h1><p>' + esc(msg) + '</p>' + (S.gate.msg && S.gate.mode !== 'error' ? '<p class="err-t">' + esc(S.gate.msg) + '</p>' : '');
+    '<h1 id="gate-h">' + esc(g[0]) + '</h1><p>' + msg + '</p>' + (S.gate.msg && S.gate.mode !== 'error' ? '<p class="err-t">' + esc(S.gate.msg) + '</p>' : '');
   if (D.files.srv && (g[3] === 'refolder' || S.gate.mode === 'nofolder')) h += D.files.srv.canSwitch ? vFolderForm() : '<p class="hint">' + esc(srvSwitch()) + '</p>';
   else if (g[2]) h += '<div class="acts">' + bt(g[2], g[3], { cls: 'primary lg' }) + (S.gate.mode === 'reconnect' || S.gate.mode === 'denied' ? bt('Choose a different folder', 'pick', { cls: 'lg' }) : '') + '</div>';
   if (S.gate.mode === 'pick' || S.gate.mode === 'reconnect') h += '<p class="hint">Your browser will ask to let this page view and edit files in the folder. If it offers <strong>Allow on every visit</strong>, choose that and Discerny will open straight in next time.</p>';

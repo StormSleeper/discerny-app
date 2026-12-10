@@ -14,7 +14,6 @@
 //
 // The app (this helper, the UI, the skills) and the user's data live in separate folders. The data folder
 // is --dir, else $DISCERNY_DIR, else data_folder in config.toml in the app folder, which connect and new write.
-// An app folder from an earlier build may still have data-folder.txt instead, which is read until the next connect or new.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -26,7 +25,6 @@ import { randomUUID } from 'node:crypto';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '..');
 const CONFIG = path.join(REPO, 'config.toml');
-const LINK = path.join(REPO, 'data-folder.txt');
 const MIGRATIONS = path.join(REPO, 'migrations');
 const STARTER = path.join(REPO, 'new_discerny_repo');
 const DAY = 864e5, HOUR = 36e5;
@@ -64,7 +62,7 @@ for (let i = 0; i < argv.length; i++) {
 function loadCore() {
   const p = path.join(REPO, 'ui', 'core.js');
   if (!fs.existsSync(p)) fail('no ui/core.js found next to tools/');
-  const names = ['VERSION', 'FORMAT', 'versionCmp', 'formatOf', 'formatIs', 'parse','serItem', 'nextId', 'getSub', 'pParse', 'eParse', 'TYPES', 'URG_ORDER', 'STATUS', 'PRIORITIES', 'FILES', 'WATCH',
+  const names = ['VERSION', 'FORMAT', 'OLDEST_FORMAT', 'versionCmp', 'formatOf', 'formatIs', 'folderFormat', 'parse','serItem', 'nextId', 'getSub', 'pParse', 'eParse', 'TYPES', 'URG_ORDER', 'STATUS', 'PRIORITIES', 'FILES', 'WATCH',
     'CHANGES_HEAD', 'changesOf', 'changeKey', 'relLine', 'REL_RE', 'NOTE_RE', 'LOG_RE', 'serSub', 'placeSub', 'toAck', 'ITEM_RANK', 'PERSON_RANK', 'ENT_RANK', 'setDesc', 'addComment', 'USER_ID',
     'pSerItem', 'commentsOf', 'CHANGE_FIELDS', 'fieldChange', 'priorityPaused', 'dueOf', 'setDue', 'ignoredOf', 'ignoredLine', 'addHistory', 'parseToml', 'readSettings', 'SETTINGS_FILE',
     'INTERACTIONS_FILE', 'INTER_HEAD', 'PROPOSAL_INTERACTIONS', 'addInteractions', 'checkInteractions', 'creditById', 'creditByName', 'ITEM_PEOPLE', 'NO_PERSON', 'namesIn', 'peopleOn', 'contactsOf', 'addedNames', 'union', 'linkedEvents',
@@ -83,7 +81,7 @@ function parseConfig(text) { return C.parseToml(text, 'config.toml'); }
 function configText() { try { return fs.readFileSync(CONFIG, 'utf8'); } catch (e) { return ''; } }
 // A TOML string: literal ('...') so Windows paths need no escaping, or basic ("...") when it holds a '.
 function tomlString(s) { return s.includes("'") ? `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"` : `'${s}'`; }
-// Sets data_folder in config.toml, changing no other line and making the file if it is missing, and retires data-folder.txt.
+// Sets data_folder in config.toml, changing no other line and making the file if it is missing.
 // Throws, writing nothing, when config.toml can't be read.
 function connectTo(d) {
   const text = configText();
@@ -93,15 +91,12 @@ function connectTo(d) {
   else if (cfg.firstTable >= 0) lines.splice(cfg.firstTable, 0, line);
   else { while (lines.length && lines[lines.length - 1] === '') lines.pop(); lines.push(line, ''); }
   fs.writeFileSync(CONFIG, lines.join(eol));
-  fs.rmSync(LINK, { force: true });
 }
-function linked() { try { return fs.readFileSync(LINK, 'utf8').trim(); } catch (e) { return ''; } }
-// The folder connect and new last recorded, and where: [folder, 'config.toml' | 'data-folder.txt'], or ['', ''].
+// The folder connect and new last recorded, and where: [folder, 'config.toml'], or ['', ''].
 // Throws, as parseConfig does, when config.toml can't be read.
 function connected() {
   const configured = (parseConfig(configText()).top.data_folder || {}).value;
-  return configured ? [path.resolve(REPO, configured), 'config.toml']
-    : linked() ? [path.resolve(REPO, linked()), 'data-folder.txt'] : ['', ''];
+  return configured ? [path.resolve(REPO, configured), 'config.toml'] : ['', ''];
 }
 const [DIR, FROM] = OPT.dir ? [path.resolve(OPT.dir), '--dir']
   : process.env.DISCERNY_DIR ? [path.resolve(process.env.DISCERNY_DIR), 'DISCERNY_DIR']
@@ -484,11 +479,22 @@ function actionFor(res, pass, c, meetings) {
 // The Format version a data folder records in DISCERNY.md, against this app's, and the message
 // to give when they differ (null when they are the same).
 function formatStanding(dir) {
-  const f = path.join(dir, 'DISCERNY.md');
-  const folder = C.formatOf(fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : ''), is = C.formatIs(folder);
-  const problem = is === 'same' ? null : `the data folder is in Format ${folder}, ${is} than this app's ${C.FORMAT}`;
+  const f = path.join(dir, 'DISCERNY.md'), text = fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '';
+  const { folder, is, recorded } = C.folderFormat(text);
+  const problem = is === 'same' ? null
+    : is === 'unreadable' ? 'the data folder\'s DISCERNY.md has a format line that can\'t be read'
+    : is === 'unsupported' ? `the data folder ${recorded ? `is in Format ${folder}` : 'records no Format in DISCERNY.md'}, older than the oldest this app can Upgrade (${C.OLDEST_FORMAT})`
+    : `the data folder is in Format ${folder}, ${is} than this app's ${C.FORMAT}`;
   return { format: { folder, app: C.FORMAT, is }, problem };
 }
+// The Release that last upgraded folders older than the oldest Format this app can Upgrade.
+const OLDEST_RELEASE = 'v0.4.0.11';
+// What to do about a folder older than the oldest Format this app can Upgrade.
+const unsupportedAdvice = () => `Upgrade it with Release ${OLDEST_RELEASE} first, then with this version. Tell the user, and do no work on the folder until then: ${OLDEST_RELEASE} is at https://github.com/StormSleeper/discerny-app/releases/tag/${OLDEST_RELEASE}`;
+// What to do about a DISCERNY.md whose format line can't be read: the User puts it right, as no Upgrade can tell which Format the folder is in.
+const unreadableAdvice = () => 'It should take the form <!-- format: <version> -->, with the folder\'s Format version in place of <version>. Tell the user to fix that line in DISCERNY.md, and do no work on the folder until then: don\'t upgrade it, and never edit DISCERNY.md yourself';
+// Whether a folder is refused by every command, check and upgrade included: too old for any Upgrade from this app, or its Format can't be read.
+const beyondUpgrade = (format) => format.is === 'unsupported' || format.is === 'unreadable';
 // What to do about a folder in a newer Format than this app's, which no Upgrade can fix.
 function newerAdvice(format) {
   return format.folder === 'next'
@@ -501,7 +507,7 @@ function formatRefusal(dir) {
   if (!problem) return null;
   return `${problem}. ` + (format.is === 'older'
     ? 'Tell the user, and offer to upgrade it: they can ask you to "upgrade my Discerny folder", or run: discern upgrade'
-    : newerAdvice(format));
+    : format.is === 'unsupported' ? unsupportedAdvice() : format.is === 'unreadable' ? unreadableAdvice() : newerAdvice(format));
 }
 // Records a Format version in a data folder's DISCERNY.md, making the file if it is missing.
 function recordFormat(dir, version) {
@@ -1566,6 +1572,10 @@ const OLD_ITEM_KEYS = { who: 'raised-by, people-involved and waiting-on', 'who-p
   dep: 'dependencies', done: 'done-date', asg: 'received-datetime', source: 'feed' };
 const OLD_RECORD_KEYS = { co: 'company', dept: 'department', mgr: 'manager', ext: 'external', st: 'status', chk: 'checked-date', em: 'emails', handle: 'handles' };
 const OLD_SUBS = { src: 'origin', ref: 'feed-key', 'source-key': 'feed-key', hist: 'history' };
+// The old names a Migration this app still has renames, which discern upgrade fixes. Every other old name is older than the oldest Format
+// this app Upgrades, so only a hand edit or an agent could have written it, and the new name is what to write.
+const UPGRADED_NAMES = new Set(['who', 'who-proposed', 'source', 'source-key']);
+function writeNew(old, now) { return UPGRADED_NAMES.has(old) ? `run discern upgrade, or write ${now}` : `write ${now}`; }
 // FEEDS.md keys that held a time or a duration with no word for which, as SOURCES.md named them
 const OLD_FEED_KEYS = { watermark: 'read-till-utc', 'waiting-checked-through': 'waiting-checked-till-utc', 'last-run': 'last-run-utc', split: 'split-utc', gap: 'gap-utc',
   overlap: 'overlap-duration', lookahead: 'lookahead-duration', 'waiting-min-age': 'waiting-min-age-duration', 'waiting-max-age': 'waiting-max-age-duration' };
@@ -1576,13 +1586,16 @@ const OLD_SHAPES = {
   'ASK-AGENT-LOG.md': [/^- (actioned )?\d{4}-\d{2}-\d{2} \d{2}:\d{2} \| /, '- <ID> {requested-datetime: …; actioned-datetime: …}, with request: and result: sub-lines'],
 };
 CMD.check = function () {
+  // a folder no Upgrade from this app can bring up to date: its refusal is the only error, as the rest would only say to upgrade it
+  const standing = formatStanding(DIR);
+  if (beyondUpgrade(standing.format)) { out({ ok: false, errors: [formatRefusal(DIR)], warnings: [], format: standing.format }); process.exit(1); }
   const errors = [], warnings = [], PREP_DURATIONS = ['prep-estimate-duration', 'prep-booked-duration'];
   const files = ['TASKS.md', 'INBOX.md', 'DONE.md', 'PEOPLE.md', 'PROJECTS.md', 'SYSTEMS.md', 'FEEDS.md', C.INTERACTIONS_FILE, CALENDAR_FILE, CALENDAR_ARCHIVE];
   files.forEach(f => { if (fs.existsSync(fp(f)) && !read(f).trim()) errors.push(`${f} is empty`); });
   const sets = { 'TASKS.md': C.parse(read('TASKS.md')), 'INBOX.md': C.parse(read('INBOX.md')), 'DONE.md': C.parse(read('DONE.md')) };
   const seen = {}, all = new Set();
   let max = 0;
-  const oldKeys = (where, meta, old) => Object.keys(meta).filter(k => Object.hasOwn(old, k)).forEach(k => errors.push(`${where}: ${k} is the name an older Format gave ${old[k]}, and is not read: run discern upgrade, or write ${old[k]}`));
+  const oldKeys = (where, meta, old) => Object.keys(meta).filter(k => Object.hasOwn(old, k)).forEach(k => errors.push(`${where}: ${k} is the name an older Format gave ${old[k]}, and is not read: ${writeNew(k, old[k])}`));
   // a field's value that isn't one the Format allows
   const oneOf = (where, meta, k, allowed) => { if (meta[k] !== undefined && !allowed.includes(meta[k])) warnings.push(`${where}: ${k} is "${meta[k]}", not one of ${allowed.join(', ')}`); };
   Object.entries(sets).forEach(([f, m]) => m.items.forEach(it => {
@@ -1636,7 +1649,7 @@ CMD.check = function () {
     const kind = String(id).split('-')[0];
     x.subs.filter(s => s.k === 'raw' && s.v.trim()).forEach(s => {
       const old = /^  - (src|ref|source-key|hist):/.exec(s.v);
-      if (old) errors.push(`${f} ${id}: a ${old[1]}: line is the name an older Format gave ${OLD_SUBS[old[1]]}, and is not read: run discern upgrade`);
+      if (old) errors.push(`${f} ${id}: a ${old[1]}: line is the name an older Format gave ${OLD_SUBS[old[1]]}, and is not read: ${writeNew(old[1], OLD_SUBS[old[1]])}`);
       else warnings.push(`${f} ${id}: unrecognised line${kind === 'EV' ? '' : ` "${s.v.trim().slice(0, 60)}"`}`);
     });
     C.getSub(x, 'comment').forEach(c => {
@@ -1645,7 +1658,7 @@ CMD.check = function () {
       if (at && !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(at)) errors.push(`${said} has added-datetime "${at}": write YYYY-MM-DD HH:MM`);
       if (c.f.acknowledged !== undefined && c.f.acknowledged !== 'no') errors.push(`${said} has acknowledged: ${c.f.acknowledged}: it is only ever no, and removed once acknowledged`);
       const g = C.fieldChange(c), old = kind === 'T' ? OLD_ITEM_KEYS : kind === 'EV' ? {} : OLD_RECORD_KEYS;
-      if (g && Object.hasOwn(old, g.field)) errors.push(`${said} has changed: ${g.field}, the name an older Format gave ${old[g.field]}, which is not read: run discern upgrade`);
+      if (g && Object.hasOwn(old, g.field)) errors.push(`${said} has changed: ${g.field}, the name an older Format gave ${old[g.field]}, which is not read: ${writeNew(g.field, old[g.field])}`);
       else if (g && !(C.CHANGE_FIELDS[kind] || []).includes(g.field)) warnings.push(`${said} has changed: ${g.field}, a field no Skill changes${C.CHANGE_FIELDS[kind] ? ` there: only ${C.CHANGE_FIELDS[kind].join(', ')}` : ''}`);
       if (c.f.suggests !== undefined && (c.f.suggests !== 'done' || kind !== 'T')) warnings.push(`${said} has suggests: ${c.f.suggests}: only an Item's Comment suggests, and only done`);
       if (c.f.sender !== undefined && !/^P-\d+$/.test(c.f.sender)) warnings.push(`${said} has sender: ${c.f.sender}: it is a Person's ID, P-####`);
@@ -1676,7 +1689,7 @@ CMD.check = function () {
   }));
   // Lines in the shapes of older Formats, in the files that hold one line (or entry) per thing
   Object.entries(OLD_SHAPES).forEach(([f, [re, now]]) => read(f).replace(/\r/g, '').split('\n').forEach(l => {
-    if (re.test(l)) errors.push(`${f}: "${l.trim().slice(0, 60)}" is in the shape of an older Format, which is not read: run discern upgrade, or write ${now}`);
+    if (re.test(l)) errors.push(`${f}: "${l.trim().slice(0, 60)}" is in the shape of an older Format, which is not read: write ${now}`);
   }));
   const exists = id => all.has(id) || events.has(id) || pids.has(id) || prj.has(id) || sys.has(id);
   // what is wrong with a Relationship of this kind between a and b, one of them an Event, or ''
@@ -1725,13 +1738,13 @@ CMD.check = function () {
   const S = feeds();
   if (!S.blocks.defaults) warnings.push('FEEDS.md has no "## defaults" block');
   else if (!val(S.blocks.defaults, 'timezone')) warnings.push('FEEDS.md defaults has no timezone');
-  Object.values(S.blocks).forEach(b => Object.keys(b.keys).filter(k => k.includes('_')).forEach(k => errors.push(`FEEDS.md ## ${b.name}: ${k} is the name an older Format gave it, and is not read: run discern upgrade, or write it with hyphens`)));
+  Object.values(S.blocks).forEach(b => Object.keys(b.keys).filter(k => k.includes('_')).forEach(k => errors.push(`FEEDS.md ## ${b.name}: ${k} is the name an older Format gave it, and is not read: write it with hyphens`)));
   Object.values(S.blocks).forEach(b => Object.keys(b.keys).filter(k => Object.hasOwn(OLD_FEED_KEYS, k)).forEach(k => errors.push(`FEEDS.md ## ${b.name}: ${k} is the name an older Format gave ${OLD_FEED_KEYS[k]}, and is not read: run discern upgrade, or write ${OLD_FEED_KEYS[k]}`)));
   C.checkInteractions(read(C.INTERACTIONS_FILE)).forEach(e => errors.push(e.message));
   const set = settings();
   set.errors.forEach(e => errors.push(e.message));
   set.warnings.forEach(w => warnings.push(w.message));
-  const { format, problem } = formatStanding(DIR);
+  const { format, problem } = standing;
   if (problem) errors.push(problem);
   out({ ok: !errors.length, errors, warnings, format, items: all.size, events: events.size, next_id: counter ? +counter : null });
   if (errors.length) process.exit(1);
@@ -1760,6 +1773,8 @@ function runMigration(version, write) {
 
 CMD.upgrade = function () {
   const { format, problem } = formatStanding(DIR);
+  // refused before any backup or write: no Migration this app holds starts from a folder this old, or one whose Format can't be read
+  if (beyondUpgrade(format)) fail(formatRefusal(DIR), 2);
   if (format.is === 'newer') fail(`${problem}. ${newerAdvice(format)}`, 2);
   const pending = pendingMigrations(format.folder);
   if (format.is === 'same') { out({ folder: format.folder, app: format.app, pending, message: `the data folder is up to date: it is in Format ${format.app}, the same as this app` }); return; }

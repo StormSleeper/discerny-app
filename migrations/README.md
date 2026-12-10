@@ -1,10 +1,12 @@
 # Migrations
 
-A Migration brings a data folder from one Format to the next. This folder holds every Migration the app has ever had, and `discern upgrade` runs the ones a folder still needs. This file is for whoever writes one.
+A Migration brings a data folder from one Format to the next. This folder holds the Migrations from Format 0.4.0.2 on, and `discern upgrade` runs the ones a folder still needs. This file is for whoever writes one.
+
+The oldest Format the app can Upgrade from is 0.4.0.2, `OLDEST_FORMAT` beside `FORMAT` in `ui/core.js`, the Format of Release v0.4.0.11. The Migrations before it are gone. The helper and the UI refuse a folder in an older Format, or with no Format recorded, and say to Upgrade it with Release v0.4.0.11 first, then with this app.
 
 ## Names
 
-Each Migration is a folder named after the build that introduced it, such as `0.2.0.1`. That build's Format is the one the Migration leaves a folder in. The names give the order, so nothing else lists them.
+Each Migration is a folder named after the build that introduced it, such as `0.5.0.1`. That build's Format is the one the Migration leaves a folder in. The names give the order, so nothing else lists them.
 
 While you write a Migration on a feature branch, its folder is `next`, and `var FORMAT` in `ui/core.js` is `'next'`. `next` counts as newer than any numbered Migration, so `discern upgrade` runs it last. When the branch lands, the release tooling renames `next` to the build's number and sets `FORMAT` to match, in one step. You never need to know the number while you write it.
 

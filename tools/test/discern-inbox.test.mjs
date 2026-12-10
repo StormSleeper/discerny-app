@@ -5,11 +5,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  REPO, folder, run, read, snapshot, event, mine, calendar, tracked, block, draft, app, script, migrate, raw,
-  dismissed, dismissedKeys, withHead, DISMISS_SCRIPT, OLD_HEADS, dismissesIgnored, migrateDismiss, rel,
-  newPerson, newEmail, noChanges, changeLines, CHANGES_SCRIPT, OLD_HEADS_2, NEW_HEADS_2, migrateChanges,
-  DESCRIPTIONS_SCRIPT, migrateNotes, notesFolder, prio, PRIORITY_SCRIPT, migratePriority, LOG, m, report,
-  checked, EV,
+  folder, run, read, snapshot, event, mine, calendar, tracked, block, draft, raw, dismissed, dismissedKeys, rel,
+  newPerson, newEmail, noChanges, changeLines, prio, LOG, m, report, checked, EV,
 } from './discern-setup.mjs';
 
 test('match drops a candidate whose feed key is in DISMISSED.md, mail by its subject and teams by its message', () => {
@@ -73,37 +70,6 @@ test('commit forgets a Dismiss once its feed can no longer read the message agai
   assert.deepEqual(left(), []);
   assert.match(read(d, 'DISMISSED.md'), /^# Dismissed\n<!-- header -->\n/);
   assert.equal(run(d, ['commit', 'outlook-mail', 'last-result=x']).json.forgotten, 0);
-});
-
-test('the Dismiss Migration\'s script imports only Node\'s built-in modules', () => {
-  const src = fs.readFileSync(DISMISS_SCRIPT, 'utf8');
-  const from = [...src.matchAll(/\bfrom\s+['"]([^'"]+)['"]|\bimport\s*\(\s*['"]([^'"]+)['"]|\brequire\s*\(\s*['"]([^'"]+)['"]/g)].map(m => m[1] || m[2] || m[3]);
-  assert.ok(from.length);
-  assert.deepEqual(from.filter(s => !s.startsWith('node:')), []);
-});
-
-test('the Dismiss Migration previews and changes nothing; --write removes past Dismisses, creates DISMISSED.md and rewords the headers; again, it changes nothing', () => {
-  const d = folder(), keep = dismissesIgnored(d), before = snapshot(d);
-  const p = migrateDismiss(d);
-  assert.equal(p.status, 0, p.stderr);
-  assert.deepEqual(snapshot(d), before);
-  for (const said of ['IGNORED.md', 'removes the Dismiss mail|Toy Industry Weekly', 'not mine (T-0011)', 'duplicate (T-0012)', 'already handled (T-0013)', 'dismissed (T-0014)', 'INBOX.md', 'SOURCES.md', 'DISMISSED.md'])
-    assert.ok(p.stdout.includes(said), `preview lacks "${said}":\n${p.stdout}`);
-  assert.doesNotMatch(p.stdout, /Weekly digest|Bake-off|deleted by user/);
-  const w = migrateDismiss(d, '--write');
-  assert.equal(w.status, 0, w.stderr);
-  // The starter's headers have changed since, so these are the ones the Migration writes.
-  const ignoredHead = '<!-- One line per source key never to be proposed again, ignored by a source skill or deleted by the user: ref | YYYY-MM-DD | reason. Parse from the right (the source key may contain " | "). A Proposal the user dismisses goes in DISMISSED.md instead. -->';
-  assert.deepEqual(read(d, 'IGNORED.md').split('\n'), ['# Ignored', ignoredHead, '', ...keep, '']);
-  assert.match(read(d, 'DISMISSED.md'), /^# Dismissed\n<!-- One line per source key of a Proposal the user dismissed, kept until its source can no longer read the message again: [^\n]* -->\n$/);
-  assert.equal(read(d, 'SOURCES.md').split('\n')[1], OLD_HEADS['SOURCES.md'].replace('Times are UTC (ISO 8601); durations are ISO 8601 (PT2H, P1D).',
-    'Times here are UTC (ISO 8601, `2026-10-15T15:05:41Z`), unlike the other files, which use local time in `timezone` (`YYYY-MM-DD HH:MM`). Durations are ISO 8601 (PT2H, P1D).'));
-  assert.match(read(d, 'INBOX.md'), /Dismiss remembers its message in DISMISSED\.md\. -->\r\n/);
-  assert.doesNotMatch(read(d, 'INBOX.md'), /[^\r]\n/);
-  const after = snapshot(d), again = migrateDismiss(d, '--write');
-  assert.equal(again.status, 0, again.stderr);
-  assert.match(again.stdout, /Nothing to change/);
-  assert.deepEqual(snapshot(d), after);
 });
 
 test('propose writes a Relationship, a new person and a new email under "## Changes", in the field names of FEED-SKILLS.md, and check passes', () => {
@@ -199,130 +165,6 @@ test('check warns about a line under "## Changes" it cannot read, or a Relations
   assert.ok(c.json.warnings.some(w => /unrecognised line "- Rename T-0012/.test(w)), c.out);
   assert.ok(c.json.warnings.some(w => /names T-0999, which does not exist/.test(w)), c.out);
   assert.ok(!c.json.warnings.some(w => /T-0030: unrecognised/.test(w)), 'the Changes are not taken for lines of the last Item');
-});
-
-test('the change Proposals Migration\'s script imports only Node\'s built-in modules', () => {
-  const src = fs.readFileSync(CHANGES_SCRIPT, 'utf8');
-  const from = [...src.matchAll(/\bfrom\s+['"]([^'"]+)['"]|\bimport\s*\(\s*['"]([^'"]+)['"]|\brequire\s*\(\s*['"]([^'"]+)['"]/g)].map(m => m[1] || m[2] || m[3]);
-  assert.ok(from.length);
-  assert.deepEqual(from.filter(s => !s.startsWith('node:')), []);
-});
-
-test('the change Proposals Migration previews and changes nothing; --write rewords the INBOX.md and IGNORED.md headers, keeping line endings; again, it changes nothing', () => {
-  const d = folder();
-  for (const f of Object.keys(OLD_HEADS_2)) fs.writeFileSync(path.join(d, f), withHead(read(d, f).replace(/\r\n/g, '\n'), OLD_HEADS_2[f]).replace(/\n/g, f === 'INBOX.md' ? '\r\n' : '\n'));
-  const before = snapshot(d), p = migrateChanges(d);
-  assert.equal(p.status, 0, p.stderr);
-  assert.match(p.stdout, /Would change:\nINBOX\.md\n  header comment reworded\nIGNORED\.md\n  header comment reworded/);
-  assert.deepEqual(snapshot(d), before);
-  const w = migrateChanges(d, '--write');
-  assert.equal(w.status, 0, w.stderr);
-  for (const f of Object.keys(OLD_HEADS_2)) assert.equal(read(d, f).replace(/\r\n/g, '\n').split('\n')[1], NEW_HEADS_2[f]);
-  assert.doesNotMatch(read(d, 'INBOX.md'), /[^\r]\n/);
-  assert.doesNotMatch(read(d, 'IGNORED.md'), /\r/);
-  const after = snapshot(d), again = migrateChanges(d, '--write');
-  assert.equal(again.status, 0, again.stderr);
-  assert.match(again.stdout, /Nothing to change/);
-  assert.deepEqual(snapshot(d), after);
-});
-
-test('the Descriptions Migration\'s script imports only Node\'s built-in modules', () => {
-  const src = fs.readFileSync(DESCRIPTIONS_SCRIPT, 'utf8');
-  const from = [...src.matchAll(/\bfrom\s+['"]([^'"]+)['"]|\bimport\s*\(\s*['"]([^'"]+)['"]|\brequire\s*\(\s*['"]([^'"]+)['"]/g)].map(m => m[1] || m[2] || m[3]);
-  assert.ok(from.length);
-  assert.deepEqual(from.filter(s => !s.startsWith('node:')), []);
-});
-
-test('the Descriptions Migration previews and changes nothing; --write makes notes a Description and Comments, keeping line endings; again, nothing', () => {
-  const d = notesFolder(), before = snapshot(d), p = migrateNotes(d);
-  assert.equal(p.status, 0, p.stderr);
-  assert.match(p.stdout, /^The user is P-0001, Imogen Hartley \(found by the note saying so\)\.\nWould change:/);
-  assert.match(p.stdout, /T-0001: the first note becomes the Description; 1 more note becomes a Comment by agent; 2 runs of my: lines become Comments by user/);
-  assert.match(p.stdout, /T-0002: the note of when the calendar found it cancelled becomes a Comment by calendar/);
-  assert.match(p.stdout, /PRJ-0001 Fable Range: 2 notes become the Description/);
-  assert.match(p.stdout, /apply_task_updates goes/);
-  assert.deepEqual(snapshot(d), before);
-  const w = migrateNotes(d, '--write');
-  assert.equal(w.status, 0, w.stderr);
-  assert.equal(read(d, 'TASKS.md'), ['# Tasks', '<!-- next-id: 4 -->', '',
-    '- [ ] T-0001 Close the CAPA {ty:Task; who:Meera Ilangovan; urg:week; p:1}',
-    '  - src: Email "CAPA" from Meera (10 Aug)',
-    '  - description: Two returns reported.',
-    '  - link: [CAPA log](https://example.test/capa)',
-    '  - ref: mail|CAPA',
-    '  - comment: {author: agent}', '    The effectiveness check is left.',
-    '  - comment: {author: user}', '    Ask Meera about the fixture.', '    And the new jaw.',
-    '  - comment: {author: user}', '    Then tell Lena.',
-    '  - [x] Root cause signed off',
-    '- [ ] T-0002 Cancelled: Weekly QA sync {ty:Meeting; urg:week; p:2; due:2026-10-15 09:00}',
-    '  - src: Calendar "Weekly QA sync" organised by Meera',
-    '  - ref: cal|2026-10-15|weekly qa sync',
-    '  - comment: {added-datetime: 2026-10-12 17:00; author: calendar}', '    Found cancelled.',
-    '- [ ] T-0003 Ask P-0001 and P-0004 about it {ty:Task; urg:later; p:3}',
-    '  - src: Teams',
-    ''].join('\r\n'));
-  assert.match(read(d, 'PEOPLE.md'), /- Imogen Hartley \{id:P-0001; title:Head of QA\}\n  - description: Head of QA\.\n- Meera Ilangovan \{id:P-0003; mgr:Imogen Hartley\}\n  - description: Leads EN 71 testing\.\n    Owns the app\.\n  - hist: 2026-07-08/);
-  assert.match(read(d, 'PROJECTS.md'), /\{id:PRJ-0001; type:Project; st:Active\}\n  - description: Eleven puppets\.\n    Go\/no-go 28 Oct\.\n  - link: \[Site\]/);
-  assert.doesNotMatch(read(d, 'SOURCES.md'), /apply_task_updates/);
-  assert.match(read(d, 'RELATIONSHIPS.md'), /- P-0004 -> SYS-0001 \| owns/);
-  const after = snapshot(d), again = migrateNotes(d, '--write');
-  assert.equal(again.status, 0, again.stderr);
-  assert.match(again.stdout, /Nothing to change/);
-  assert.deepEqual(snapshot(d), after);
-});
-
-test('the Descriptions Migration makes the user P-0001 by swapping IDs in every file, free text included', () => {
-  const d = notesFolder('P-0004'), w = migrateNotes(d, '--write');
-  assert.equal(w.status, 0, w.stderr);
-  assert.match(w.stdout, /The user is P-0004, Tomasz Kowalczyk \(found by the note saying so\): P-0004 and P-0001 swap IDs/);
-  const people = read(d, 'PEOPLE.md');
-  assert.match(people, /- Imogen Hartley \{id:P-0004; title:Head of QA\}\n  - description: Supplier quality\./);
-  assert.match(people, /- Tomasz Kowalczyk \{id:P-0001; mgr:Imogen Hartley\}\n  - description: Head of QA\./);
-  assert.match(people, /<!-- next-id: 5 -->/);
-  assert.match(read(d, 'RELATIONSHIPS.md'), /- P-0001 -> SYS-0001 \| owns\n- T-0003 -> P-0004 \| involves/);
-  assert.match(read(d, 'SOURCES.md'), /- priority_people: P-0001, P-0003/);
-  assert.match(read(d, 'ASK-AGENT.md'), /- P-0001 \| 2026-10-11 09:00 \| Ask P-0004 whether this is me/);
-  assert.match(read(d, 'TASKS.md'), /T-0003 Ask P-0004 and P-0001 about it/);
-  assert.match(read(d, 'drafts/T-0003-ask.md'), /Hi P-0001 \(not P-00041\),/);
-  // The sentence is gone, so a second run finds no one, says so, and swaps nothing back.
-  const after = snapshot(d), again = migrateNotes(d, '--write');
-  assert.match(again.stdout, /No Person's note says they are the user of Discerny, so the user stays as P-0001 \(Tomasz Kowalczyk\)/);
-  assert.deepEqual(snapshot(d), after);
-});
-
-test('with no Person saying so, the Descriptions Migration leaves the IDs alone; --user and --new-user then make the user P-0001', () => {
-  const d = notesFolder('none'), w = migrateNotes(d, '--write');
-  assert.equal(w.status, 0, w.stderr);
-  assert.match(w.stdout, /No Person's note says they are the user of Discerny, so the user stays as P-0001 \(Imogen Hartley\): INSTRUCTIONS\.md asks/);
-  assert.match(read(d, 'PEOPLE.md'), /- Imogen Hartley \{id:P-0001; title:Head of QA\}/);
-  assert.equal(migrateNotes(d, '--user', 'P-0099').status, 1);
-  const u = migrateNotes(d, '--user', 'P-0003', '--write');
-  assert.equal(u.status, 0, u.stderr);
-  assert.match(read(d, 'PEOPLE.md'), /- Meera Ilangovan \{id:P-0001; mgr:Imogen Hartley\}/);
-  assert.match(read(d, 'SOURCES.md'), /- priority_people: P-0004, P-0001/);
-
-  const n = notesFolder('none'), before = snapshot(n), p = migrateNotes(n, '--new-user', 'Sam Ng');
-  assert.match(p.stdout, /The user is P-0005, Sam Ng \(made with --new-user\): P-0005 and P-0001 swap IDs/);
-  assert.deepEqual(snapshot(n), before);
-  assert.equal(migrateNotes(n, '--new-user', 'Sam Ng', '--write').status, 0);
-  const people = read(n, 'PEOPLE.md');
-  assert.match(people, /<!-- next-id: 6 -->\n\n## Me\n- Sam Ng \{id:P-0001\}\n\n## QA\n- Imogen Hartley \{id:P-0005; title:Head of QA\}/);
-  assert.match(read(n, 'RELATIONSHIPS.md'), /- T-0003 -> P-0005 \| involves/);
-  assert.equal(migrateNotes(n, '--new-user', 'sam ng', '--write').status, 1);
-});
-
-test('upgrade stops at the Descriptions Migration\'s instructions, which are required, and --done records it', () => {
-  const d = notesFolder();
-  fs.writeFileSync(path.join(d, 'DISCERNY.md'), '# Discerny data folder\n\n<!-- format: 0.3.0.2 -->\n');
-  const pending = run(d, ['upgrade']).json.pending, me = pending.find(m => path.join(REPO, 'migrations', m.version, 'migrate.mjs') === DESCRIPTIONS_SCRIPT);
-  assert.equal(me.instructions, 'required');
-  let w = run(d, ['upgrade', '--write']);
-  while (w.code === 2 && w.json.stopped !== me.version) { run(d, ['upgrade', '--done', w.json.stopped]); w = run(d, ['upgrade', '--write']); }
-  assert.equal(w.code, 2, w.out);
-  assert.match(w.json.next, /INSTRUCTIONS\.md with the user, then run: discern upgrade --done/);
-  assert.match(read(d, 'TASKS.md'), /  - description: Two returns reported\./);
-  assert.equal(run(d, ['upgrade', '--done', me.version]).code, 0);
-  fs.readdirSync(path.dirname(d)).filter(n => n.startsWith(path.basename(d) + '.backup-')).forEach(n => fs.rmSync(path.join(path.dirname(d), n), { recursive: true, force: true }));
 });
 
 // ---------------------------------------------------------------- field changes and Priority person Proposals
@@ -474,29 +316,30 @@ test('check warns about a Comment that changed a field no Skill changes, or sugg
   assert.ok(c.json.warnings.some(w => /suggests: closed/.test(w)), c.out);
 });
 
-test('check passes on the Example as the Migration leaves it, and reports any old field name or line shape planted afterwards as an error', () => {
+test('check passes on the Example, and reports an old field name or line shape planted in it as an error, saying to write the new name unless an Upgrade renames it', () => {
   const d = folder();
   assert.equal(run(d, ['check']).code, 0);
   const plant = (f, from, to) => fs.writeFileSync(path.join(d, f), read(d, f).replace(from, to));
   const pristine = snapshot(d);
-  for (const [f, from, to, said] of [
-    ['TASKS.md', /(T-0012 [^\n]*); urgency: soon;/, '$1; urg: soon;', /TASKS\.md T-0012: urg is the name an older Format gave urgency/],
-    ['TASKS.md', /(T-0012 [^\n]*); people-involved: /, '$1; who: ', /TASKS\.md T-0012: who is the name an older Format gave raised-by, people-involved and waiting-on/],
-    ['TASKS.md', /(T-0007 [^\n]*); waiting-on: [^;]*;/, '$1;', /TASKS\.md T-0007: it is waiting but has no waiting-on/],
-    ['RELATIONSHIPS.md', /\s*$/, '\n- T-0012 -> P-0003 {kind: involves}\n', /RELATIONSHIPS\.md: "- T-0012 -> P-0003 \{kind: involves\}" is a kind of an older Format/],
-    ['INBOX.md', /\n- Relate T-0030 and EV-0002 \{kind: related;/, '\n- Relate T-0030 and P-0013 {kind: involves;', /INBOX\.md ## Changes: "Relate T-0030 and P-0013" proposes a kind of an older Format/],
-    ['TASKS.md', /(T-0012 [^\n]*)\}/, '$1; asg: 2026-09-29 10:15}', /TASKS\.md T-0012: asg is the name an older Format gave received-datetime/],
-    ['TASKS.md', /\n  - origin: /, '\n  - src: ', /a src: line is the name an older Format gave origin/],
-    ['DONE.md', /\n  - feed-key: /, '\n  - ref: ', /DONE\.md T-\d+: a ref: line is the name an older Format gave feed-key/],
-    ['TASKS.md', /changed: due-date;/, 'changed: due;', /changed: due, the name an older Format gave due-date/],
-    ['PEOPLE.md', /(P-0005); company: /, '$1; co: ', /PEOPLE\.md P-0005: co is the name an older Format gave company/],
-    ['PEOPLE.md', /\n  - history: \{changed-date: (\d{4}-\d\d-\d\d); changed: title\}\n    /, '\n  - hist: $1 | Job title: ', /PEOPLE\.md P-\d+: a hist: line is the name an older Format gave history/],
-    ['SYSTEMS.md', /(SYS-0001[^}]*); status: /, '$1; st: ', /SYSTEMS\.md SYS-0001: st is the name an older Format gave status/],
-    ['FEEDS.md', /- page-cap:/, '- page_cap:', /FEEDS\.md ## defaults: page_cap is the name an older Format gave it/],
-    ['RELATIONSHIPS.md', /^(- T-\d+ ~ T-\d+) \{kind: related\}$/m, '$1 | related', /RELATIONSHIPS\.md: "- T-\d+ ~ T-\d+ \| related" is in the shape of an older Format/],
-    ['IGNORED.md', /\n- (mail\|[^\n{]*) \{ignored-date: (\d{4}-\d\d-\d\d); reason: ([^}]*)\}/, '\n$1 | $2 | $3', /IGNORED\.md: "mail\|[^"]*" is in the shape of an older Format/],
-    ['ASK-AGENT.md', /\n- (T-\d+) \{requested-datetime: ([^}]*)\}\n    /, '\n- $1 | $2 | ', /ASK-AGENT\.md: "- T-\d+ \| \d{4}-\d\d-\d\d[^"]*" is in the shape of an older Format/],
-    ['ASK-AGENT-LOG.md', /\n- (T-\d+) \{requested-datetime: ([^;]*); actioned-datetime: ([^}]*)\}\n  - request: /, '\n- $3 | $1 | queued $2 | ', /ASK-AGENT-LOG\.md: "- \d{4}-\d\d-\d\d \d\d:\d\d \| T-\d+ \| queued [^"]*" is in the shape of an older Format/],
+  for (const [f, from, to, said, upgraded] of [
+    ['TASKS.md', /(T-0012 [^\n]*); urgency: soon;/, '$1; urg: soon;', /TASKS\.md T-0012: urg is the name an older Format gave urgency/, false],
+    ['TASKS.md', /(T-0012 [^\n]*); people-involved: /, '$1; who: ', /TASKS\.md T-0012: who is the name an older Format gave raised-by, people-involved and waiting-on/, true],
+    ['TASKS.md', /(T-0007 [^\n]*); waiting-on: [^;]*;/, '$1;', /TASKS\.md T-0007: it is waiting but has no waiting-on/, null],
+    ['RELATIONSHIPS.md', /\s*$/, '\n- T-0012 -> P-0003 {kind: involves}\n', /RELATIONSHIPS\.md: "- T-0012 -> P-0003 \{kind: involves\}" is a kind of an older Format/, true],
+    ['INBOX.md', /\n- Relate T-0030 and EV-0002 \{kind: related;/, '\n- Relate T-0030 and P-0013 {kind: involves;', /INBOX\.md ## Changes: "Relate T-0030 and P-0013" proposes a kind of an older Format/, true],
+    ['TASKS.md', /(T-0012 [^\n]*)\}/, '$1; asg: 2026-09-29 10:15}', /TASKS\.md T-0012: asg is the name an older Format gave received-datetime/, false],
+    ['TASKS.md', /\n  - origin: /, '\n  - src: ', /a src: line is the name an older Format gave origin/, false],
+    ['TASKS.md', /\n  - feed-key: /, '\n  - source-key: ', /TASKS\.md T-\d+: a source-key: line is the name an older Format gave feed-key/, true],
+    ['DONE.md', /\n  - feed-key: /, '\n  - ref: ', /DONE\.md T-\d+: a ref: line is the name an older Format gave feed-key/, false],
+    ['TASKS.md', /changed: due-date;/, 'changed: due;', /changed: due, the name an older Format gave due-date/, false],
+    ['PEOPLE.md', /(P-0005); company: /, '$1; co: ', /PEOPLE\.md P-0005: co is the name an older Format gave company/, false],
+    ['PEOPLE.md', /\n  - history: \{changed-date: (\d{4}-\d\d-\d\d); changed: title\}\n    /, '\n  - hist: $1 | Job title: ', /PEOPLE\.md P-\d+: a hist: line is the name an older Format gave history/, false],
+    ['SYSTEMS.md', /(SYS-0001[^}]*); status: /, '$1; st: ', /SYSTEMS\.md SYS-0001: st is the name an older Format gave status/, false],
+    ['FEEDS.md', /- page-cap:/, '- page_cap:', /FEEDS\.md ## defaults: page_cap is the name an older Format gave it/, false],
+    ['RELATIONSHIPS.md', /^(- T-\d+ ~ T-\d+) \{kind: related\}$/m, '$1 | related', /RELATIONSHIPS\.md: "- T-\d+ ~ T-\d+ \| related" is in the shape of an older Format/, false],
+    ['IGNORED.md', /\n- (mail\|[^\n{]*) \{ignored-date: (\d{4}-\d\d-\d\d); reason: ([^}]*)\}/, '\n$1 | $2 | $3', /IGNORED\.md: "mail\|[^"]*" is in the shape of an older Format/, false],
+    ['ASK-AGENT.md', /\n- (T-\d+) \{requested-datetime: ([^}]*)\}\n    /, '\n- $1 | $2 | ', /ASK-AGENT\.md: "- T-\d+ \| \d{4}-\d\d-\d\d[^"]*" is in the shape of an older Format/, false],
+    ['ASK-AGENT-LOG.md', /\n- (T-\d+) \{requested-datetime: ([^;]*); actioned-datetime: ([^}]*)\}\n  - request: /, '\n- $3 | $1 | queued $2 | ', /ASK-AGENT-LOG\.md: "- \d{4}-\d\d-\d\d \d\d:\d\d \| T-\d+ \| queued [^"]*" is in the shape of an older Format/, false],
   ]) {
     for (const [k, v] of Object.entries(pristine)) fs.writeFileSync(path.join(d, k), v);
     const had = read(d, f);
@@ -504,7 +347,10 @@ test('check passes on the Example as the Migration leaves it, and reports any ol
     assert.notEqual(read(d, f), had, `the test plants something in ${f}: ${from}`);
     const c = run(d, ['check']);
     assert.equal(c.code, 1, `${f} ${to}: ${c.out}`);
-    assert.ok(c.json.errors.some(e => said.test(e)), `${said}: ${c.json.errors.join(' | ')}`);
+    const e = c.json.errors.find(x => said.test(x));
+    assert.ok(e, `${said}: ${c.json.errors.join(' | ')}`);
+    if (upgraded === true) assert.match(e, /: run discern upgrade/);
+    if (upgraded === false) { assert.match(e, /: write /, e); assert.doesNotMatch(e, /discern upgrade/, e); }
   }
 });
 
@@ -546,35 +392,5 @@ test('propose refuses a Priority person who is the user or not in PEOPLE.md', ()
   const d = folder();
   assert.match(run(d, ['propose', 'teams-chat'], [prio({ person: 'P-0001' })]).json.error, /P-0001 is the user/);
   assert.match(run(d, ['propose', 'teams-chat'], [prio({ person: 'P-0999' })]).json.error, /P-id of someone in PEOPLE\.md/);
-});
-
-test('the field changes Migration\'s script imports only Node\'s built-in modules', () => {
-  const src = fs.readFileSync(PRIORITY_SCRIPT, 'utf8');
-  const from = [...src.matchAll(/\bfrom\s+['"]([^'"]+)['"]|\bimport\s*\(\s*['"]([^'"]+)['"]|\brequire\s*\(\s*['"]([^'"]+)['"]/g)].map(m => m[1] || m[2] || m[3]);
-  assert.ok(from.length);
-  assert.deepEqual(from.filter(s => !s.startsWith('node:')), []);
-});
-
-test('the field changes Migration previews and changes nothing; --write rewords the INBOX.md and IGNORED.md headers, keeping line endings; again, it changes nothing', () => {
-  const d = folder();
-  for (const f of Object.keys(NEW_HEADS_2)) fs.writeFileSync(path.join(d, f), withHead(read(d, f).replace(/\r\n/g, '\n'), NEW_HEADS_2[f]).replace(/\n/g, f === 'INBOX.md' ? '\r\n' : '\n'));
-  const before = snapshot(d), p = migratePriority(d);
-  assert.equal(p.status, 0, p.stderr);
-  assert.match(p.stdout, /Would change:\nINBOX\.md\n  header comment reworded\nIGNORED\.md\n  header comment reworded/);
-  assert.deepEqual(snapshot(d), before);
-  const w = migratePriority(d, '--write');
-  assert.equal(w.status, 0, w.stderr);
-  // the headers as this Migration leaves them; a later one rewords them again
-  const now = {
-    'INBOX.md': NEW_HEADS_2['INBOX.md'].replace('a new person or a new email address,', 'a new person, a new email address or a Priority person,'),
-    'IGNORED.md': NEW_HEADS_2['IGNORED.md'].replace('or person|<address>.', 'or person|<address>; a No to a Priority person is kept as priority|<P-id>, and pauses them for 28 days only.'),
-  };
-  for (const f of Object.keys(NEW_HEADS_2)) assert.equal(read(d, f).replace(/\r\n/g, '\n').split('\n')[1], now[f]);
-  assert.doesNotMatch(read(d, 'INBOX.md'), /[^\r]\n/);
-  assert.doesNotMatch(read(d, 'IGNORED.md'), /\r/);
-  const after = snapshot(d), again = migratePriority(d, '--write');
-  assert.equal(again.status, 0, again.stderr);
-  assert.match(again.stdout, /Nothing to change/);
-  assert.deepEqual(snapshot(d), after);
 });
 
