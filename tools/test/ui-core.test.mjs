@@ -122,6 +122,18 @@ test('sorted by when received, newest or oldest first, a day alone before that d
   assert.deepEqual(ids(C.workbench(list, { group: 'type', sort: 'old' })[0]), ['T-0003', 'T-0005', 'T-0002', 'T-0004', 'T-0001']);
 });
 
+test('sorted by when received, an Item received on a date that isn\'t in the calendar goes last with those never received', () => {
+  const list = items([
+    '- [ ] T-0001 Never received',
+    '- [ ] T-0002 October {received-datetime: 2026-10-02 12:00}',
+    '- [ ] T-0003 Month 13 {received-datetime: 2026-13-01 08:15}',
+    '- [ ] T-0004 31 February {received-date: 2027-02-31}',
+    '- [ ] T-0005 A leap day {received-date: 2024-02-29}',
+  ].join('\n'));
+  assert.deepEqual(ids(C.workbench(list, { group: 'type', sort: 'new' })[0]), ['T-0002', 'T-0005', 'T-0001', 'T-0003', 'T-0004']);
+  assert.deepEqual(ids(C.workbench(list, { group: 'type', sort: 'old' })[0]), ['T-0005', 'T-0002', 'T-0001', 'T-0003', 'T-0004']);
+});
+
 test('a tag filter keeps only items carrying that exact tag', () => {
   const list = items([
     '- [ ] T-0001 Lab {tags: Lab}',
@@ -381,6 +393,32 @@ test('an Item stays overdue until it is marked done, and one with no due date is
   assert.equal(C.isOverdue(open, '2026-10-20'), true);
   assert.equal(C.isOverdue(done, '2026-10-20'), false);
   assert.equal(C.isOverdue(undated, '2026-10-20'), false);
+});
+
+// month 13, day 45, 31 February, and 29 February in a year that has none
+const NOT_A_DAY = ['2026-13-01', '2026-12-45', '2027-02-31', '2027-02-29'];
+
+test('an Item due on a date that isn\'t in the calendar is never overdue, and one due on 29 February of a leap year can be', () => {
+  for (const d of NOT_A_DAY) {
+    const [it] = items(`- [ ] T-0001 Order the widgets {type: task; due-date: ${d}; due-time: 09:00}`);
+    assert.equal(C.isOverdue(it, '2030-01-01'), false, d);
+  }
+  const [leap] = items('- [ ] T-0001 Order the widgets {type: task; due-date: 2028-02-29}');
+  assert.equal(C.isOverdue(leap, '2030-01-01'), true);
+});
+
+test('sorted by due date, an Item due on a date that isn\'t in the calendar goes with the undated', () => {
+  const list = items([
+    '- [ ] T-0001 Undated {urgency: today}',
+    '- [ ] T-0002 Month 13 {urgency: today; due-date: 2026-13-01}',
+    '- [ ] T-0003 End of the year {urgency: later; due-date: 2026-12-31}',
+    '- [ ] T-0004 Day 45 {urgency: later; due-date: 2026-12-45}',
+    '- [ ] T-0005 31 February {urgency: soon; due-date: 2027-02-31}',
+    '- [ ] T-0006 29 February, no leap year {urgency: soon; due-date: 2027-02-29}',
+    '- [ ] T-0007 29 February, leap year {urgency: later; due-date: 2028-02-29}',
+  ].join('\n'));
+  const [all] = C.workbench(list, { group: 'type', sort: 'due' });
+  assert.deepEqual(ids(all), ['T-0003', 'T-0007', 'T-0001', 'T-0002', 'T-0005', 'T-0006', 'T-0004']);
 });
 
 test('the short field names of older Formats are unknown fields: kept as written, read as nothing', () => {
@@ -1149,6 +1187,13 @@ test('acceptEvents credits the Proposal\'s interaction to everyone in raised-by 
   assert.equal(C.acceptEvents(oneItem('raised-by: Meera Ilangovan; interaction: message'), PEOPLE_MD, '2026-10-22')[0].date, '2026-10-22', 'undated: today');
   ['interaction: none', '', 'interaction: sideways'].forEach(m => assert.deepEqual(C.acceptEvents(oneItem(`raised-by: Meera Ilangovan; received-date: 2026-10-02; ${m}`), PEOPLE_MD, '2026-10-22'), [], m));
   ['Imogen Hartley', 'Unassigned', 'Nobody Known'].forEach(w => assert.deepEqual(C.acceptEvents(oneItem(`raised-by: ${w}; interaction: message`), PEOPLE_MD, '2026-10-22'), [], w));
+});
+
+test('acceptEvents dates the interaction today when the Proposal came in on a date that isn\'t in the calendar', () => {
+  for (const got of ['received-datetime: 2027-02-31 09:00', 'received-datetime: 2026-13-01 09:00', 'received-date: 2026-12-45', 'received-date: 2027-02-29']) {
+    assert.equal(C.acceptEvents(oneItem(`raised-by: Meera Ilangovan; ${got}; interaction: message`), PEOPLE_MD, '2026-10-22')[0].date, '2026-10-22', got);
+  }
+  assert.equal(C.acceptEvents(oneItem('raised-by: Meera Ilangovan; received-date: 2024-02-29; interaction: message'), PEOPLE_MD, '2026-10-22')[0].date, '2024-02-29', 'a leap day is a day');
 });
 
 test('a Proposal no one raised credits its interaction to who it waits on, else who is involved', () => {

@@ -33,6 +33,7 @@ What's changed in Discerny, newest first. Each line is one build. A dated sectio
 - A very long word, such as a file name in a Meeting's title, now breaks inside its own fact on a Project's, System's or Person's page instead of spilling over the facts beside it.
 - A task opened on its own view, from a link, the search or a "Go to" button, now shows its row there: a project or tag filter that hides it is cleared and saved, and Done loads as far as an older task; if it still has no row, a notice says so.
 - When your files change while a list is scrolled down, the rows you were reading stay where they are instead of sliding out of sight as days or rows above them go, on the Calendar and Upcoming as on every list.
+- A date that isn't a day in the calendar, such as 31 February, is no longer read as some other day: the page treats it as no date, so it is never overdue and sorts with the undated, quick add leaves it in the title, and the helper's check reports it.
 
 ## 0.4.0.11 (2026-11-04)
 

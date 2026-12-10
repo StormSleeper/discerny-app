@@ -1086,6 +1086,32 @@ test('the actions that only commit do what they say', async () => {
   assert.match(t.folder['TASKS.md'], /acknowledged: no/);
 });
 
+test('a Dismissed line carries over when the message came in only when that is a real date and time', async () => {
+  const t = await opened();
+  const line = (got) => t.O.dismissLine({ meta: { feed: 'outlook-mail', 'received-datetime': got } }, 'mail|Plan', 'not actionable');
+  for (const got of ['2027-02-31 09:00', '2026-13-01 09:00', '2027-02-29 09:00']) assert.match(line(got), /^- mail\|Plan \{feed: outlook-mail; dismissed-date: \d{4}-\d{2}-\d{2}; reason: not actionable\}$/, got);
+  assert.match(line('2028-02-29 09:00'), /^- mail\|Plan \{feed: outlook-mail; received-datetime: 2028-02-29 09:00; dismissed-date: /);
+});
+
+test('the page never writes a date field with no value, nor a due date that isn\'t in the calendar', async () => {
+  const t = await opened({ folder: { ...STARTER, 'TASKS.md': STARTER['TASKS.md'].replace('{type: task; waiting-on', '{type: task; due-date: ; received-date: ; waiting-on') } });
+  const line = (id) => t.folder['TASKS.md'].split('\n').find(l => l.includes(id + ' '));
+  t.O.setItemDue('T-0001', '2027-02-31');
+  t.O.setItemDue('T-0001', '2026-13-01', '10:00');
+  await drained(t);
+  assert.deepEqual(t.writes, [], 'a day that isn\'t real is refused');
+  t.O.setItemDue('T-0001', '');
+  await drained(t);
+  assert.match(line('T-0001'), /^- \[ \] T-0001 Order the widgets \{type: task\}$/, 'clearing the due date drops the field');
+  t.O.patch('T-0003', { urgency: 'soon' });
+  await drained(t);
+  assert.doesNotMatch(line('T-0003'), /due-date|received-date/, 'a field read with no value is dropped when the Item is written');
+  t.O.gotIt('T-0003');
+  t.O.acknowledge('T-0002');
+  await drained(t);
+  assert.doesNotMatch(t.folder['DONE.md'] + t.folder['TASKS.md'], /[{;] ?[a-z-]+: *[;}]/, 'no field anywhere has an empty value');
+});
+
 test('saving a Comment with no change only redraws', async () => {
   const t = await opened();
   t.O.commit(t.O.OPS.comment('T-0001', { at: '2026-01-02 09:00', author: 'user', text: 'First' }));
@@ -2775,6 +2801,31 @@ test('typing keeps the draft in state, and leaving a field commits only a real c
   assert.ok(D.model.forced.has('f-title'));
 });
 
+test('a due date typed that isn\'t in the calendar leaves the file alone and puts the field back; an emptied field clears it', () => {
+  const { D, I, document } = loadInput();
+  D.ops.setItemDue('T-0001', '2027-03-01', '');
+  const due = (value, badInput) => { const el = elWith({ 'data-id': 'T-0001' }, { id: 'f-due', value, validity: { badInput } }); I.CH.due(el); return el; };
+  // the date field gives '' for 31/02/2027 and says the input is bad
+  const el = due('', true);
+  assert.equal(D.model.item('T-0001').meta['due-date'], '2027-03-01');
+  assert.equal(el.value, '2027-03-01', 'the field shows the saved date again');
+  due('2027-03-05', false);
+  assert.equal(D.model.item('T-0001').meta['due-date'], '2027-03-05');
+  due('', false);
+  assert.equal(D.model.item('T-0001').meta['due-date'], undefined, 'an emptied field clears the due date');
+  // typed in the field: the first part emptied gives badInput while it is still focused, and the rest waits for the User to leave
+  for (const [last, want, shown] of [[{ value: '', badInput: true }, '2027-03-01', '2027-03-01'], [{ value: '', badInput: false }, undefined, '']]) {
+    D.ops.setItemDue('T-0001', '2027-03-01', '');
+    let left = null;
+    const el = elWith({ 'data-id': 'T-0001' }, { id: 'f-due', value: '', validity: { badInput: true }, addEventListener: (name, fn) => { if (name === 'blur') left = fn; } });
+    document.activeElement = el;
+    I.CH.due(el);
+    assert.equal(D.model.item('T-0001').meta['due-date'], '2027-03-01', 'nothing changes while the User types');
+    el.value = last.value; el.validity.badInput = last.badInput; document.activeElement = null; left();
+    assert.deepEqual([D.model.item('T-0001').meta['due-date'], el.value], [want, shown], JSON.stringify(last));
+  }
+});
+
 test('quick add makes the Item, clears the box and offers Undo; an empty box only moves focus', () => {
   const { D, I, S, focused, element } = loadInput();
   element('#qa-in');
@@ -3670,6 +3721,82 @@ test('the Calendar View always has today, and shows an Event with no day it can 
   assert.deepEqual(secKeys(b), [dayKey(t, 0), dayKey(t, 1), 'c-nodate']);
   assert.match(secOf(b, dayKey(t, 0)), /class="empty">Nothing today\.</);
   assert.deepEqual(ids(secOf(viewOf(t, 'calendar').body, 'c-nodate')), ['EV-0001']);
+});
+
+// Dates in the right shape that are no day in the calendar: month 13, day 45, 31 February and 29 February in a year that has none.
+// The first four would roll over to days to come, the last four to days gone.
+const NOT_A_DAY = ['2026-13-01', '2026-12-45', '2027-02-31', '2027-02-29'], NOT_A_DAY_PAST = ['2025-13-01', '2025-12-45', '2026-02-31', '2026-02-29'];
+const undatedTasks = (dates, from) => dates.map((d, k) => `- [ ] T-${String(from + k).padStart(4, '0')} Not a day ${d} {type: task; due-date: ${d}}\n`).join('');
+
+test('Upcoming and Today show a Task due on a date that isn\'t in the calendar as having no date, and never as overdue', () => {
+  const t = datedEvents(loadViews(), [], { items: '- [ ] T-0001 Order the widgets {type: task; due-date: {3}}\n' + undatedTasks(NOT_A_DAY, 2) + undatedTasks(NOT_A_DAY_PAST, 6) });
+  const M = t.D.model, up = viewOf(t, 'upcoming');
+  assert.deepEqual(ids(up.body), ['T-0001'], 'under no day, and not overdue');
+  assert.deepEqual([...up.body.matchAll(/data-k="s-u-([^"]+)"/g)].map(m => m[1]), [M.addDays(M.todayStr(), 3), 'nodate']);
+  assert.match(secOf(up.body, 'u-nodate'), /8 actions with no due date/);
+  assert.match(up.sub, /^1 dated item and /);
+  const today = viewOf(t, 'today');
+  assert.equal(secOf(today.body, 'overdue'), '');
+  assert.doesNotMatch(today.sub, /overdue/);
+  assert.deepEqual(ids(secOf(today.body, 'coming')), ['T-0001']);
+  assert.equal(M.counts().upcoming, 1);
+});
+
+test('the Calendar View puts an Event on a date that isn\'t in the calendar under No date, and Today and Upcoming leave it out', () => {
+  const t = datedEvents(loadViews(), [[1, 'meeting', 'Day 31', { start: 1 }], [2, 'meeting', 'Month 13', { start: '1 10:00' }], [3, 'meeting', 'Sync', { start: '1 11:00' }], [4, 'meeting', 'Leap day', { start: -1 }]]);
+  const set = (id, k, v) => { const m = t.D.model.event(id).meta; delete m['start-date']; delete m['start-datetime']; m[k] = v; };
+  set('EV-0001', 'start-date', '2027-02-31');
+  set('EV-0002', 'start-datetime', '2026-13-01 10:00');
+  set('EV-0004', 'start-date', '2026-02-29');
+  t.S.ver++;
+  const b = viewOf(t, 'calendar').body;
+  assert.deepEqual(secKeys(b), [dayKey(t, 0), dayKey(t, 1), 'c-nodate']);
+  assert.deepEqual(ids(secOf(b, 'c-nodate')).sort(), ['EV-0001', 'EV-0002', 'EV-0004']);
+  for (const view of ['today', 'upcoming']) assert.deepEqual(ids(viewOf(t, view).body), ['EV-0003'], view);
+  assert.equal(t.D.model.dayLabel(t.D.model.event('EV-0002')), '2026-13-01 10:00', 'as written, not as the day it would roll over to');
+  assert.equal(t.D.model.dayLabel(t.D.model.event('EV-0001')), '2027-02-31');
+});
+
+test('Done puts an Item done on a date that isn\'t in the calendar under Undated, after the dated ones', () => {
+  const t = loadViews(), M = t.D.model;
+  const done = (n, d) => `- [x] T-000${n} Done ${d} {type: task; done-date: ${d}}\n`;
+  t.S.m.done = t.D.core.parse('# Done\n\n' + done(1, '2026-13-45') + done(2, M.todayStr()) + done(3, '2027-02-31') + done(4, '2024-02-29'));
+  t.S.ver++;
+  const b = viewOf(t, 'done').body, keys = secKeys(b);
+  assert.deepEqual(keys.slice(-1), ['d-Undated']);
+  assert.deepEqual(ids(secOf(b, 'd-Undated')), ['T-0003', 'T-0001']);
+  assert.ok(keys.includes('d-February 2024'), 'a leap day is a day');
+});
+
+test('quick add keeps a date that isn\'t in the calendar as words of the title', () => {
+  const t = loadViews(), M = t.D.model, now = Date.now;
+  try {
+    Date.now = () => Date.UTC(2026, 11, 10, 12);
+    for (const [text, title] of [['Call Ann 31 feb', 'Call Ann 31 feb'], ['Pay 2027-02-31', 'Pay 2027-02-31'], ['Pay 2026-13-01', 'Pay 2026-13-01'], ['Pay 2026-12-45', 'Pay 2026-12-45'], ['Pay 29 feb', 'Pay 29 feb'], ['Pay 2027-02-29', 'Pay 2027-02-29']]) {
+      const q = M.parseQuick(text);
+      assert.deepEqual([q.title, q.date], [title, ''], text);
+    }
+    assert.deepEqual([M.parseQuick('Pay 2028-02-29').date, M.parseQuick('Pay 28 feb').date], ['2028-02-29', '2027-02-28']);
+    assert.deepEqual([M.parseQuick('Pay 31 feb 10:00').title, M.parseQuick('Pay 31 feb 10:00').date], ['Pay 31 feb', '2026-12-10'], 'a time alone is for today');
+    Date.now = () => Date.UTC(2027, 11, 1, 12);
+    assert.deepEqual([M.parseQuick('Pay 29 feb').title, M.parseQuick('Pay 29 feb').date], ['Pay', '2028-02-29'], 'the next 29 February is in a leap year');
+  } finally { Date.now = now; }
+});
+
+test('the Inbox lists a Proposal received on a date that isn\'t in the calendar last, with the undated', () => {
+  const D = loadModel(), M = withData(D);
+  M.S.m = { ...M.S.m, inbox: D.core.parse('# Inbox\n\n' + [
+    '- [ ] T-0002 Month 13 {received-datetime: 2026-13-01 09:00}', '- [ ] T-0003 Undated {type: task}', '- [ ] T-0004 October {received-datetime: 2026-10-02 09:00}',
+    '- [ ] T-0005 31 February {received-date: 2027-02-31}', '- [ ] T-0006 A leap day {received-date: 2024-02-29}',
+  ].join('\n') + '\n') };
+  assert.deepEqual(M.inboxList().map(i => i.id), ['T-0006', 'T-0004', 'T-0002', 'T-0003', 'T-0005']);
+});
+
+test('an Event on a date that isn\'t in the calendar says nothing of how far away it is', () => {
+  const D = loadModel(), M = withData(D);
+  const ev = (start) => ({ id: 'EV-0001', meta: { kind: 'meeting', status: 'scheduled', 'start-datetime': start, 'end-datetime': start.slice(0, 11) + '10:30' }, subs: [] });
+  for (const s of ['2027-02-31 10:00', '2026-13-01 10:00', '2027-02-29 10:00', 'soon 10:00']) assert.equal(M.evAway(ev(s)), '', s);
+  assert.equal(M.evAway(ev(M.todayStr() + ' 10:00')), 'today');
 });
 
 test('the Calendar View shows each Event\'s kind and response, and strikes through a cancelled or declined one there only', () => {

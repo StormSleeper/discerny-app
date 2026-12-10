@@ -9,6 +9,9 @@ import {
   newPerson, newEmail, noChanges, changeLines, prio, LOG, m, report, checked, EV,
 } from './discern-setup.mjs';
 
+// Dates in their shape that are no day in the calendar: month 13, day 45, 31 February, and 29 February in a year that isn't a leap year
+const IMPOSSIBLE = ['2026-13-01', '2026-12-45', '2027-02-31', '2027-02-29'];
+
 test('match drops a candidate whose feed key is in DISMISSED.md, mail by its subject and teams by its message', () => {
   const d = folder();
   const mail = { key: 'm', scheme: 'mail', pass: 'inbound', subject: 'Toy fair preview – stand plan', sender: 'someone@example.com', when: '2026-10-12T09:00:00Z' };
@@ -157,6 +160,35 @@ test('propose --dry-run shows the lines and writes nothing; a horizon feed gives
   assert.equal(read(d, 'INBOX.md'), before);
 });
 
+test('propose refuses an impossible event-date or received-datetime, says why and writes nothing; 29 February in a leap year is a day', () => {
+  const d = folder(), before = snapshot(d);
+  const horizon = (ev) => rel(['T-0027', 'T-0028'], { 'received-datetime': undefined, 'event-date': ev });
+  const stream = (got) => rel(['T-0027', 'T-0028'], { 'received-datetime': got });
+  for (const [feed, p, said] of [
+    ...IMPOSSIBLE.map(x => ['outlook-calendar', horizon(x), new RegExp(`event-date "${x}" is not a day in the calendar`)]),
+    ...IMPOSSIBLE.map(x => ['outlook-mail', stream(`${x} 09:14`), new RegExp(`received-datetime "${x} 09:14" is not a real date and time`)]),
+    ['outlook-mail', stream('2026-10-12 24:00'), /received-datetime "2026-10-12 24:00" is not a real date and time/],
+    ['outlook-mail', stream('2027-02-31T10:00:00Z'), /received-datetime "2027-02-31T10:00:00Z" is not a real date and time/],
+    ['outlook-mail', stream('2026-13-01T10:00:00Z'), /received-datetime "2026-13-01T10:00:00Z" is not a real date and time/],
+    ...IMPOSSIBLE.map(x => ['outlook-mail', stream({ dateTime: `${x}T10:00:00`, timeZone: 'Europe/London' }), new RegExp(`received-datetime "${x}T10:00:00" is not a real date and time`)]),
+  ]) {
+    const r = run(d, ['propose', feed], [p]);
+    assert.equal(r.code, 1, `${JSON.stringify(p)}: ${r.out}`);
+    assert.match(r.json.error, /^nothing was written\. proposal 0: /);
+    assert.match(r.json.error, said);
+  }
+  assert.deepEqual(snapshot(d), before);
+  const ok = run(d, ['propose', 'outlook-calendar', '--dry-run'], [horizon('2028-02-29')]);
+  assert.equal(ok.code, 0, ok.out);
+  assert.deepEqual(ok.json.would_propose, ['- Relate T-0027 and T-0028 {kind: related; feed: outlook-calendar; event-date: 2028-02-29}']);
+  const got = run(d, ['propose', 'outlook-mail', '--dry-run'], [stream('2028-02-29 09:14')]);
+  assert.equal(got.code, 0, got.out);
+  assert.match(got.json.would_propose[0], /received-datetime: 2028-02-29 09:14\}$/);
+  const zoned = run(d, ['propose', 'outlook-mail', '--dry-run'], [stream({ dateTime: '2028-02-29T09:14:00', timeZone: 'Europe/London' })]);
+  assert.equal(zoned.code, 0, zoned.out);
+  assert.match(zoned.json.would_propose[0], /received-datetime: 2028-02-29 09:14\}$/);
+});
+
 test('check warns about a line under "## Changes" it cannot read, or a Relationship naming an ID that is gone', () => {
   const d = folder();
   fs.appendFileSync(path.join(d, 'INBOX.md'), '\n## Changes\n- Rename T-0012 {feed: outlook-mail}\n- Relate T-0012 and T-0999 {kind: related; feed: outlook-mail}\n  - why: x\n');
@@ -275,6 +307,19 @@ test('change refuses the user\'s own fields, closing an Item, a done Item, a bad
   assert.deepEqual(snapshot(d), before);
 });
 
+test('change refuses an impossible due-date, says why and writes nothing; 29 February in a leap year is a day', () => {
+  const d = folder(), before = snapshot(d);
+  for (const to of IMPOSSIBLE) {
+    const r = run(d, ['change', 'T-0012', '--author', 'email', '--field', 'due-date', '--to', to, 'Slips.']);
+    assert.equal(r.code, 1, `${to}: ${r.out}`);
+    assert.match(r.json.error, new RegExp(`--to for due-date is "${to}", which is not a day in the calendar`));
+  }
+  assert.deepEqual(snapshot(d), before);
+  const ok = run(d, ['change', 'T-0012', '--author', 'email', '--field', 'due-date', '--to', '2028-02-29', 'Slips a long way.']);
+  assert.equal(ok.code, 0, ok.out);
+  assert.match(read(d, 'TASKS.md'), /T-0012 [^\n]*due-date: 2028-02-29;/);
+});
+
 test('change on a Person sets the field, with a history line, checked-date and a Comment to acknowledge', () => {
   const d = folder();
   const r = run(d, ['change', 'P-0005', '--author', 'email', '--field', 'company', '--to', 'Puppet Studio', 'Signs as Puppet Studio now.']);
@@ -352,6 +397,43 @@ test('check passes on the Example, and reports an old field name or line shape p
     if (upgraded === true) assert.match(e, /: run discern upgrade/);
     if (upgraded === false) { assert.match(e, /: write /, e); assert.doesNotMatch(e, /discern upgrade/, e); }
   }
+});
+
+test('check reports an impossible due-date, done-date, received-date or received-datetime on an Item as an error, naming its file and ID, and one in the wrong shape too', () => {
+  const d = folder();
+  // the field k on Item id in file f becomes v, in place of the field was
+  const plant = (f, id, k, v, was = k) => {
+    const t = read(d, f), next = t.replace(new RegExp(`^(- \\[.\\] ${id} [^\\n]*?)${was}: [^;}]*`, 'm'), `$1${k}: ${v}`);
+    assert.notEqual(next, t, `${f} ${id} has ${was}`);
+    fs.writeFileSync(path.join(d, f), next);
+  };
+  const shapes = { 'due-date': 'YYYY-MM-DD', 'done-date': 'YYYY-MM-DD', 'received-date': 'YYYY-MM-DD', 'received-datetime': 'YYYY-MM-DD HH:MM' };
+  const [month13, day45, feb31, feb29] = IMPOSSIBLE, bad = [
+    ['TASKS.md', 'T-0001', 'due-date', month13],
+    ['TASKS.md', 'T-0005', 'received-datetime', `${day45} 10:00`],
+    ['TASKS.md', 'T-0014', 'received-date', feb31, 'received-datetime'],
+    ['INBOX.md', 'T-0028', 'due-date', feb29],
+    ['INBOX.md', 'T-0027', 'received-datetime', `${feb31} 11:15`],
+    ['INBOX.md', 'T-0030', 'received-date', month13, 'received-datetime'],
+    ['DONE.md', 'T-0002', 'done-date', day45],
+    ['DONE.md', 'T-0002', 'received-date', feb29, 'received-datetime'],
+    ['DONE.md', 'T-0006', 'done-date', feb31],
+    ['DONE.md', 'T-0008', 'received-datetime', `${feb29} 09:20`],
+    // the wrong shape: words, an ISO time, an hour past 23
+    ['TASKS.md', 'T-0007', 'due-date', 'next week'],
+    ['TASKS.md', 'T-0009', 'received-datetime', '2026-10-01T13:30Z'],
+    ['TASKS.md', 'T-0011', 'received-datetime', '2026-10-09 24:00'],
+  ];
+  bad.forEach(x => plant(...x));
+  // 29 February in a leap year is a day
+  plant('TASKS.md', 'T-0019', 'due-date', '2028-02-29');
+  plant('TASKS.md', 'T-0019', 'received-datetime', '2028-02-29 09:00');
+  plant('DONE.md', 'T-0008', 'done-date', '2028-02-29');
+  const c = run(d, ['check']);
+  assert.equal(c.code, 1, c.out);
+  assert.deepEqual(c.json.errors.filter(e => / has (due|done|received)-date/.test(e)).sort(),
+    // a date in its shape that is no day says so, as change and add do; one in the wrong shape gives the shape
+    bad.map(([f, id, k, v], i) => i < 10 ? `${f} ${id} has ${k} "${v}", which is not a day in the calendar: write a real date as ${shapes[k]}` : `${f} ${id} has ${k} "${v}": write ${shapes[k]}`).sort());
 });
 
 test('propose writes a Priority person under "## Changes", and check passes', () => {

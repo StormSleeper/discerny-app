@@ -115,12 +115,12 @@ function dropLines(text, lines) {
 // Container refs stand for a whole chat or thread ("related" on a task), so they are never logged as a blanket ignore.
 // New form: any scheme ending in |*; legacy form: a bare two-part teams|chat-prefix.
 function ignorable(refs) { return refs.filter(function (r) { return !/\|\*$/.test(r) && !/^teams\|[^|]+$/.test(r); }); }
-// A DISMISSED.md line: a dated cal feed key is cleared by its event's date, any other by when the message came in.
+// A DISMISSED.md line: a dated cal feed key is cleared by its event's date, any other by when the message came in, when that is a real date.
 function dismissLine(it, ref, why) {
   var ev = /^cal\|(\d{4}-\d{2}-\d{2})\|/i.exec(ref), f = [];
   if (it.meta.feed) f.push('feed: ' + it.meta.feed);
   if (ev) f.push('event-date: ' + ev[1]);
-  else if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(it.meta['received-datetime'] || '')) f.push('received-datetime: ' + it.meta['received-datetime']);
+  else if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(it.meta['received-datetime'] || '') && realDay(it.meta['received-datetime'].slice(0, 10))) f.push('received-datetime: ' + it.meta['received-datetime']);
   f.push('dismissed-date: ' + D.model.todayStr(), 'reason: ' + why);
   return '- ' + ref + ' {' + f.join('; ') + '}';
 }
@@ -1374,7 +1374,7 @@ function makeTask(id) {
 function setItemDue(id, date, time) {
   var i = D.model.item(id);
   if (!i) return;
-  if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
+  if (date && !realDay(date)) return;
   if (date && parseInt(date, 10) < 1990) return;
   var p = duePatch(date ? date + (time ? ' ' + time : '') : '');
   if (date && i.meta.type !== 'fyi') p.urgency = D.model.urgFor(date);

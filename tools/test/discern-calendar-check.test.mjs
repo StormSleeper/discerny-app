@@ -37,7 +37,9 @@ test('check names each thing wrong with an Event by its ID, and never quotes its
   has('- EV-0001 Hush {kind: focus; start-date: 2026-10-20}', `${C1} has no status`);
   has('- EV-0001 Hush {kind: focus; status: scheduled}', `${C1} has no start-datetime or start-date`);
   has(EV(1, 'start-date: 2026-10-20'), `${C1} has both start-datetime and start-date`);
-  has('- EV-0001 Hush {kind: focus; start-date: 2026-02-30; status: scheduled}', `${C1} has start-date "2026-02-30": write YYYY-MM-DD`);
+  has('- EV-0001 Hush {kind: focus; start-date: 2026-02-30; status: scheduled}', `${C1} has start-date "2026-02-30", which is not a day in the calendar: write a real date as YYYY-MM-DD`);
+  has(EV(1, 'end-datetime: 2026-13-20 10:00'), `${C1} has end-datetime "2026-13-20 10:00", which is not a day in the calendar: write a real date as YYYY-MM-DD HH:MM`);
+  has('- EV-0001 Hush {kind: focus; start-date: 20 Oct; status: scheduled}', `${C1} has start-date "20 Oct": write YYYY-MM-DD`);
   has(EV(1, 'end-datetime: 2026-10-20 25:00'), `${C1} has end-datetime "2026-10-20 25:00": write YYYY-MM-DD HH:MM`);
   has(EV(1, 'projects: PRJ-0009'), `${C1}: projects names PRJ-0009`);
   has([EV(1), '  - feed-key: hush'], `${C1} has a feed key with no scheme`);

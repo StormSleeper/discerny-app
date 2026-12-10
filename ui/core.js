@@ -3,7 +3,7 @@
 // tools/discern.mjs and the parser tests load this file by itself and pick out its top-level names, so they stay
 // globals, unwrapped, and other concerns may call them bare. It also creates the one global namespace, D.
 'use strict';
-var VERSION='0.5.0.19'; // the app's version; tools/discern.mjs reads it from here
+var VERSION='0.5.0.20'; // the app's version; tools/discern.mjs reads it from here
 var FORMAT='0.5.0.8'; // the Format version this app reads and writes: the newest folder in migrations/, next while one is unlanded, or 0.1.0.0 while there are none
 var OLDEST_FORMAT='0.4.0.2'; // the oldest Format an Upgrade can start from: an older folder is upgraded with Release v0.4.0.11 first
 // An Item's field values as the files write them, and the words the page shows for them
@@ -100,6 +100,8 @@ function setDue(meta,v){var m=/^(\S+)(?: (\d{2}:\d{2}))?/.exec(String(v||'').tri
   if(m){meta['due-date']=m[1];if(m[2])meta['due-time']=m[2];}}
 // when an Item reached the User: received-datetime, or received-date when only the day is known ('' for neither)
 function receivedOf(meta){return meta['received-datetime']||meta['received-date']||'';}
+// the same, but '' when that is no day in the calendar, which counts as never received for sorting and dating
+function receivedOn(meta){var r=receivedOf(meta);return realDay(r.slice(0,10))?r:'';}
 // The People on an Item, by name: raised-by and people-involved hold any number with commas between, waiting-on one. Unassigned is no one.
 var ITEM_PEOPLE=['raised-by','people-involved','waiting-on'],NO_PERSON='Unassigned';
 function namesIn(it,field){var v=it.meta[field];return (field==='waiting-on'?[String(v||'').trim()]:csv(v)).filter(function(n){return n&&n!==NO_PERSON;});}
@@ -595,9 +597,10 @@ function workbench(items,o){
   else keys.sort(function(a,b){return (a==='')-(b==='')||groups[b].length-groups[a].length||a.localeCompare(b);});
   function urgRank(i){var n=URG_ORDER.indexOf(i.meta.urgency||'later');return n<0?URG_ORDER.indexOf('later'):n;}
   function byUrg(a,b){return urgRank(a)-urgRank(b);}
-  function byDue(a,b){return String(dueOf(a.meta)||'9999').localeCompare(String(dueOf(b.meta)||'9999'));}
+  function dueKey(i){return realDay(i.meta['due-date'])?dueOf(i.meta):'9999';}
+  function byDue(a,b){return dueKey(a).localeCompare(dueKey(b));}
   function first(x,y){return function(a,b){return x(a,b)||y(a,b);};}
-  function byReceived(dir){return function(a,b){var x=receivedOf(a.meta),y=receivedOf(b.meta);return (!x)-(!y)||dir*x.localeCompare(y);};}
+  function byReceived(dir){return function(a,b){var x=receivedOn(a.meta),y=receivedOn(b.meta);return (!x)-(!y)||dir*x.localeCompare(y);};}
   function byId(a,b){return parseInt(a.id.slice(2),10)-parseInt(b.id.slice(2),10);}
   var lead=o.sort==='id'?byId:o.sort==='due'?first(byDue,byUrg):o.sort==='new'?byReceived(-1):o.sort==='old'?byReceived(1):first(byUrg,byDue);
   function cmp(a,b){return lead(a,b)||(prioRank(a.meta.priority)-prioRank(b.meta.priority))||(a.id<b.id?-1:a.id>b.id?1:0);}
@@ -621,8 +624,9 @@ function itemMatch(i,q,prjName){
 // quick add: parseQuick's result plus what the User chose -> {title, meta, description} for the new item
 function daysBetween(a,b){function t(s){var p=String(s).slice(0,10).split('-').map(Number);return Date.UTC(p[0],p[1]-1,p[2]);}return Math.round((t(b)-t(a))/86400000);}
 function urgForDue(due,today){var n=daysBetween(today,due);return n<=0?'today':(n<=7?'this week':(n<=14?'soon':'later'));}
-// overdue: open and due on a day before today, so one due today is not overdue yet, whatever its time
-function isOverdue(i,today){var d=String(i.meta['due-date']||'');return !i.done&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&daysBetween(today,d)<0;}
+// overdue: open and due on a day before today, so one due today is not overdue yet, whatever its time. A due date that is no day in
+// the calendar is no due date.
+function isOverdue(i,today){var d=String(i.meta['due-date']||'');return !i.done&&realDay(d)&&daysBetween(today,d)<0;}
 // Snooze: the new due date is today plus the step in days, a Saturday or Sunday moved to the Monday, keeping the old due date's
 // time of day. due and the result are one value, as dueOf gives it and setDue takes it.
 function snooze(due,days,today){var p=String(today).slice(0,10).split('-').map(Number),d=new Date(Date.UTC(p[0],p[1]-1,p[2]+days));
@@ -782,7 +786,7 @@ function acceptEvents(it,people,today){var k=it.meta.interaction;
   var from=proposedRaisers(it),main=k==='none'?[]:creditsFor(people,contactsOf(it));
   var linked=k==='none'&&from?namesIn(it,'raised-by').filter(function(n){return from.indexOf(n)<0;}):[];
   var rest=creditsFor(people,linked.concat(namesIn(it,'people-involved'),namesIn(it,'waiting-on'))).filter(function(id){return main.indexOf(id)<0;});
-  return eventsFor(main,k,it.id,dayOf(receivedOf(it.meta))||today).concat(eventsFor(rest,'linked',it.id,today));}
+  return eventsFor(main,k,it.id,dayOf(receivedOn(it.meta))||today).concat(eventsFor(rest,'linked',it.id,today));}
 // Acknowledging a Comment on an Item: news is a comment, credited to its sender, else as contactsOf has it; a change of waiting-on is linked for
 // the new one, and one to people-involved for each it added who is still there.
 // A Comment from the calendar, the User or an Agent is nothing.
@@ -895,7 +899,7 @@ var D = { core: {
   VERSION: VERSION, FORMAT: FORMAT, OLDEST_FORMAT: OLDEST_FORMAT, URG: URG, URG_ORDER: URG_ORDER, TYPES: TYPES, TYPE_NAME: TYPE_NAME,
   STATUS: STATUS, STATUS_LABEL: STATUS_LABEL, PRIORITIES: PRIORITIES, PRIORITY_LABEL: PRIORITY_LABEL,
   prioRank: prioRank, ol: ol, nl: nl, CHANGES_HEAD: CHANGES_HEAD, parse: parse, serSub: serSub, dueOf: dueOf,
-  setDue: setDue, receivedOf: receivedOf, serItem: serItem, ITEM_RANK: ITEM_RANK, PERSON_RANK: PERSON_RANK,
+  setDue: setDue, receivedOf: receivedOf, receivedOn: receivedOn, serItem: serItem, ITEM_RANK: ITEM_RANK, PERSON_RANK: PERSON_RANK,
   ENT_RANK: ENT_RANK, placeSub: placeSub, descOf: descOf, cleanText: cleanText, setDesc: setDesc,
   commentsOf: commentsOf, toAck: toAck, addComment: addComment, CHANGE_FIELDS: CHANGE_FIELDS,
   fieldChange: fieldChange, changeUndo: changeUndo, serialize: serialize, changesOf: changesOf,

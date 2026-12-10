@@ -103,7 +103,9 @@ var DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 var DOWL = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 var MONL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-function isDay(s) { return /^\d{4}-\d{2}-\d{2}/.test(String(s || '')); }
+// whether s starts with a day in the calendar: YYYY-MM-DD, perhaps with a time after it. One in that shape that is no real day, such as
+// 2027-02-31, is no day, so it is never read as the day it would roll over to.
+function isDay(s) { s = String(s || ''); return /^\d{4}-\d{2}-\d{2}/.test(s) && realDay(s.slice(0, 10)); }
 function pd(s) { var p = String(s).slice(0, 10).split('-').map(Number); return new Date(p[0], p[1] - 1, p[2]); }
 function addDays(s, n) { var d = pd(s); d.setDate(d.getDate() + n); return ymd(d); }
 function addWorkdays(s, n) { return workdaysFrom(s, n, hoursSet()); }
@@ -197,9 +199,9 @@ function isWaiting(i) { return i.meta.status === 'waiting'; }
 function isNext(i) { return whereOf(i.id) === 'open' && !isWaiting(i) && i.meta.type !== 'fyi'; }
 function nextList() { return openList().filter(isNext); }
 // the Done Items, the newest first, as the Done View lists them
-function doneList() { return S.m.done.items.slice().sort(function (a, b) { return String(b.meta['done-date'] || '').localeCompare(String(a.meta['done-date'] || '')) || (a.id < b.id ? 1 : -1); }); }
+function doneList() { var on = function (i) { var d = i.meta['done-date']; return isDay(d) ? d : ''; }; return S.m.done.items.slice().sort(function (a, b) { return on(b).localeCompare(on(a)) || (a.id < b.id ? 1 : -1); }); }
 function inboxList() {
-  return S.m.inbox.items.slice().sort(function (a, b) { var x = receivedOf(a.meta) || '9999', y = receivedOf(b.meta) || '9999'; return x < y ? -1 : (x > y ? 1 : (a.id < b.id ? -1 : 1)); });
+  return S.m.inbox.items.slice().sort(function (a, b) { var x = receivedOn(a.meta) || '9999', y = receivedOn(b.meta) || '9999'; return x < y ? -1 : (x > y ? 1 : (a.id < b.id ? -1 : 1)); });
 }
 function openBlockers(i) { return depList(i).filter(function (d) { return whereOf(d) === 'open'; }); }
 function dependsOn(a, b, seen) {
@@ -468,14 +470,13 @@ function parseQuick(text, typeOverride) {
       out.time = pad2(h) + ':' + (mm ? mm[1] : '00');
       continue;
     }
-    if (/^\d{4}-\d{2}-\d{2}$/.test(t)) { out.date = t; continue; }
+    // a date that is no day in the calendar, such as 2027-02-31 or 31 feb, stays as words of the title
+    if (/^\d{4}-\d{2}-\d{2}$/.test(t) && realDay(t)) { out.date = t; continue; }
     if (/^\d{1,2}$/.test(t) && toks[k + 1] && mons.indexOf(toks[k + 1].toLowerCase().slice(0, 3)) >= 0 && /^[a-z]+$/i.test(toks[k + 1])) {
-      var mo = mons.indexOf(toks[k + 1].toLowerCase().slice(0, 3)), y = new Date().getFullYear();
+      var mo = mons.indexOf(toks[k + 1].toLowerCase().slice(0, 3)), y = parseInt(today, 10);
       var cand = y + '-' + pad2(mo + 1) + '-' + pad2(parseInt(t, 10));
       if (dd(cand) < -60) cand = (y + 1) + cand.slice(4);
-      out.date = cand;
-      k++;
-      continue;
+      if (realDay(cand)) { out.date = cand; k++; continue; }
     }
     out.words.push(t);
   }
@@ -562,8 +563,11 @@ function evSpan(ev) {
   if (!m['end-datetime']) return fmtDT(s) + (to ? ' to ' + fmt(e) : '');
   return fmtDT(s) + ' to ' + (to ? fmtDT(e) : timeOf(e));
 }
+// how far away an Event is, in words; nothing for one on no day in the calendar
 function evAway(ev) {
-  var s = evStart(ev), n = isDay(s) ? dd(s) : 0, last = isDay(s) ? dd(evLastDay(ev)) : 0;
+  var s = evStart(ev);
+  if (!isDay(s)) return '';
+  var n = dd(s), last = dd(evLastDay(ev));
   return last < 0 ? (last === -1 ? 'yesterday' : -last + ' days ago') : relDays(Math.max(n, 0));
 }
 function evBefore(a, b) { var x = evStart(a), y = evStart(b); return x < y ? -1 : x > y ? 1 : a.id < b.id ? -1 : 1; }
@@ -605,7 +609,9 @@ function calendarDays() {
 // when an Item or Event is, as a row says it: "Tomorrow 10:00"
 function dayLabel(x) {
   if (kindOf(x.id) !== 'EV') return when(x).label;
-  var s = evStart(x), n = dd(s), t = timeOf(s);
+  var s = evStart(x);
+  if (!isDay(s)) return fmt(s);
+  var n = dd(s), t = timeOf(s);
   if (evRunning(x)) return evTimes(x);
   return (n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : fmt(s)) + (t ? ' ' + t : '');
 }

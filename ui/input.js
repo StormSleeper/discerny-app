@@ -763,11 +763,22 @@ function fallbackCopy(text) {
 
 /* ===================== field changes (committed when you leave the field) ===================== */
 function linesOf(v) { return String(v || '').split(/[\r\n\u2028\u2029\u0085]/).map(function (s) { return s.trim(); }).filter(Boolean); }
+function restoreDue(el, id) {
+  var back = function () {
+    var i = D.model.item(id);
+    if (!i) return;
+    if (el.validity.badInput) el.value = String(i.meta['due-date'] || '');
+    else if (!el.value && i.meta['due-date']) D.ops.setItemDue(id, '', i.meta['due-time'] || ''); // every part emptied: no change comes for that
+  };
+  if (document.activeElement === el) el.addEventListener('blur', back, { once: true }); else back();
+}
 function same(a, b) { return a.length === b.length && a.every(function (x, k) { return x === b[k]; }); }
 var CH = {
   done: function (el) { var id = did(el), had = document.activeElement === el, nb = rowNear(rowOf(id, rowFrom(el, id))); toggleDone(id); if (had && nb) D.render.focusLater(rowSel(nb.k) + ' input[type="checkbox"], ' + rowFocus(nb.k)); },
   title: function (el) { var id = did(el), i = D.model.item(id), v = D.model.cleanTitle(el.value); if (!i) return; if (!v) { D.model.forceClear(el.id); D.render.render(); return; } if (v !== i.title) D.ops.commit(D.ops.OPS.title(id, v)); },
-  due: function (el) { var id = did(el), i = D.model.item(id); if (i) D.ops.setItemDue(id, el.value, i.meta['due-time'] || ''); },
+  // A date the field can't take, such as 31/02/2027 or one half typed, comes as '' with badInput: the file is left alone. Once the User
+  // leaves the field, one still holding it shows the saved date again, and one emptied clears the due date.
+  due: function (el) { var id = did(el), i = D.model.item(id); if (!i) return; if (el.validity && el.validity.badInput) { restoreDue(el, id); return; } D.ops.setItemDue(id, el.value, i.meta['due-time'] || ''); },
   'due-time': function (el) { var id = did(el), i = D.model.item(id); if (!i) return; var d = i.meta['due-date'] || ''; if (!D.model.isDay(d)) { if (!el.value) return; d = D.model.todayStr(); } D.ops.setItemDue(id, d, el.value); },
   urg: function (el) { D.ops.patch(did(el), { urgency: el.value }); },
   p: function (el) { D.ops.patch(did(el), { priority: el.value }); },

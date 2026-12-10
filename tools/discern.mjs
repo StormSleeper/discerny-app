@@ -245,6 +245,22 @@ function toInstant(v, zone) {
   fail(`${s} has no time zone: give it with Z or an offset, or as {"dateTime": ..., "timeZone": ...}`);
 }
 function local(d, tz) { const p = parts(d.getTime(), tz); return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`; }
+// A local date and time as the Format writes it, YYYY-MM-DD HH:MM: a day in the calendar, at an hour from 00 to 23.
+function isDateTime(v) { v = String(v); return C.realDay(v.slice(0, 10)) && /^ ([01]\d|2[0-3]):[0-5]\d$/.test(v.slice(10)); }
+// Why a date in its shape won't be written: it is no day in the calendar, such as 2027-02-31, which a Date would roll on to 3 March.
+const notADay = (k, v) => `${k} "${v}" is not a day in the calendar: write a real date as YYYY-MM-DD`;
+// What check says of a date field it can't read: one in its shape whose date is no day in the calendar says so, in the words
+// change and add use; any other gives the shape to write.
+function dateFault(where, k, v, shape) {
+  const inShape = new RegExp(`^${shape.replace(/[YMDH]/g, '\\d')}$`).test(v);
+  return inShape && !C.realDay(v.slice(0, 10)) ? `${where} has ${k} "${v}", which is not a day in the calendar: write a real date as ${shape}` : `${where} has ${k} "${v}": write ${shape}`;
+}
+// Why a received-datetime a feed gives won't be written, or '' when it can be: a local YYYY-MM-DD HH:MM must be a real one,
+// and an ISO time, or the dateTime of a {dateTime, timeZone}, must fall on a real day. One with no date at the start is left for toInstant to refuse.
+function unrealReceived(v) {
+  const s = String(v && typeof v === 'object' ? v.dateTime : v), real = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(s) ? isDateTime(s) : !/^\d{4}-\d{2}-\d{2}/.test(s) || C.realDay(s.slice(0, 10));
+  return real ? '' : `received-datetime "${s}" is not a real date and time: give the message time, ISO with Z, or YYYY-MM-DD HH:MM`;
+}
 
 // ---------------------------------------------------------------- FEEDS.md
 function parseFeeds(text) {
@@ -901,6 +917,7 @@ CMD.change = function () {
   const ofPeople = kind !== 'P' && C.ITEM_PEOPLE.includes(field), adding = field === 'people-involved' ? [...new Set(csv(to))] : [];
   const sender = ofPeople ? '' : senderId(OPT.sender, P);
   if (field === 'due-date' && !/^\d{4}-\d{2}-\d{2}$/.test(to)) fail('--to for due-date must be YYYY-MM-DD; a time goes in due-time');
+  if (field === 'due-date' && !C.realDay(to)) fail(`--to for due-date is "${to}", which is not a day in the calendar: write a real date as YYYY-MM-DD`);
   if (field === 'due-time' && to && !/^\d{2}:\d{2}$/.test(to)) fail('--to for due-time must be HH:MM, or "" to clear it');
   if (field === 'status') {
     to = to.toLowerCase();
@@ -968,6 +985,7 @@ CMD.add = function () {
     if (!C.PRIORITIES.includes(d.priority)) e(`priority must be one of ${C.PRIORITIES.join(', ')}`);
     if (!C.PROPOSAL_INTERACTIONS.includes(d.interaction)) e(`interaction must be one of ${C.PROPOSAL_INTERACTIONS.join(', ')}: what it counts as, when the user accepts it, for whoever raised it`);
     if (dueDate && !/^\d{4}-\d{2}-\d{2}$/.test(dueDate)) e('due-date must be YYYY-MM-DD; a time goes in due-time');
+    else if (dueDate && !C.realDay(dueDate)) e(notADay('due-date', dueDate));
     if (dueTime && !/^\d{2}:\d{2}$/.test(dueTime)) e('due-time must be HH:MM');
     if (dueTime && !dueDate) e('due-time goes only beside a due-date');
     if (d.status && !['waiting', 'in progress'].includes(d.status)) e('status must be waiting or in progress, or left out for to do');
@@ -993,7 +1011,9 @@ CMD.add = function () {
     });
     // received-datetime is the message time, ISO with Z or an offset, or a local YYYY-MM-DD HH:MM in the user's time zone
     let received = d['received-datetime'] || '';
-    if (received && !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(received)) received = local(toInstant(received), tz);
+    const unreal = received && unrealReceived(received);
+    if (unreal) e(unreal);
+    else if (received && !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(received)) received = local(toInstant(received), tz);
     if (!received) {
       if (d.derived) received = local(now, tz);
       else e('give received-datetime (the message time, ISO with Z), or derived: true for an item made from a schedule');
@@ -1050,7 +1070,8 @@ CMD.propose = function () {
     if (!why) e('why is required: one line saying what the feed showed');
     let when = '';
     const ev = r['event-date'], got = r['received-datetime'];
-    if (ev) { if (!/^\d{4}-\d{2}-\d{2}$/.test(ev)) e('event-date must be YYYY-MM-DD'); else when = `event-date: ${ev}`; }
+    if (ev) { if (!/^\d{4}-\d{2}-\d{2}$/.test(ev)) e('event-date must be YYYY-MM-DD'); else if (!C.realDay(ev)) e(notADay('event-date', ev)); else when = `event-date: ${ev}`; }
+    else if (got && unrealReceived(got)) e(unrealReceived(got));
     else if (got) when = `received-datetime: ${/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(got) ? got : local(toInstant(got), tz)}`;
     else e('give received-datetime (the message time, ISO with Z), or event-date for a horizon feed');
     const tail = [`feed: ${feed}`, when];
@@ -1731,6 +1752,9 @@ CMD.check = function () {
     else oneOf(where, it.meta, 'type', C.TYPES); oneOf(where, it.meta, 'urgency', C.URG_ORDER); oneOf(where, it.meta, 'priority', C.PRIORITIES);
     oneOf(where, it.meta, 'status', ['waiting', 'in progress']);
     oneOf(where, it.meta, 'interaction', C.PROPOSAL_INTERACTIONS);
+    // its dates: each in its shape, and a day in the calendar (2027-02-31 is in the shape but no day)
+    [['due-date', 'YYYY-MM-DD', C.realDay], ['done-date', 'YYYY-MM-DD', C.realDay], ['received-date', 'YYYY-MM-DD', C.realDay], ['received-datetime', 'YYYY-MM-DD HH:MM', isDateTime]]
+      .forEach(([k, shape, ok]) => { if (it.meta[k] !== undefined && !ok(it.meta[k])) errors.push(dateFault(where, k, it.meta[k], shape)); });
     if (it.meta['due-time'] && !it.meta['due-date']) warnings.push(`${where}: due-time goes only beside a due-date`);
     // a Prep task's two durations; the Event's fields don't belong here
     if (it.meta['organiser-email'] !== undefined) warnings.push(`${where}: organiser-email goes only on an Event`);
@@ -1756,7 +1780,7 @@ CMD.check = function () {
     if (!C.evStart(ev)) errors.push(`${where} has no start-datetime or start-date`);
     else if (timed && x['start-date'] !== undefined) errors.push(`${where} has both start-datetime and start-date: an all-day event has only start-date`);
     const bad = ['start', 'end'].flatMap(k => [[`${k}-datetime`, 'YYYY-MM-DD HH:MM', isDateTime], [`${k}-date`, 'YYYY-MM-DD', C.realDay]]).filter(([k, , ok]) => x[k] && !ok(x[k]));
-    bad.forEach(([k, shape]) => errors.push(`${where} has ${k} "${x[k]}": write ${shape}`));
+    bad.forEach(([k, shape]) => errors.push(dateFault(where, k, x[k], shape)));
     if (x[timed ? 'end-date' : 'end-datetime'] !== undefined) warnings.push(`${where} has ${timed ? 'start-datetime with end-date' : 'start-date with end-datetime'}: give both a time or neither`);
     else if (!bad.length && C.evEnd(ev) < C.evStart(ev).slice(0, C.evEnd(ev).length)) warnings.push(`${where} ends before it starts`);
     subLines(f, ev.id, ev);
@@ -1767,7 +1791,6 @@ CMD.check = function () {
     if (!n) errors.push(`${CALENDAR_FILE} has no <!-- next-id: N --> counter`);
     else if (+n < next) errors.push(`${CALENDAR_FILE} next-id is ${n} but EV-${String(next - 1).padStart(4, '0')} exists: raise it to ${next}`);
   }
-  function isDateTime(v) { return C.realDay(v.slice(0, 10)) && /^ ([01]\d|2[0-3]):[0-5]\d$/.test(v.slice(10)); }
   // Sub-lines the parser doesn't know, such as a note: or my: line from before Descriptions and Comments, and Comments without their fields.
   function subLines(f, id, x) {
     const kind = String(id).split('-')[0];

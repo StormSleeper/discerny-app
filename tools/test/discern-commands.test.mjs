@@ -101,6 +101,33 @@ test('every helper command that reads JSON refuses an old key with exit 1, and w
   assert.deepEqual(snapshot(d), before);
 });
 
+test('add refuses a draft with an impossible due-date or received-datetime, says why in that draft\'s error, and writes nothing', () => {
+  const d = folder(), before = snapshot(d);
+  // month 13, day 45, 31 February, and 29 February in a year that isn't a leap year
+  const impossible = ['2026-13-01', '2026-12-45', '2027-02-31', '2027-02-29'];
+  for (const [o, said] of [
+    ...impossible.map(x => [{ 'due-date': x }, new RegExp(`due-date "${x}" is not a day in the calendar`)]),
+    ...impossible.map(x => [{ 'received-datetime': `${x} 09:00` }, new RegExp(`received-datetime "${x} 09:00" is not a real date and time`)]),
+    ...impossible.map(x => [{ 'received-datetime': `${x}T10:00:00Z` }, new RegExp(`received-datetime "${x}T10:00:00Z" is not a real date and time`)]),
+    [{ 'received-datetime': '2026-10-24 24:00' }, /received-datetime "2026-10-24 24:00" is not a real date and time/],
+    // a wall-clock time in a named zone, as a calendar gives it
+    ...impossible.map(x => [{ 'received-datetime': { dateTime: `${x}T10:00:00`, timeZone: 'Europe/London' } }, new RegExp(`received-datetime "${x}T10:00:00" is not a real date and time`)]),
+  ]) {
+    const r = run(d, ['add', 'outlook-mail'], [draft({ 'feed-keys': ['mail|Fine'] }), draft(o)]);
+    assert.equal(r.code, 1, `${JSON.stringify(o)}: ${r.out}`);
+    assert.match(r.json.error, /^nothing was written\. draft 1 \(Review the supplier sampling plan\): /);
+    assert.match(r.json.error, said);
+    assert.doesNotMatch(r.json.error, /draft 0/);
+  }
+  assert.deepEqual(snapshot(d), before);
+  const ok = run(d, ['add', 'outlook-mail', '--dry-run'], [draft({ 'due-date': '2028-02-29', 'received-datetime': '2028-02-29T09:00:00Z' })]);
+  assert.equal(ok.code, 0, ok.out);
+  assert.match(ok.json.would_add[0], /due-date: 2028-02-29; received-datetime: 2028-02-29 09:00;/);
+  const zoned = run(d, ['add', 'outlook-mail', '--dry-run'], [draft({ 'received-datetime': { dateTime: '2028-02-29T09:00:00', timeZone: 'Europe/London' } })]);
+  assert.equal(zoned.code, 0, zoned.out);
+  assert.match(zoned.json.would_add[0], /received-datetime: 2028-02-29 09:00;/);
+});
+
 test('add refuses a Meeting: an Event comes from the calendar, and work for one is a Task', () => {
   const d = folder(), before = snapshot(d);
   for (const type of ['meeting', 'Meeting']) {
