@@ -414,14 +414,12 @@ function needsReply(invite, it) {
   if (!['accepted', 'tentative', 'declined', 'reply'].includes(invite)) return false;
   return !!it.asks || (invite === 'declined' && !(it.invited > 4)) || (invite === 'tentative' && !!it['new-time']);
 }
-// When a reply to an invitation is due: a day after it was received, in the user's time zone, moving a
-// Saturday or Sunday to the Monday at the same time, and never after the Meeting starts. Bank holidays are ignored.
-function replyDue(received, start, tz) {
-  const l = local(toInstant(received), tz);
-  const next = new Date(Date.UTC(+l.slice(0, 4), +l.slice(5, 7) - 1, +l.slice(8, 10) + 1));
-  const wd = next.getUTCDay();
-  if (wd === 6 || wd === 0) next.setUTCDate(next.getUTCDate() + (wd === 6 ? 2 : 1));
-  const due = next.toISOString().slice(0, 10) + l.slice(10);
+// When a reply to an invitation is due: the next of the user's working days (through the same count as
+// "Coming up") after the day it was received, in the user's time zone, at the same time, and never after the Meeting starts.
+// Bank holidays are ignored.
+function replyDue(received, start, tz, hours) {
+  const l = local(toInstant(received), tz), day = l.slice(0, 10);
+  const due = C.workdaysFrom(day, 1, hours) + l.slice(10);
   const starts = start ? local(toInstant(start), tz) : '';
   return starts && starts < due ? starts : due;
 }
@@ -654,7 +652,7 @@ CMD.local = function () {
 };
 
 CMD.match = function () {
-  const items = stdinJson(), recs = loadIndex(), tz = timezone(), P = people(), u = userRecord(P);
+  const items = stdinJson(), recs = loadIndex(), tz = timezone(), hours = C.workingHours(settings().values), P = people(), u = userRecord(P);
   refuseOldKeys('match', items, 'item');
   const at = local(nowDate(), tz), starts = ev => ev.meta.status !== 'cancelled' && C.evStart(ev) > at ? C.evStart(ev) : '';
   const meetings = new Map(eventsOf(CALENDAR_FILE, CALENDAR_ARCHIVE).filter(({ ev }) => ev.meta.kind === 'meeting').map(({ ev, f }) => [ev.id, f === CALENDAR_FILE ? starts(ev) : null]));
@@ -681,7 +679,7 @@ CMD.match = function () {
       if (n.notice) r.notice = n.notice;
       if (it['meeting-date']) r.refs.push(calRef(it['meeting-date'], n.subject));
       const invite = String(it.invite || n.notice || '').toLowerCase().replace('canceled', 'cancelled');
-      if (invite) res = needsReply(invite, it) ? { outcome: 'reply', ids: [], title: `Reply to ${r.who || it['sender-name']}: ${n.subject}`, ...dueFields(replyDue(it.when, it['meeting-start'], tz)) } : { outcome: 'drop', ids: [] };
+      if (invite) res = needsReply(invite, it) ? { outcome: 'reply', ids: [], title: `Reply to ${r.who || it['sender-name']}: ${n.subject}`, ...dueFields(replyDue(it.when, it['meeting-start'], tz, hours)) } : { outcome: 'drop', ids: [] };
       else {
         res = matchMail(c, recs);
         if (!res && it['meeting-date']) res = matchExact(r.refs[1], recs);

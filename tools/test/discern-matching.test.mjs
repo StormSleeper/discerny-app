@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   folder, run, read, snapshot, event, calendar, tracked, meeting, events, NOTHING, eventBlock, focus, block,
-  draft, m, EV,
+  draft, m, EV, withSettings,
 } from './discern-setup.mjs';
 
 test('mail matching: short subjects, ambiguity, notices, waiting and replies (E1-E6)', () => {
@@ -178,11 +178,36 @@ test('a decline whose event the agent could not find, a tentative proposing a ne
   for (const k of ['tent', 'acc', 'req', 'upd']) assert.equal(by[k].outcome, 'drop', k);
 });
 
-test('a reply Task due on a Saturday or Sunday is due on the Monday at the same time instead', () => {
-  const dec = when => ({ key: when, scheme: 'mail', subject: 'Declined: Goods-in walkthrough', sender: 'meera.ilangovan@pennywhistle.example', when, invited: 3 });
-  const r = run(folder(), ['match'], [dec('2026-10-15T12:00:00Z'), dec('2026-10-16T12:00:00Z'), dec('2026-10-17T08:30:00Z')]);
+// A decline for a small Meeting, received at `when`: a reply Task. 2026-10-15 is a Thursday, and the Example's time zone is an hour ahead of UTC.
+const decline = when => ({ key: when, scheme: 'mail', subject: 'Declined: Goods-in walkthrough', sender: 'meera.ilangovan@pennywhistle.example', when, invited: 3 });
+const dues = r => r.json.map(x => `${x['due-date']} ${x['due-time']}`);
+const NO_FRIDAY = '[working-hours]\nmonday = "09:00-17:30"\ntuesday = "09:00-17:30"\nwednesday = "09:00-17:30"\nthursday = "09:00-17:30"\n';
+const MON_SAT = '[working-hours]\nmonday = "09:00-17:30"\ntuesday = "09:00-17:30"\nwednesday = "09:00-17:30"\nthursday = "09:00-17:30"\nfriday = "09:00-17:30"\nsaturday = "09:00-17:30"\n';
+
+test('a reply Task is due the next working day by [working-hours], at the same time: with none set, Monday to Friday', () => {
+  const r = run(folder(), ['match'], [decline('2026-10-15T12:00:00Z'), decline('2026-10-16T12:00:00Z'), decline('2026-10-17T08:30:00Z')]);
   assert.equal(r.code, 0, r.out);
-  assert.deepEqual(r.json.map(x => `${x['due-date']} ${x['due-time']}`), ['2026-10-16 13:00', '2026-10-19 13:00', '2026-10-19 09:30']);
+  assert.deepEqual(dues(r), ['2026-10-16 13:00', '2026-10-19 13:00', '2026-10-19 09:30']);
+});
+
+test('a reply Task for a User whose Friday is off is due on the Monday, not the Friday', () => {
+  const r = run(withSettings(folder(), NO_FRIDAY), ['match'], [decline('2026-10-14T12:00:00Z'), decline('2026-10-15T12:00:00Z')]);
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(dues(r), ['2026-10-15 13:00', '2026-10-19 13:00']);
+});
+
+test('a reply Task for a User who works Saturdays can be due on a Saturday, and their Sunday is still off', () => {
+  const r = run(withSettings(folder(), MON_SAT), ['match'], [decline('2026-10-16T12:00:00Z'), decline('2026-10-17T08:30:00Z')]);
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(dues(r), ['2026-10-17 13:00', '2026-10-19 09:30']);
+});
+
+test('a reply Task for a User whose Friday is off is still due at the Meeting\'s start when that comes first', () => {
+  const r = run(withSettings(folder(), NO_FRIDAY), ['match'], [
+    { ...decline('2026-10-15T12:00:00Z'), 'meeting-start': { dateTime: '2026-10-16T08:00:00', timeZone: 'UTC' } },
+  ]);
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(dues(r), ['2026-10-16 09:00']);
 });
 
 test('a reply Task is due at the Meeting\'s start when the Meeting starts before the day is up', () => {

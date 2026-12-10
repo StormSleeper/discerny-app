@@ -1263,7 +1263,7 @@ function duePatch(v) { var m = {}; setDue(m, v); return { 'due-date': m['due-dat
 function snoozeItem(id, days) {
   var i = D.model.item(id);
   if (!i || !D.model.canSnooze(i) || !days) return;
-  var was = dueOf(i.meta), due = snooze(was, days, D.model.todayStr());
+  var was = dueOf(i.meta), today = D.model.todayStr(), hours = D.model.hoursSet(), due = snooze(was, days, today, hours);
   S.snoozeFor = null;
   patch(id, duePatch(due), 'Snoozed ' + id + ' to ' + D.model.fmtDT(due) + '.', OPS.meta(id, duePatch(was)));
 }

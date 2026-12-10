@@ -3,7 +3,7 @@
 // tools/discern.mjs and the parser tests load this file by itself and pick out its top-level names, so they stay
 // globals, unwrapped, and other concerns may call them bare. It also creates the one global namespace, D.
 'use strict';
-var VERSION='0.5.0.20'; // the app's version; tools/discern.mjs reads it from here
+var VERSION='0.5.0.21'; // the app's version; tools/discern.mjs reads it from here
 var FORMAT='0.5.0.8'; // the Format version this app reads and writes: the newest folder in migrations/, next while one is unlanded, or 0.1.0.0 while there are none
 var OLDEST_FORMAT='0.4.0.2'; // the oldest Format an Upgrade can start from: an older folder is upgraded with Release v0.4.0.11 first
 // An Item's field values as the files write them, and the words the page shows for them
@@ -627,12 +627,11 @@ function urgForDue(due,today){var n=daysBetween(today,due);return n<=0?'today':(
 // overdue: open and due on a day before today, so one due today is not overdue yet, whatever its time. A due date that is no day in
 // the calendar is no due date.
 function isOverdue(i,today){var d=String(i.meta['due-date']||'');return !i.done&&realDay(d)&&daysBetween(today,d)<0;}
-// Snooze: the new due date is today plus the step in days, a Saturday or Sunday moved to the Monday, keeping the old due date's
-// time of day. due and the result are one value, as dueOf gives it and setDue takes it.
-function snooze(due,days,today){var p=String(today).slice(0,10).split('-').map(Number),d=new Date(Date.UTC(p[0],p[1]-1,p[2]+days));
-  var w=d.getUTCDay();if(w===6||w===0)d.setUTCDate(d.getUTCDate()+(w===6?2:1));
+// Snooze: the new due date is today plus the step in calendar days, moved on to the next working day by hours when it is a day off,
+// keeping the old due date's time of day. due and the result are one value, as dueOf gives it and setDue takes it.
+function snooze(due,days,today,hours){var d=shiftDay(today,days);if(!isWorkday(d,hours))d=workdaysFrom(d,1,hours);
   var t=/^\d{4}-\d{2}-\d{2} (\d{2}:\d{2})/.exec(String(due||''));
-  return d.toISOString().slice(0,10)+(t?' '+t[1]:'');}
+  return d+(t?' '+t[1]:'');}
 // q.ty is a type as TYPES or TYPE_NAME has it, and q.p a priority as PRIORITIES has it, or 1, 2 or 3 for high, medium or low
 function quickItem(q,o){
   var due=q.date?q.date+(q.time?' '+q.time:''):'',type=String(q.ty||'task').toLowerCase();

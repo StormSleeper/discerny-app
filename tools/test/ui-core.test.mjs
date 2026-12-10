@@ -353,15 +353,36 @@ test('snooze counts its step from today, not from the old due date, and keeps th
   assert.equal(C.snooze('2026-10-15 14:30', 1, '2026-10-20'), '2026-10-21 14:30');
 });
 
-test('a snooze that lands on a Saturday or Sunday moves to the Monday', () => {
+test('a snooze that lands on a day off by [working-hours] moves to the next working day; with no hours, Monday to Friday', () => {
   assert.equal(C.snooze('2026-10-20 09:00', 3, '2026-10-22'), '2026-10-26 09:00'); // Thursday + 3 = Sunday
   assert.equal(C.snooze('2026-10-20 09:00', 1, '2026-10-23'), '2026-10-26 09:00'); // Friday + 1 = Saturday
+  const monFri = C.workingHours(C.readSettings('').values);
+  assert.equal(C.snooze('2026-10-20 09:00', 1, '2026-10-23', monFri), '2026-10-26 09:00');
 });
 
-test('a snooze from a weekend day counts from that day, and a due date with no time stays without one', () => {
+test('a snooze from a day off counts from that day, and a due date with no time stays without one', () => {
   assert.equal(C.snooze('2026-10-20 09:00', 1, '2026-10-24'), '2026-10-26 09:00'); // Saturday + 1 = Sunday
   assert.equal(C.snooze('2026-10-20', 7, '2026-10-25'), '2026-11-02'); // Sunday + 1 week = Sunday
   assert.equal(C.snooze('2026-10-20', 28, '2026-10-24'), '2026-11-23'); // Saturday + 4 weeks = Saturday, across the clock change
+});
+
+const MON_THU_TOML = '[working-hours]\nmonday = "09:00-17:30"\ntuesday = "09:00-17:30"\nwednesday = "09:00-17:30"\nthursday = "09:00-17:30"\n';
+
+test('a snooze for a User whose Friday is off skips the Friday and lands on the Monday', () => {
+  const hours = C.workingHours(C.readSettings(MON_THU_TOML).values);
+  assert.equal(C.snooze('2026-10-20 14:30', 1, '2026-10-22', hours), '2026-10-26 14:30'); // Thursday + 1 = Friday
+  assert.equal(C.snooze('2026-10-20 14:30', 1, '2026-10-21', hours), '2026-10-22 14:30'); // Wednesday + 1 = Thursday
+});
+
+test('a snooze for a User who works Saturdays can land on a Saturday, and keeps the time of day', () => {
+  const hours = C.workingHours(C.readSettings(MON_THU_TOML + 'friday = "09:00-17:30"\nsaturday = "10:00-13:00"\n').values);
+  assert.equal(C.snooze('2026-10-20 14:30', 1, '2026-10-23', hours), '2026-10-24 14:30'); // Friday + 1 = Saturday
+  assert.equal(C.snooze('2026-10-20', 3, '2026-10-22', hours), '2026-10-26'); // Thursday + 3 = Sunday, still off
+});
+
+test('a snooze with [working-hours] naming no working day uses Monday to Friday', () => {
+  const hours = C.workingHours(C.readSettings('[working-hours]\n').values);
+  assert.equal(C.snooze('2026-10-20', 1, '2026-10-23', hours), '2026-10-26'); // Friday + 1 = Saturday
 });
 
 test('due-date and due-time read and write as one due value, the time only beside a date', () => {

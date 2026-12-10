@@ -757,7 +757,7 @@ function withData(D) {
 test('model offers its interface on D.model, and keeps the rest private', () => {
   const D = loadModel();
   assert.deepEqual(Object.keys(D), ['core', 'files', 'model']);
-  for (const n of ['S', 'SET', 'setSettings', 'pauseDays', 'searchAll', 'flatResults', 'ix', 'item', 'allItems', 'entsOf', 'inboxList', 'nextList', 'prjItems', 'scored', 'todayStr', 'whereOf', 'homeView', 'recOf', 'inboxCount', 'inboxSections', 'changeByLine', 'relOf', 'undosOf', 'CHANGE_WORD', 'changeVal', 'canSnooze', 'prjName', 'commentAt', 'personOf', 'entSnapshot', 'cur', 'panelOpen', 'isRail', 'isDrawer', 'forced', 'forceClear', 'lsSet', 'idNum', 'changesOn', 'CAL', 'fEntry', 'event', 'allEvents', 'isArchived', 'EV_WORD', 'isMeeting', 'evBefore', 'newEvents', 'canDelete', 'prepQuestions', 'prepOf', 'prepHint', 'durWords']) {
+  for (const n of ['S', 'SET', 'setSettings', 'pauseDays', 'searchAll', 'flatResults', 'ix', 'item', 'allItems', 'entsOf', 'inboxList', 'nextList', 'prjItems', 'scored', 'todayStr', 'whereOf', 'homeView', 'recOf', 'inboxCount', 'inboxSections', 'changeByLine', 'relOf', 'undosOf', 'CHANGE_WORD', 'changeVal', 'canSnooze', 'prjName', 'commentAt', 'personOf', 'entSnapshot', 'cur', 'panelOpen', 'isRail', 'isDrawer', 'forced', 'forceClear', 'lsSet', 'idNum', 'changesOn', 'CAL', 'fEntry', 'event', 'allEvents', 'isArchived', 'EV_WORD', 'isMeeting', 'evBefore', 'newEvents', 'canDelete', 'prepQuestions', 'prepOf', 'prepHint', 'durWords', 'hoursSet']) {
     assert.ok(n in D.model, n);
     assert.notEqual(D.model[n], undefined, n);
   }
@@ -3545,6 +3545,18 @@ test('done, snooze, merge, accept and dismiss do nothing on an Event, nor to the
   t.I.mergeItems('T-0001', 'EV-0002');
   assert.deepEqual([t.S.ver, t.S.toasts.length, t.D.core.evSerialize(t.S.m.calendar), t.D.model.whereOf('T-0001')], [before, said, text, 'open']);
   assert.match(t.D.views.vPanel(), /Supplier review/, 'its panel is as it was');
+});
+
+test('Snooze follows the folder\'s [working-hours]: a day off moves on to the next working day', () => {
+  const t = loadInput();
+  const today = t.D.model.todayStr(), shift = n => new Date(Date.parse(today + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+  const due = shift(3), day = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'][new Date(due + 'T00:00:00Z').getUTCDay()];
+  // the only working day is the weekday of today + 3, so a snooze of a day, onto a day off, lands there
+  t.D.model.setSettings(t.D.core.readSettings(`[working-hours]\n${day} = "09:00-17:30"\n`));
+  t.D.ops.setItemDue('T-0001', '2026-01-05', '10:30');
+  t.I.ACT.snooze(elWith({ 'data-id': 'T-0001', 'data-v': '1' }));
+  assert.match(t.D.core.serialize(t.S.m.tasks), new RegExp(`T-0001 Order the widgets \\{[^}]*due-date: ${due}; due-time: 10:30`));
+  assert.equal(t.S.toasts.at(-1).text, `Snoozed T-0001 to ${t.D.model.fmtDT(due + ' 10:30')}.`);
 });
 
 test('search finds an Event and opens it', () => {

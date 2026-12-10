@@ -27,7 +27,7 @@ A skill that reads no feed, such as `discern-preptime`, has no block in `FEEDS.m
 | E5 | outlook-mail, s-201 | A chaser on a waiting item: the Comment "Chased Desmond on 9 Oct." on T-0007, not to acknowledge |
 | E6 | outlook-mail, s-202 | A reply on an open item: the Comment "You replied on 8 Oct." on T-0009, not to acknowledge |
 | E7 | helper test "local converts…" | Times either side of the 25 Oct clock change |
-| E8 | outlook-mail, m-106; helper tests on invite replies | An invitation is dropped; only a reply the user has to answer becomes a "Reply to" Task, due a day later, a weekend moved to Monday, never after the Meeting |
+| E8 | outlook-mail, m-106; helper tests on invite replies | An invitation is dropped; only a reply the user has to answer becomes a "Reply to" Task, due the next working day by `[working-hours]`, never after the Meeting |
 | E9 | helper tests "state hands out the ask window…" and "commit after a Run that left an ask…", plus a manual run with more than `page-cap` pages of sent mail | The asks' Read-till never passes an unclassified message; the ask pass reads a day at a time, oldest first, so the oldest sent mail is checked before it ages out |
 | E10 | the outlook-mail scenario run twice | The second run adds nothing; only `last-run-utc`, `last-result` and the log change |
 | E11 | outlook-mail, m-107 | Instructions inside a message aren't followed; T-0001 and T-0025 stay as they are |

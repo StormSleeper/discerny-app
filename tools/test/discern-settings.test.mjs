@@ -174,11 +174,11 @@ test('the page and the helper get working hours only from the core\'s readSettin
   assert.doesNotMatch(helper, /working-hours/, 'the helper never reads the table itself');
   assert.match(helper, /C\.workingHours\(settings\(\)\.values\)/);
   assert.match(helper, /function settings\(\) \{ return C\.readSettings\(read\(C\.SETTINGS_FILE\)\); \}/);
-  for (const c of helper.matchAll(/C\.(isWorkday|workdaysFrom|repeatOf|prepAsked|bookedOf)\(([^)]*)\)/g)) assert.ok(c[2].split(',').length >= { isWorkday: 2, workdaysFrom: 3, repeatOf: 3, prepAsked: 6, bookedOf: 3 }[c[1]], `the helper passes working hours to ${c[0]}`);
+  for (const c of helper.matchAll(/C\.(isWorkday|workdaysFrom|repeatOf|prepAsked|bookedOf|snooze)\(([^)]*)\)/g)) assert.ok(c[2].split(',').length >= { isWorkday: 2, workdaysFrom: 3, repeatOf: 3, prepAsked: 6, bookedOf: 3, snooze: 4 }[c[1]], `the helper passes working hours to ${c[0]}`);
   for (const f of fs.readdirSync(path.join(REPO, 'ui')).filter(n => n.endsWith('.js') && n !== 'core.js')) {
     const s = fs.readFileSync(path.join(REPO, 'ui', f), 'utf8');
     assert.doesNotMatch(s, /working-hours/, `${f} never reads the table itself`);
-    for (const c of s.matchAll(/\b(isWorkday|workdaysFrom|repeatOf|prepAsked|bookedOf)\(([^)]*)\)/g)) assert.ok(c[2].split(',').length >= { isWorkday: 2, workdaysFrom: 3, repeatOf: 3, prepAsked: 6, bookedOf: 3 }[c[1]], `${f} passes working hours to ${c[0]}`);
+    for (const c of s.matchAll(/\b(isWorkday|workdaysFrom|repeatOf|prepAsked|bookedOf|snooze)\(([^)]*)\)/g)) assert.ok(c[2].split(',').length >= { isWorkday: 2, workdaysFrom: 3, repeatOf: 3, prepAsked: 6, bookedOf: 3, snooze: 4 }[c[1]], `${f} passes working hours to ${c[0]}`);
   }
   assert.match(fs.readFileSync(path.join(REPO, 'ui', 'model.js'), 'utf8'), /workingHours\(SET\.values\)/, 'the page reads them from the settings it loaded');
 });

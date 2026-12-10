@@ -795,7 +795,7 @@ D.model = {
   EDEF: EDEF, cap: cap,
   pad2: pad2, todayStr: todayStr, nowStamp: nowStamp, lsSet: lsSet, lsJson: lsJson,
   S: S,
-  get SET() { return SET; }, setSettings: setSettings, pauseDays: pauseDays, typesOf: typesOf,
+  get SET() { return SET; }, setSettings: setSettings, hoursSet: hoursSet, pauseDays: pauseDays, typesOf: typesOf,
   ANY: ANY, CAL: CAL, fItem: fItem, fEntry: fEntry, recIn: recIn, ALIAS: ALIAS, aliasNews: aliasNews, rid: rid, entIn: entIn, idNum: idNum,
   MONL: MONL, isDay: isDay, pd: pd, addDays: addDays, addWorkdays: addWorkdays, dd: dd, timeOf: timeOf, fmt: fmt,
   fmtY: fmtY, fmtLong: fmtLong, fmtDT: fmtDT, relDays: relDays, mondayOf: mondayOf, isoWeek: isoWeek, plural: plural,
