@@ -757,7 +757,7 @@ function withData(D) {
 test('model offers its interface on D.model, and keeps the rest private', () => {
   const D = loadModel();
   assert.deepEqual(Object.keys(D), ['core', 'files', 'model']);
-  for (const n of ['S', 'SET', 'setSettings', 'pauseDays', 'searchAll', 'flatResults', 'ix', 'item', 'allItems', 'entsOf', 'inboxList', 'nextList', 'prjItems', 'scored', 'todayStr', 'whereOf', 'homeView', 'recOf', 'inboxCount', 'changeByLine', 'relOf', 'undosOf', 'CHANGE_WORD', 'changeVal', 'canSnooze', 'prjName', 'commentAt', 'personOf', 'entSnapshot', 'cur', 'panelOpen', 'isRail', 'isDrawer', 'forced', 'forceClear', 'lsSet', 'idNum', 'changesOn', 'CAL', 'fEntry', 'event', 'allEvents', 'isArchived', 'EV_WORD', 'isMeeting', 'evBefore', 'newEvents', 'canDelete', 'prepQuestions', 'prepOf', 'prepHint', 'durWords']) {
+  for (const n of ['S', 'SET', 'setSettings', 'pauseDays', 'searchAll', 'flatResults', 'ix', 'item', 'allItems', 'entsOf', 'inboxList', 'nextList', 'prjItems', 'scored', 'todayStr', 'whereOf', 'homeView', 'recOf', 'inboxCount', 'inboxSections', 'changeByLine', 'relOf', 'undosOf', 'CHANGE_WORD', 'changeVal', 'canSnooze', 'prjName', 'commentAt', 'personOf', 'entSnapshot', 'cur', 'panelOpen', 'isRail', 'isDrawer', 'forced', 'forceClear', 'lsSet', 'idNum', 'changesOn', 'CAL', 'fEntry', 'event', 'allEvents', 'isArchived', 'EV_WORD', 'isMeeting', 'evBefore', 'newEvents', 'canDelete', 'prepQuestions', 'prepOf', 'prepHint', 'durWords']) {
     assert.ok(n in D.model, n);
     assert.notEqual(D.model[n], undefined, n);
   }
@@ -833,6 +833,35 @@ test('the helpers stranded in later sections work from state alone', () => {
   assert.equal(M.entSnapshot('PRJ-0001').id, 'PRJ-0001');
   M.forceClear('qa-in');
   assert.equal(M.forced.has('qa-in'), true);
+});
+
+test('the Inbox\'s sections come in the order the page shows them, and their lengths add up to the Inbox count', () => {
+  const M = withData(loadModel());
+  const secs = M.inboxSections();
+  assert.deepEqual(secs.map(s => s.key), ['triage', 'calnew', 'prep', 'acks', 'changes']);
+  assert.deepEqual(secs.map(s => s.list.length), [1, 0, 0, 1, 1]);
+  assert.equal(secs[0].list[0].id, 'T-0002');
+  assert.equal(M.inboxCount(), 3);
+});
+
+test('the Weekly review\'s first step counts everything waiting in the Inbox, as the sidebar does', () => {
+  const D = loadModel(), M = withData(D), S = M.S;
+  const step = () => M.reviewSteps().find(s => s.key === 'inbox');
+  assert.equal(step().help, 'Clarify, acknowledge or answer everything waiting in the Inbox.');
+  assert.equal(step().count, '3 waiting');
+  assert.equal(step().attention, true);
+  // no Proposals left, but one new comment still waits
+  S.m = { ...S.m, inbox: D.core.parse('# Inbox\n') };
+  assert.equal(M.inboxList().length, 0);
+  assert.equal(M.inboxCount(), 1);
+  assert.equal(step().count, '1 waiting');
+  assert.equal(step().tone, 'warn');
+  assert.equal(step().attention, true);
+  // nothing waits at all
+  S.m = { ...S.m, tasks: D.core.parse('# Tasks\n\n<!-- next-id: 3 -->\n- [ ] T-0001 Order the widgets {type: task}\n') };
+  assert.equal(M.inboxCount(), 0);
+  assert.equal(step().count, 'Clear');
+  assert.equal(step().tone, 'ok');
 });
 
 // ---------------------------------------------------------------- ops as it runs

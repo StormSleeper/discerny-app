@@ -175,7 +175,9 @@ function vPrepQuestion(ev) {
     D.views.bt('No', 'prep-no', { id: id, cls: 'sm', attrs: ' aria-label="No prep needed for ' + D.views.esc(title) + '"' }) + '<span class="id">' + id + '</span></div></div>';
 }
 function viewInbox() {
-  var l = D.model.inboxList(), cs = D.model.changeCards(), evs = D.model.newEvents(), ak = D.model.ackItems(), pq = D.model.prepQuestions(), r = D.model.lastRefresh();
+  var sec = {}, r = D.model.lastRefresh();
+  D.model.inboxSections().forEach(function (s) { sec[s.key] = s.list; });
+  var l = sec.triage, evs = sec.calnew, pq = sec.prep, ak = sec.acks, cs = sec.changes;
   var body = D.views.vSec('triage', 'To clarify', D.views.rowsOf(l), { hint: 'oldest first', empty: cs.length || ak.length || evs.length || pq.length ? 'No new items to clarify.' : 'Inbox zero. Nothing is waiting to be clarified.' });
   if (evs.length) body += D.views.vSec('calnew', 'New in your calendar', evs.map(vAckEntry), { hint: 'new, moved and cancelled meetings', link: evs.length > 1 ? D.views.bt('Acknowledge all', 'ev-ack-all', { cls: 'sm' }) : '' });
   if (pq.length) body += D.views.vSec('prep', 'Prepare for these meetings?', pq.map(vPrepQuestion), { hint: 'Prep required makes a task to book time for' });

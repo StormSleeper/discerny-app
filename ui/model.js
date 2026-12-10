@@ -512,7 +512,7 @@ function reviewState() {
 }
 function reviewSteps() {
   var rs = reviewState().done, open = openList();
-  var inbox = S.m.inbox.items.length;
+  var inbox = inboxCount();
   var overdue = open.filter(function (i) { return isOverdue(i, todayStr()) && i.meta.type !== 'fyi'; }).length;
   var dueToday = todayItems().length;
   var waiting = open.filter(isWaiting), long = waiting.filter(function (i) { return age(i) >= 14; }).length;
@@ -523,7 +523,7 @@ function reviewSteps() {
   var gp = activePeople().filter(function (p) { return gaps(p).length; }).length;
   var asks = S.m.asks.notes.length;
   var defs = [
-    ['inbox', 'Empty the inbox', 'Accept, correct or dismiss everything the agent proposed.', inbox ? inbox + ' to clarify' : 'Clear', inbox ? 'warn' : 'ok', 'Open Inbox', 'inbox'],
+    ['inbox', 'Empty the inbox', 'Clarify, acknowledge or answer everything waiting in the Inbox.', inbox ? inbox + ' waiting' : 'Clear', inbox ? 'warn' : 'ok', 'Open Inbox', 'inbox'],
     ['today', 'Deal with overdue items', 'Re-date anything that slipped. Nothing should stay overdue.', overdue ? overdue + ' overdue' : 'None overdue · ' + dueToday + ' due today', overdue ? 'danger' : 'ok', 'Open Today', 'today'],
     ['waiting', 'Chase what you are waiting for', 'Anything waiting more than two weeks probably needs a nudge.', waiting.length + ' waiting · ' + long + ' over 14 days', long ? 'warn' : 'ok', 'Open Waiting for', 'waiting'],
     ['projects', 'Give every project a next action', 'A project without a next action is stuck.', stuck ? plural(stuck, 'project') + ' without a next action' : 'All ' + active.length + ' have one', stuck ? 'danger' : 'ok', 'Open Projects', 'projects'],
@@ -542,7 +542,12 @@ function reviewSteps() {
 function inboxChanges() { return changesOf(S.m.inbox.post).filter(function (c) { return c.type; }); }
 function onInboxItem(c) { return c.type === 'involved' ? whereOf(c.item) === 'inbox' : c.type === 'relationship' && (whereOf(c.a) === 'inbox' || whereOf(c.b) === 'inbox'); }
 function changeCards() { return inboxChanges().filter(function (c) { return !onInboxItem(c); }); }
-function inboxCount() { return S.m.inbox.items.length + changeCards().length + newEvents().length + ackItems().length + prepQuestions().length; }
+// what waits in the Inbox, section by section, in the order the page shows them
+function inboxSections() {
+  return [['triage', inboxList()], ['calnew', newEvents()], ['prep', prepQuestions()], ['acks', ackItems()], ['changes', changeCards()]]
+    .map(function (x) { return { key: x[0], list: x[1] }; });
+}
+function inboxCount() { return inboxSections().reduce(function (n, s) { return n + s.list.length; }, 0); }
 // the Items and Records with Comments to acknowledge: news a Skill added, waiting in the Inbox under New comments until the User acknowledges it
 function ackItems() { return allItems().concat(S.m.people.people, entsOf('PRJ'), entsOf('SYS')).filter(function (x) { return commentsOf(x).some(toAck); }); }
 /* Events */
@@ -802,7 +807,7 @@ D.model = {
   textOf: textOf, suggestions: suggestions,
   cleanTitle: cleanTitle, cleanName: cleanName, parseQuick: parseQuick, TYPE_WORD: TYPE_WORD, QA_TYPES: QA_TYPES,
   counts: counts, reviewState: reviewState, reviewSteps: reviewSteps,
-  changeCards: changeCards, inboxCount: inboxCount, ackItems: ackItems, EV_WORD: EV_WORD, isMeeting: isMeeting, evSpan: evSpan, evAway: evAway, evBefore: evBefore, comingMeetings: comingMeetings, evDay: evDay, evTimes: evTimes, calendarEvents: calendarEvents, calendarDays: calendarDays, dayLabel: dayLabel, sortByDay: sortByDay, meetingsOn: meetingsOn, prjMeetings: prjMeetings, newEvents: newEvents, prepQuestions: prepQuestions, prepOf: prepOf, durWords: durWords, prepHint: prepHint, canDelete: canDelete, wasTask: wasTask, fromCalendar: fromCalendar, undosOf: undosOf,
+  changeCards: changeCards, inboxSections: inboxSections, inboxCount: inboxCount, ackItems: ackItems, EV_WORD: EV_WORD, isMeeting: isMeeting, evSpan: evSpan, evAway: evAway, evBefore: evBefore, comingMeetings: comingMeetings, evDay: evDay, evTimes: evTimes, calendarEvents: calendarEvents, calendarDays: calendarDays, dayLabel: dayLabel, sortByDay: sortByDay, meetingsOn: meetingsOn, prjMeetings: prjMeetings, newEvents: newEvents, prepQuestions: prepQuestions, prepOf: prepOf, durWords: durWords, prepHint: prepHint, canDelete: canDelete, wasTask: wasTask, fromCalendar: fromCalendar, undosOf: undosOf,
   changesOn: changesOn, changeByLine: changeByLine, relOf: relOf, CHANGE_WORD: CHANGE_WORD, changeVal: changeVal,
   canSnooze: canSnooze, prjName: prjName, cur: cur, recOf: recOf, commentAt: commentAt, personOf: personOf,
   entSnapshot: entSnapshot,
