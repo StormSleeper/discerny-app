@@ -45,6 +45,33 @@ function morphChildren(a, b) {
   while (cur) { var nx = cur.nextSibling; a.removeChild(cur); cur = nx; }
 }
 
+/* ===================== keeping the place: the rows in view stay put when rows above them come or go ===================== */
+// The morph moves the rows it keeps when those before them go, which the browser's own scroll anchoring doesn't follow, so a redraw
+// would leave the page where it was in pixels and the rows read slide up out of sight.
+// It holds on to what the morph keys, data-k, as it knows nothing of what a row is: a section or a row, whichever comes first.
+// The scrolled box is the page's main column, with its header stuck at the top.
+// a part of a pixel down is still the top
+function scroller() { var m = document.getElementById('main'); return m && m.scrollTop >= 1 ? m : null; }
+function viewTop(m) { var h = m.querySelector('.head'); return m.getBoundingClientRect().top + (h ? h.offsetHeight : 0); }
+// -> the first keyed element whose top is in view and those after it, with how far below the header its top is, or null at the top
+// of the page. Never the box that holds the whole page, which starts at the top whatever is in view
+function placeOf() {
+  var m = scroller();
+  if (!m) return null;
+  var top = viewTop(m), wrap = m.querySelector('.wrap'), els = Array.prototype.slice.call(m.querySelectorAll('[data-k]')), n, r;
+  for (n = 0; n < els.length; n++) { if (els[n] === wrap) continue; r = els[n].getBoundingClientRect(); if (r.height && r.top >= top - 1) break; }
+  return n < els.length ? { m: m, wrap: wrap, at: r.top - top, els: els.slice(n) } : null;
+}
+// puts the first of them still on the page where the first one was, when the page it is on is the same one
+function keepPlace(p) {
+  if (!p || !document.contains(p.m) || p.m.querySelector('.wrap') !== p.wrap) return;
+  var n = 0, r = null, d = 0;
+  for (; n < p.els.length && !r; n++) if (p.m.contains(p.els[n]) && p.els[n].getBoundingClientRect().height) r = p.els[n];
+  if (r) d = r.getBoundingClientRect().top - viewTop(p.m) - p.at;
+  // nothing moved: setting it anyway would stop a scroll the User is in the middle of
+  if (Math.abs(d) >= 1) p.m.scrollTop += d;
+}
+
 /* ===================== render ===================== */
 var renderQ = false;
 // The window's width, for layout: model reads it from S.width, as it can't ask the DOM.
@@ -61,7 +88,12 @@ function renderNow() {
   t.innerHTML = html;
   var ae = document.activeElement, ss = null, se = null;
   try { if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA') && typeof ae.selectionStart === 'number') { ss = ae.selectionStart; se = ae.selectionEnd; } } catch (e) { /* some inputs have no selection */ }
+  // only when the files changed: the page's own changes leave the scroll where it was, so the User sees what they did, as an Undo's row
+  var place = S.fromFiles ? placeOf() : null;
+  S.fromFiles = false;
   morphChildren(root, t.content);
+  // before afterDraw, so that a scroll asked for there, such as to a row or to today, wins
+  keepPlace(place);
   D.model.forced.clear();
   if (ae && ae !== document.body && document.activeElement !== ae) {
     if (document.contains(ae)) { ae.focus({ preventScroll: true }); try { if (ss != null) ae.setSelectionRange(ss, se); } catch (e) { /* ignore */ } }

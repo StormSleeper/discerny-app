@@ -31,7 +31,7 @@ function savedWb() {
   return w;
 }
 var S = {
-  m: null, ver: 0, ready: false, lost: false, moved: false, lastSync: 0, fresh: new Set(), folder: '',
+  m: null, ver: 0, ready: false, lost: false, moved: false, lastSync: 0, fresh: new Set(), fromFiles: false, folder: '',
   folderPath: '', folderErr: '', folderSugs: [], folderBusy: false,
   view: 'today', entity: null, sel: null, panel: false, tab: 'details',
   group: lsGet('discerny-group', 'project'), pf: 'all', pq: '', psort: 'name', pgroup: lsGet('discerny-pgroup', 'none'),

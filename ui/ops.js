@@ -1187,12 +1187,16 @@ function applyLoaded(m) {
   for (var i = 1; i < D.files.Q.jobs.length; i++) { var j = D.files.Q.jobs[i]; if (!j.sync) { try { j.fn(S.m); } catch (e) { /* replay best effort */ } } }
   S.ver++;
   if (before) {
-    var ids = new Set();
-    sigs(S.m).forEach(function (v, k) {
+    var ids = new Set(), after = sigs(S.m);
+    // what the files hold now, when it isn't what was there, redraws the page, which keeps the rows in view where they are
+    var changed = after.size !== before.size;
+    after.forEach(function (v, k) {
       if (before.get(k) === v) return;
+      changed = true;
       var id = /^(ask|log|draft|rel):/.test(k) ? k.split(':')[1] : k;
       if (id && D.model.labelOf(id) !== null) ids.add(id);
     });
+    if (changed) S.fromFiles = true;
     if (ids.size) {
       ids.forEach(function (id) { S.fresh.add(id); });
       toastShow('Updated from your files: ' + ids.size + (ids.size === 1 ? ' item changed.' : ' items changed.'));
