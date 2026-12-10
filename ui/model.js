@@ -196,6 +196,8 @@ function openList() { return S.m.tasks.items; }
 function isWaiting(i) { return i.meta.status === 'waiting'; }
 function isNext(i) { return whereOf(i.id) === 'open' && !isWaiting(i) && i.meta.type !== 'fyi'; }
 function nextList() { return openList().filter(isNext); }
+// the Done Items, the newest first, as the Done View lists them
+function doneList() { return S.m.done.items.slice().sort(function (a, b) { return String(b.meta['done-date'] || '').localeCompare(String(a.meta['done-date'] || '')) || (a.id < b.id ? 1 : -1); }); }
 function inboxList() {
   return S.m.inbox.items.slice().sort(function (a, b) { var x = receivedOf(a.meta) || '9999', y = receivedOf(b.meta) || '9999'; return x < y ? -1 : (x > y ? 1 : (a.id < b.id ? -1 : 1)); });
 }
@@ -795,7 +797,7 @@ D.model = {
   asksFor: asksFor, draftsFor: draftsFor, logFor: logFor, kidsOf: kidsOf, blocksOf: blocksOf, draftId: draftId,
   labelOf: labelOf, KIND_WORD: KIND_WORD, exists: exists,
   firstLine: firstLine, wordsOf: wordsOf, srcOf: srcOf, subsOf: subsOf, linksOf: linksOf, safeUrl: safeUrl,
-  allItems: allItems, openList: openList, isWaiting: isWaiting, isNext: isNext, nextList: nextList,
+  allItems: allItems, openList: openList, isWaiting: isWaiting, isNext: isNext, nextList: nextList, doneList: doneList,
   inboxList: inboxList, openBlockers: openBlockers, dependsOn: dependsOn, age: age, listName: listName,
   homeView: homeView, srcKind: srcKind, reEsc: reEsc, waitTitle: waitTitle, short: short, clip: clip, allTags: allTags,
   waitingOn: waitingOn, personName: personName, when: when, urgFor: urgFor, sortItems: sortItems, sortByDue: sortByDue,

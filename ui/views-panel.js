@@ -217,8 +217,12 @@ function vOrigin(x) {
   return src.length ? '<section data-k="sec-ctx">' + src.map(function (t) { return '<div class="ctx src">Origin: ' + D.views.esc(t) + '</div>'; }).join('') + '</section>' : '';
 }
 function noteWith(k, cls, text, btn) { return '<div class="note' + cls + '" data-k="' + k + '" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><span style="flex:1">' + text + '</span>' + btn + '</div>'; }
-// for a Link to something that isn't on the View it named
-function vOffView(x) { return D.links.nav.offView === x.id ? noteWith('note-off-view', ' warn', x.id + ' isn’t on this View.', D.views.bt('Go to ' + D.views.navName(D.model.homeView(x)), 'home-view', { id: x.id, cls: 'sm' })) : ''; }
+// for an Item or Event that has no row on the View it opened on. Its own View has already done all it can to show the row, so there it offers no View
+function vOffView(x) {
+  if (D.links.nav.offView !== x.id) return '';
+  var home = D.model.homeView(x);
+  return noteWith('note-off-view', ' warn', x.id + ' isn’t on this View.', S.view === home ? '' : D.views.bt('Go to ' + D.views.navName(home), 'home-view', { id: x.id, cls: 'sm' }));
+}
 function panelTask(i) {
   var id = i.id, w = D.model.whereOf(id), inbox = w === 'inbox', done = w === 'done';
   var due = dueOf(i.meta), got = receivedOf(i.meta), rels = D.model.relsOf(id), deps = depList(i), blocks = D.model.blocksOf(id), asks = D.model.asksFor(id);

@@ -326,7 +326,7 @@ function vMore(n) {
   return rest > 0 ? '<div class="toolbar">' + D.views.bt('Show ' + Math.min(60, rest) + ' more', 'done-more') + '<span class="hint">' + rest + ' older not shown</span></div>' : '';
 }
 function viewDone() {
-  var list = S.m.done.items.slice().sort(function (a, b) { return String(b.meta['done-date'] || '').localeCompare(String(a.meta['done-date'] || '')) || (a.id < b.id ? 1 : -1); });
+  var list = D.model.doneList();
   var mon = D.model.mondayOf(D.model.todayStr()), last = D.model.addDays(mon, -7), groups = [], idx = {};
   list.slice(0, S.doneLimit).forEach(function (i) {
     var d = i.meta['done-date'] || '', k;

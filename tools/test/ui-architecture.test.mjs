@@ -3798,6 +3798,154 @@ test('a Link to an old archived Event loads the archive as far as its row', () =
   assert.ok(ids(t.D.views.viewFor().body).includes('EV-0070'));
 });
 
+// The page with one Next action, in Widgets and tagged Lab, beside a second project, and Next actions filtered as nf says.
+const onNext = ({ nf = {}, hash = '' } = {}) => {
+  const t = loadInput({ hash, store: { 'discerny-next': JSON.stringify(nf) } }), C = t.D.core;
+  t.S.m.tasks = C.parse('# Tasks\n\n<!-- next-id: 9 -->\n- [ ] T-0001 Order the widgets {type: task; projects: PRJ-0001; tags: Lab}\n');
+  t.S.m.projects = C.eParse('# Projects\n\n- Widgets {id: PRJ-0001; type: project; status: active}\n- Other {id: PRJ-0002; type: project; status: active}\n');
+  t.S.ver++;
+  return t;
+};
+
+test('Go to Next actions clears the project and tag filters that hide the Item, and keeps those that don\'t', () => {
+  for (const [nf, after] of [
+    [{ prj: 'PRJ-0002', tag: '' }, { prj: '', tag: '' }],
+    [{ prj: '', tag: 'Audit' }, { prj: '', tag: '' }],
+    [{ prj: 'PRJ-0001', tag: 'Audit' }, { prj: 'PRJ-0001', tag: '' }],
+    [{ prj: 'PRJ-0002', tag: 'Lab' }, { prj: '', tag: 'Lab' }],
+    [{ prj: 'PRJ-0001', tag: 'Lab' }, { prj: 'PRJ-0001', tag: 'Lab' }],
+  ]) {
+    const t = onNext({ nf });
+    t.I.select('T-0001');
+    t.I.ACT['home-view'](elWith({ 'data-id': 'T-0001' }));
+    assert.deepEqual([t.S.view, t.S.sel, { ...t.S.nf }], ['next', 'T-0001', after], JSON.stringify(nf));
+    assert.ok(ids(t.D.views.viewFor().body).includes('T-0001'), JSON.stringify(nf));
+    assert.equal(t.D.links.nav.offView, null);
+  }
+});
+
+test('a Link to a Next action, bare or naming Next actions with filters that hide it, shows its row', () => {
+  for (const hash of ['#/T-0001', '#/next-actions/T-0001?project=PRJ-0002', '#/next-actions/T-0001?project=PRJ-0001&tag=Audit', '#/next-actions/T-0001?tag=Audit']) {
+    const t = onNext({ hash, nf: { prj: 'PRJ-0002', tag: 'Audit' } });
+    t.I.land();
+    assert.deepEqual([t.S.view, t.S.sel], ['next', 'T-0001'], hash);
+    assert.ok(ids(t.D.views.viewFor().body).includes('T-0001'), hash);
+    assert.equal(t.D.links.nav.offView, null, hash);
+  }
+  const t = onNext({ hash: '#/next-actions/T-0001?project=PRJ-0001' });
+  t.I.land();
+  assert.equal(t.S.nf.prj, 'PRJ-0001', 'a filter that doesn\'t hide it stays');
+});
+
+// The page with 130 Done Items, the newest first, so T-0070 is 61st.
+const onDone = (o) => {
+  const t = loadInput(o);
+  t.S.m.tasks = t.D.core.parse('# Tasks\n');
+  t.S.m.done = t.D.core.parse('# Done\n\n' + Array.from({ length: 130 }, (_, k) => '- [x] T-' + String(k + 1).padStart(4, '0') + ' Old {type: task; done-date: ' + t.D.model.addDays('2026-01-01', k) + '}\n').join(''));
+  t.S.ver++;
+  return t;
+};
+
+test('a Link to an old Done Item, bare or naming Done, loads Done as far as its row, as Go to Done does', () => {
+  for (const hash of ['#/T-0070', '#/done/T-0070']) {
+    const t = onDone({ hash });
+    t.I.land();
+    assert.deepEqual([t.S.view, t.S.sel, t.S.doneLimit], ['done', 'T-0070', 120], hash);
+    assert.ok(ids(t.D.views.viewFor().body).includes('T-0070'), hash);
+    assert.equal(t.D.links.nav.offView, null, hash);
+  }
+  const t = onDone();
+  t.I.select('T-0001');
+  t.I.ACT['home-view'](elWith({ 'data-id': 'T-0001' }));
+  assert.deepEqual([t.S.view, t.S.doneLimit], ['done', 180]);
+  assert.ok(ids(t.D.views.viewFor().body).includes('T-0001'));
+  const n = onDone({ hash: '#/T-0130' });
+  n.I.land();
+  assert.equal(n.S.doneLimit, 60, 'one of the newest 60 loads no more');
+});
+
+test('when the Item\'s own View still shows no row for it, the notice says so, with no button to the View it is on', () => {
+  const panel = (t) => { t.S.ver++; return t.D.views.vPanel(); };
+  for (const hash of ['#/T-0001', '#/next-actions/T-0001']) {
+    const t = onNext({ hash });
+    t.D.model.nextList = () => [];
+    t.I.land();
+    assert.deepEqual([t.S.view, t.S.sel, t.D.links.nav.offView], ['next', 'T-0001', 'T-0001'], hash);
+    const p = panel(t);
+    assert.match(p, /T-0001 isn’t on this View\./, hash);
+    assert.doesNotMatch(p, /data-act="home-view"/, hash);
+  }
+  const t = onNext();
+  t.D.model.nextList = () => [];
+  t.I.select('T-0001');
+  t.I.ACT['home-view'](elWith({ 'data-id': 'T-0001' }));
+  assert.equal(t.D.links.nav.offView, 'T-0001', 'Go to Next actions says so too');
+  const off = onNext({ hash: '#/today/T-0001' });
+  off.I.land();
+  assert.match(panel(off), /data-act="home-view" data-id="T-0001"[^>]*>Go to Next actions</, 'on another View it still offers its own');
+});
+
+test('opening an Item on its own View any other way, as search or Ctrl K does, shows its row or says it has none', () => {
+  const t = onNext({ hash: '#/next-actions' });
+  t.I.land();
+  Object.assign(t.S.nf, { prj: 'PRJ-0002', tag: 'Audit' });
+  t.I.select('T-0001');
+  assert.deepEqual({ ...t.S.nf }, { prj: '', tag: '' });
+  assert.ok(ids(t.D.views.viewFor().body).includes('T-0001'));
+  assert.equal(t.D.links.nav.offView, null);
+  const n = onNext({ hash: '#/next-actions' });
+  n.D.model.nextList = () => [];
+  n.I.land();
+  n.I.goAny('T-0001');
+  assert.equal(n.D.links.nav.offView, 'T-0001');
+  n.S.ver++;
+  assert.match(n.D.views.vPanel(), /T-0001 isn’t on this View\./);
+});
+
+test('a filter cleared to show an Item\'s row is saved, as the User clearing it would be', () => {
+  const t = onNext({ nf: { prj: 'PRJ-0002', tag: 'Lab' } });
+  t.I.select('T-0001');
+  t.I.ACT['home-view'](elWith({ 'data-id': 'T-0001' }));
+  assert.deepEqual(JSON.parse(t.store['discerny-next']), { prj: '', tag: 'Lab' });
+  const c = onCalendar({ hash: '#/calendar/EV-0002?kind=personal' });
+  c.I.land();
+  assert.equal(JSON.parse(c.store['discerny-calendar']).kind, '');
+});
+
+test('a Project filter on a Project that is gone is cleared when it hides an Item in another Project too', () => {
+  const t = onNext({ nf: { prj: 'PRJ-0009', tag: '' } });
+  t.S.m.tasks = t.D.core.parse('# Tasks\n\n<!-- next-id: 9 -->\n- [ ] T-0001 Order the widgets {type: task; projects: PRJ-0001, PRJ-0009}\n');
+  t.S.ver++;
+  t.S.group = 'project';
+  t.I.select('T-0001');
+  t.I.ACT['home-view'](elWith({ 'data-id': 'T-0001' }));
+  assert.equal(t.S.nf.prj, '');
+  assert.ok(ids(t.D.views.viewFor().body).includes('T-0001'));
+  assert.equal(t.D.links.nav.offView, null);
+});
+
+test('a Link naming the Calendar with a filter that hides the Event drops it and shows the row', () => {
+  for (const hash of ['#/calendar/EV-0002?kind=personal', '#/calendar/EV-0002?project=PRJ-0001']) {
+    const t = onCalendar({ hash });
+    t.I.land();
+    assert.deepEqual([t.S.view, t.S.sel, t.S.cf.kind, t.S.cf.prj], ['calendar', 'EV-0002', '', ''], hash);
+    assert.ok(ids(t.D.views.viewFor().body).includes('EV-0002'), hash);
+    assert.equal(t.D.links.nav.offView, null, hash);
+    assert.equal(t.draw().at(-1), '.main [data-k="r-EV-0002"]', hash);
+  }
+});
+
+test('on the Calendar, the notice for an Event with no row there offers no Go to Calendar', () => {
+  const t = onCalendar({ hash: '#/calendar/EV-0002' });
+  t.D.views.viewCalendar = () => ({ title: 'Calendar', body: '' });
+  t.I.land();
+  assert.deepEqual([t.S.view, t.D.links.nav.offView], ['calendar', 'EV-0002']);
+  t.S.ver++;
+  const p = t.D.views.vPanel();
+  assert.match(p, /EV-0002 isn’t on this View\./);
+  assert.doesNotMatch(p, /data-act="home-view"/);
+});
+
 test('a Link that changes the filters while the Calendar View is showing goes to today', () => {
   const t = onCalendar({ hash: '#/calendar?kind=focus' });
   t.I.land();

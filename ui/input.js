@@ -35,8 +35,10 @@ async function poll() {
 }
 
 /* ===================== the Next actions, Calendar and All items filters ===================== */
-function setNf(p) { Object.assign(S.nf, p); D.model.lsSet('discerny-next', JSON.stringify(S.nf)); D.render.render(); }
-function setCf(p) { Object.assign(S.cf, p); D.model.lsSet('discerny-calendar', JSON.stringify(S.cf)); calScroll = true; D.render.render(); }
+function setNf(p) { saveNf(p); D.render.render(); }
+function setCf(p) { saveCf(p); calScroll = true; D.render.render(); }
+function saveNf(p) { Object.assign(S.nf, p); D.model.lsSet('discerny-next', JSON.stringify(S.nf)); }
+function saveCf(p) { Object.assign(S.cf, p); D.model.lsSet('discerny-calendar', JSON.stringify(S.cf)); }
 function setWb(p) { for (var k in p) S.wb[k] = p[k]; D.model.lsSet('discerny-wb', JSON.stringify(S.wb)); D.render.render(); }
 
 /* ===================== acting on a Link ===================== */
@@ -65,16 +67,16 @@ function linkTarget(id) {
 // an Item or an Event: what a View lists in rows and opens over itself, where a Record has a page
 function inRows(id) { var k = kindOf(id); return k === 'T' || k === 'EV'; }
 function homeOf(id) { return D.model.homeView(D.model.item(id) || D.model.event(id)); }
-// a View's own rows hold what is on it. The Item's home View counts whatever it shows: Done loads only some of its Items.
+// a View's own rows hold what is on it, the Item's own View included
 function onThisView(id) {
   var b = D.views.viewFor().body;
-  return S.view === homeOf(id) || b.indexOf('data-row="' + id + '"') >= 0 || b.indexOf('data-k="ack-' + id + '"') >= 0;
+  return b.indexOf('data-row="' + id + '"') >= 0 || b.indexOf('data-k="ack-' + id + '"') >= 0;
 }
 function openLink(link, state) {
   var parts = link.split('/'), it = (parts[1] || '').toUpperCase(), bare = parts[0].toUpperCase(), tab, to;
   if (!it && /^(T|EV)-\d+$/.test(bare)) {
     to = linkTarget(bare);
-    if (to) { go(homeOf(to)); tab = openState(state, true); calendarTo(to); select(to, { tab: tab }); }
+    if (to) { go(homeOf(to)); tab = openState(state, true); showRow(to); select(to, { tab: tab }); }
     else { go('today'); D.ops.toastShow(bare + ' isn’t in this Data folder, so here’s Today.'); openState(state, true); }
     return;
   }
@@ -83,17 +85,29 @@ function openLink(link, state) {
   if (!it) return;
   to = linkTarget(it);
   if (!to) { D.ops.toastShow(it + ' isn’t in this Data folder.'); return; }
-  calendarTo(to);
+  showRow(to);
   select(to, { tab: tab });
   if (named && !onThisView(to)) D.links.nav.offView = to;
 }
 // where the Event is in the list the Calendar View would have it on, -1 when a filter hides it
 function calendarAt(id) { return D.model.calendarEvents(D.model.isArchived(id)).map(function (e) { return e.id; }).indexOf(id); }
-// on the Calendar View, shows the Event where it is: among the rest, or in the archive, loading that as far as its row
-function calendarTo(id) {
-  if (S.view !== 'calendar' || kindOf(id) !== 'EV') return;
-  S.calOld = D.model.isArchived(id); S.scrollRow = 'r-' + id;
-  if (S.calOld) S.doneLimit = Math.max(S.doneLimit, 60 * Math.ceil((calendarAt(id) + 1) / 60));
+// on the Item's or Event's own View, shows its row and scrolls to it: clears the filters that hide it, saved as the User's own
+// clearing is, and loads Done or the archive as far as it. An Event is among the rest or in the archive, wherever it is.
+function showRow(id) {
+  if (S.view !== homeOf(id)) return;
+  var i = D.model.item(id) || D.model.event(id), loadTo = function (n) { S.doneLimit = Math.max(S.doneLimit, 60 * Math.ceil((n + 1) / 60)); };
+  if (S.view === 'calendar') {
+    if (calendarAt(id) < 0) saveCf({ kind: '', prj: '' });
+    S.calOld = D.model.isArchived(id); S.scrollRow = 'r-' + id;
+    if (S.calOld) loadTo(calendarAt(id));
+  } else if (S.view === 'next') {
+    // what Next actions draws with these filters, so a filter the row's grouping hides it under counts as hiding it
+    var nf = { prj: S.nf.prj, tag: S.nf.tag }, shows = function (p) { Object.assign(S.nf, nf, p); var on = onThisView(id); Object.assign(S.nf, nf); return on; };
+    if (shows({})) return;
+    if (shows({ prj: '' })) saveNf({ prj: '' });
+    else if (shows({ tag: '' })) saveNf({ tag: '' });
+    else if (shows({ prj: '', tag: '' })) saveNf({ prj: '', tag: '' });
+  } else if (S.view === 'done') { loadTo(D.model.doneList().indexOf(i)); S.scrollRow = 'r-' + id; }
 }
 // -> whether the View the Link names is the one that opened
 function openView(link) {
@@ -146,14 +160,19 @@ function goAny(id) {
 }
 function select(id, o) {
   o = o || {};
+  // opened on its own View, however it opened, it gets its row there, or the notice says it has none. A Link and Go to the View
+  // have already shown and scrolled to it
+  var off = S.sel !== id && inRows(id) && !o.move && S.view === homeOf(id) && !onThisView(id);
   if (S.sel !== id) {
     if (!D.links.nav.landing && !o.move && inRows(id)) D.links.nav.linkPush = true;
     D.links.nav.offView = null;
+    if (off) showRow(id);
     S.tab = o.tab || 'details';
     S.subDraft = ''; S.cmtDraft = ''; S.cmtEdit = null; S.tagDraft = ''; S.waitFor = null; S.newPrj = ''; S.sysQ = ''; S.linkQ = ''; S.dismissFor = null; S.dupFor = null; S.mergeFor = null; S.mergeQ = ''; S.confirm = null; S.editAsk = null; S.linkLabel = ''; S.linkUrl = ''; S.linkMode = 'related';
   } else if (o.tab) S.tab = o.tab;
   S.sel = id; S.panel = true; D.links.nav.autoOpen = null;
   if (inRows(id)) S.cur = rowOf(id, o.row);
+  if (off && !onThisView(id)) D.links.nav.offView = id;
   S.fresh.delete(id);
   if (o.focus === false) D.render.render();
   else D.render.focusLater(o.focus || '#panel-top');
@@ -520,8 +539,7 @@ var ACT = {
   'home-view': function (el) {
     var id = did(el);
     go(homeOf(id));
-    if (S.view === 'calendar' && calendarAt(id) < 0) Object.assign(S.cf, { kind: '', prj: '' });
-    calendarTo(id); select(id);
+    showRow(id); select(id);
   },
   person: function (el) { if (did(el)) go('person', did(el)); },
   ent: function (el) { goAny(did(el)); },
