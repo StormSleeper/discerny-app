@@ -1213,7 +1213,9 @@ function applyAliasNews() {
       S.ver++;
     }
     if (S.sel === from) S.sel = to;
-    if (S.cur === from) S.cur = to;
+    // the cursor holds a row's key, which ends in its ID, or a change card's, whose parts after c- are split by |
+    if (S.cur && S.cur.slice(-from.length - 1) === '-' + from) S.cur = S.cur.slice(0, -from.length) + to;
+    else if (S.cur && S.cur.indexOf('c-') === 0) S.cur = S.cur.split('|').map(function (x) { return x === from ? to : x; }).join('|');
     if (S.entity === from) S.entity = to;
     if (S.composer[from] != null) { S.composer[to] = S.composer[from]; delete S.composer[from]; }
     if (S.fresh.has(from)) { S.fresh.delete(from); S.fresh.add(to); }

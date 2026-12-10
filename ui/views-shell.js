@@ -103,12 +103,20 @@ function prepBadge(ev) {
   var p = D.model.isMeeting(ev) ? D.model.prepOf(ev) : null;
   return p ? badge('Prep ' + p.task.id + ' · ' + prepBooked(p), p.full || p.done ? 'ok' : 'info') : '';
 }
+/* The cursor goes by row, as an Item or Event can have a row in more than one section: S.cur holds the row's key, its data-k,
+   which ends in the row's ID. The open Item's rows are marked too: only the one under the cursor, or all of them when the cursor
+   is on none. -> { sel, cur } for the row k that opens id */
+function rowMarks(k, id) {
+  var cur = S.cur === k, curOnIt = !!S.cur && !!id && S.cur.slice(-id.length - 1) === '-' + id;
+  if (!id) return { sel: false, cur: cur };
+  return { sel: S.panel && S.sel === id && (cur || !curOnIt), cur: cur };
+}
 function vEvRow(ev, o) {
-  var id = ev.id, meta = projectsLine(ev, o), names = peopleOn(ev).filter(function (n) { return n !== o.hidePerson; }), sel = S.sel === id && S.panel;
+  var id = ev.id, meta = projectsLine(ev, o), names = peopleOn(ev).filter(function (n) { return n !== o.hidePerson; }), mk = rowMarks('r-' + id, id), sel = mk.sel;
   var off = o.calendar && (ev.meta.status === 'cancelled' || ev.meta.response === 'declined');
   if (names.length) meta.push(names.join(', '));
   var badges = (S.fresh.has(id) ? badge('Updated', 'info') : '') + evBadges(ev, o.calendar) + (o.calendar ? prepBadge(ev) : '') + agentBadges(id);
-  return '<div class="row' + (off ? ' off' : '') + (sel ? ' sel' : '') + (S.cur === id ? ' cur' : '') + '" data-k="r-' + id + '" data-row="' + id + '"><div class="lead"><span class="pip grey" aria-hidden="true"></span></div>' +
+  return '<div class="row' + (off ? ' off' : '') + (sel ? ' sel' : '') + (mk.cur ? ' cur' : '') + '" data-k="r-' + id + '" data-row="' + id + '"><div class="lead"><span class="pip grey" aria-hidden="true"></span></div>' +
     '<div class="body"><button type="button" class="t" data-act="open" data-id="' + id + '"' + (sel ? ' aria-current="true"' : '') + '>' + typeIc(ev) + (o.timeFirst ? '<span class="tm">' + esc(D.model.evTimes(ev)) + '</span>' : '') + esc(ev.title) + '</button>' +
     (meta.length ? '<div class="meta">' + esc(meta.join(' · ')) + '</div>' : '') + (D.model.firstLine(ev) ? '<div class="sum">' + esc(D.model.clip(D.model.firstLine(ev), 140)) + '</div>' : '') + '</div>' +
     '<div class="right">' + badges + (o.hideWhen ? '' : '<span class="b when">' + esc(D.model.dayLabel(ev)) + '</span>') + '<span class="id">' + id + '</span></div></div>';
@@ -148,8 +156,8 @@ function vRow(i, o) {
   else if (!done && o.waiting && waiting) acts = bt('Chase', 'chase', { id: i.id, cls: 'sm' }) + bt('Got it', 'gotit', { id: i.id, cls: 'sm' });
   else if (fyi) acts = bt('Acknowledge', 'ack', { id: i.id, cls: 'sm' }) + bt('Make it a task', 'maketask', { id: i.id, cls: 'sm quiet' });
   var reasons = inbox && S.dismissFor === i.id && S.dismissAt !== 'panel' ? vReasons(i.id) : (o.snooze && S.snoozeFor === i.id && D.model.canSnooze(i) ? '<div class="reasons">' + vSnooze(i.id) + lk('Cancel', 'snooze-cancel') + '</div>' : '');
-  var sel = S.sel === i.id && S.panel;
-  return '<div class="row' + (sel ? ' sel' : '') + (S.cur === i.id ? ' cur' : '') + (done ? ' done' : '') + '" data-k="r-' + i.id + '" data-row="' + i.id + '">' +
+  var mk = rowMarks('r-' + i.id, i.id), sel = mk.sel;
+  return '<div class="row' + (sel ? ' sel' : '') + (mk.cur ? ' cur' : '') + (done ? ' done' : '') + '" data-k="r-' + i.id + '" data-row="' + i.id + '">' +
     '<div class="lead">' + lead + '</div>' +
     '<div class="body"><button type="button" class="t" data-act="open" data-id="' + i.id + '"' + (sel ? ' aria-current="true"' : '') + '>' + typeIc(i) + (time ? '<span class="tm">' + time + '</span>' : '') + esc(title) + '</button>' +
     (meta.length ? '<div class="meta">' + esc(meta.join(' · ')) + '</div>' : '') +
@@ -367,7 +375,7 @@ function page() { return S.ready && S.m ? vApp() : vGate(); }
 
 D.views = {
   page: page, esc: esc, badge: badge, slug: slug, dv: dv, bt: bt, lk: lk, opts: opts, pressed: pressed, ic: ic,
-  linkA: linkA, typeIc: typeIc, projectsLine: projectsLine, vRow: vRow, doneBtn: doneBtn, vSnooze: vSnooze, vPrepEstimates: vPrepEstimates, prepBooked: prepBooked, bookedWords: bookedWords, vReasons: vReasons, vSec: vSec, rowsOf: rowsOf,
+  linkA: linkA, typeIc: typeIc, projectsLine: projectsLine, rowMarks: rowMarks, vRow: vRow, doneBtn: doneBtn, vSnooze: vSnooze, vPrepEstimates: vPrepEstimates, prepBooked: prepBooked, bookedWords: bookedWords, vReasons: vReasons, vSec: vSec, rowsOf: rowsOf,
   navName: navName, viewFor: viewFor
 };
 })();

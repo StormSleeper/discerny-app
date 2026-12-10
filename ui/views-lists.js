@@ -82,11 +82,11 @@ function newsBadge(ev, cs) {
   return cs.some(function (c) { return fieldChange(c) && D.model.fromCalendar(ev, c); }) ? D.views.badge('Moved', 'warn') : '';
 }
 function vAckEntry(x) {
-  var id = recId(x), ev = kindOf(id) === 'EV', sel = ev && S.sel === id && S.panel, title = x.id ? x.title : x.name, cs = byTime(commentsOf(x).filter(toAck)), undos = D.model.undosOf(x), acts = '';
+  var id = recId(x), ev = kindOf(id) === 'EV', mk = D.views.rowMarks('ack-' + id, id), sel = mk.sel, title = x.id ? x.title : x.name, cs = byTime(commentsOf(x).filter(toAck)), undos = D.model.undosOf(x), acts = '';
   var done = !!x.id && !ev && D.model.whereOf(id) !== 'done' && cs.some(function (c) { return c.f.suggests === 'done'; });
   undos.forEach(function (u) { acts += D.views.bt(undos.length > 1 ? 'Undo ' + (D.model.CHANGE_WORD[u.field] || u.field).toLowerCase() : 'Undo', 'chg-undo', { id: id, v: u.field, cls: 'sm', attrs: ' aria-label="Undo the ' + D.views.esc((D.model.CHANGE_WORD[u.field] || u.field).toLowerCase()) + ' change: ' + D.views.esc(D.model.clip(title, 60)) + '"' }); });
   if (done) acts += D.views.bt('Mark done', 'cmt-done', { id: id, cls: 'sm', attrs: ' aria-label="Mark done: ' + D.views.esc(D.model.clip(title, 60)) + '"' });
-  return '<div class="row chg' + (sel ? ' sel' : '') + (ev && S.cur === id ? ' cur' : '') + '" data-k="ack-' + id + '"' + (ev ? ' data-row="' + id + '"' : '') + '><div class="lead"><span class="pip" aria-hidden="true"></span></div><div class="body">' +
+  return '<div class="row chg' + (sel ? ' sel' : '') + (mk.cur ? ' cur' : '') + '" data-k="ack-' + id + '" data-row="' + id + '"><div class="lead"><span class="pip" aria-hidden="true"></span></div><div class="body">' +
     (x.id ? '' : '<div class="meta">' + D.views.esc(D.model.KIND_WORD[kindOf(id)] || '') + '</div>') +
     '<button type="button" class="t" data-act="open" data-id="' + id + '"' + (sel ? ' aria-current="true"' : '') + '>' + (x.id ? D.views.typeIc(x) : '') + D.views.esc(title) + '</button>' +
     (ev ? '<div class="meta">' + D.views.esc([D.model.evSpan(x)].concat(D.views.projectsLine(x, {}), peopleOn(x).join(', ') || []).join(' · ')) + '</div>' : '') +
@@ -122,6 +122,7 @@ function vEnd(id) {
     (label === null ? '<div class="hint">Not found in your files.</div>' : '<button type="button" class="t" data-act="open" data-id="' + id + '">' + D.views.esc(label) + '</button>') +
     (desc ? '<div class="meta">' + D.views.esc(D.model.clip(desc, 160)) + '</div>' : '') + '</div>';
 }
+// a change's card: a row for J and K that opens nothing, so its data-row is empty and the cursor focuses its first answer
 function vChange(c) {
   var key = changeKey(c), body = '', acts = '', v = { v: c.line };
   if (c.type === 'relationship') {
@@ -151,7 +152,7 @@ function vChange(c) {
       '<div class="meta">' + D.views.esc([c.email, p ? [p.meta.title, p.meta.company].filter(Boolean).join(', ') : c.id + ' is not in People'].filter(Boolean).join(' · ')) + '</div>' + vWhy(c);
     acts = (p ? D.views.bt('Yes', 'email-yes', { v: c.line, cls: 'primary sm' }) : '') + D.views.bt('No', 'chg-no', v);
   }
-  return '<div class="row chg" data-k="c-' + D.views.esc(key) + '"><div class="lead"><span class="pip" aria-hidden="true"></span></div><div class="body">' + body + '</div><div class="right">' + acts + '</div></div>';
+  return '<div class="row chg' + (S.cur === 'c-' + key ? ' cur' : '') + '" data-k="c-' + D.views.esc(key) + '" data-row=""><div class="lead"><span class="pip" aria-hidden="true"></span></div><div class="body">' + body + '</div><div class="right">' + acts + '</div></div>';
 }
 // the Proposals asked on an Item still in the Inbox: "Related to T-0012 title? Yes | No", or "Involves Ravi Menon? Yes | No"
 function vItemChanges(id) {
@@ -165,8 +166,8 @@ function vItemChanges(id) {
 }
 // a Meeting the Inbox asks about: does it need prep? Prep required opens the estimates, No is for good. A row, so the arrow keys reach it.
 function vPrepQuestion(ev) {
-  var id = ev.id, open = S.prepFor === id, hint = D.model.prepHint(ev), title = D.model.clip(ev.title, 60), sel = S.sel === id && S.panel;
-  return '<div class="row chg' + (sel ? ' sel' : '') + (S.cur === id ? ' cur' : '') + '" data-k="prep-' + id + '" data-row="' + id + '"><div class="lead"><span class="pip" aria-hidden="true"></span></div><div class="body">' +
+  var id = ev.id, open = S.prepFor === id, hint = D.model.prepHint(ev), title = D.model.clip(ev.title, 60), mk = D.views.rowMarks('prep-' + id, id), sel = mk.sel;
+  return '<div class="row chg' + (sel ? ' sel' : '') + (mk.cur ? ' cur' : '') + '" data-k="prep-' + id + '" data-row="' + id + '"><div class="lead"><span class="pip" aria-hidden="true"></span></div><div class="body">' +
     '<button type="button" class="t" data-act="open" data-id="' + id + '"' + (sel ? ' aria-current="true"' : '') + '>' + D.views.typeIc(ev) + D.views.esc(ev.title) + '</button>' +
     '<div class="meta">' + D.views.esc([D.model.evSpan(ev)].concat(D.views.projectsLine(ev, {}), peopleOn(ev).join(', ') || []).join(' · ')) + '</div>' +
     (hint ? '<div class="why">Mentions “' + D.views.esc(hint) + '”</div>' : '') +

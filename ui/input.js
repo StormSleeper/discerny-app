@@ -92,7 +92,7 @@ function calendarAt(id) { return D.model.calendarEvents(D.model.isArchived(id)).
 // on the Calendar View, shows the Event where it is: among the rest, or in the archive, loading that as far as its row
 function calendarTo(id) {
   if (S.view !== 'calendar' || kindOf(id) !== 'EV') return;
-  S.calOld = D.model.isArchived(id); S.scrollRow = id;
+  S.calOld = D.model.isArchived(id); S.scrollRow = 'r-' + id;
   if (S.calOld) S.doneLimit = Math.max(S.doneLimit, 60 * Math.ceil((calendarAt(id) + 1) / 60));
 }
 // -> whether the View the Link names is the one that opened
@@ -113,12 +113,19 @@ function openView(link) {
 function land() {
   D.links.nav.hashOwn = location.hash; D.links.nav.linkPush = false;
   D.links.nav.landing = true;
+  curBack = null;
   try { openLink(D.links.linkOfHash(location.hash), D.links.stateOfHash(location.hash)); } finally { D.links.nav.landing = false; }
+  if (curBack) { S.cur = S.scrollRow = curBack; curBack = null; D.render.render(); }
 }
 
 /* ===================== navigation and selection ===================== */
+/* The row the cursor was on when the User left each View, so that Back, or any Link landing on the View, puts it there again:
+   land sets it once the Link has opened what it names. */
+var curLeft = {}, curBack = null;
 function go(view, entity) {
-  var changed = S.view !== view || S.entity !== (entity || null);
+  var changed = S.view !== view || S.entity !== (entity || null), here = S.view + '/' + (S.entity || '');
+  if (changed && S.cur) curLeft[here] = S.cur;
+  curBack = changed && D.links.nav.landing ? curLeft[view + '/' + (entity || '')] || null : null;
   if (changed && !D.links.nav.landing) D.links.nav.linkPush = true;
   S.view = view; S.entity = entity || null;
   S.panel = false; S.sel = null; S.cur = null; S.dismissFor = null; S.dupFor = null; S.mergeFor = null; S.confirm = null; S.adding = null; S.linkQ = ''; S.tab = 'details'; S.editAsk = null; S.dialog = null;
@@ -126,7 +133,7 @@ function go(view, entity) {
   S.calOld = false;
   if (!D.links.nav.landing) calScroll = true;
   D.links.nav.autoOpen = null; D.links.nav.offView = null;
-  if (view === 'inbox' && !D.model.isDrawer()) { var l = D.model.inboxList(); if (l.length) { S.sel = D.links.nav.autoOpen = l[0].id; S.panel = true; S.cur = l[0].id; } }
+  if (view === 'inbox' && !D.model.isDrawer()) { var l = D.model.inboxList(); if (l.length) { S.sel = D.links.nav.autoOpen = l[0].id; S.panel = true; S.cur = 'r-' + l[0].id; } }
   if (changed) { var m = document.getElementById('main'); if (m) m.scrollTop = 0; S.scrolled = false; }
   D.render.focusLater('#page-title');
 }
@@ -146,15 +153,15 @@ function select(id, o) {
     S.subDraft = ''; S.cmtDraft = ''; S.cmtEdit = null; S.tagDraft = ''; S.waitFor = null; S.newPrj = ''; S.sysQ = ''; S.linkQ = ''; S.dismissFor = null; S.dupFor = null; S.mergeFor = null; S.mergeQ = ''; S.confirm = null; S.editAsk = null; S.linkLabel = ''; S.linkUrl = ''; S.linkMode = 'related';
   } else if (o.tab) S.tab = o.tab;
   S.sel = id; S.panel = true; D.links.nav.autoOpen = null;
-  if (inRows(id)) S.cur = id;
+  if (inRows(id)) S.cur = rowOf(id, o.row);
   S.fresh.delete(id);
   if (o.focus === false) D.render.render();
   else D.render.focusLater(o.focus || '#panel-top');
 }
 function closePanel() {
-  var id = S.sel;
+  var id = S.sel, back = id && inRows(id) ? rowFocus(rowOf(id)) : null;
   S.panel = false; S.sel = null; S.waitFor = null; S.dismissFor = null; S.confirm = null; S.editAsk = null;
-  if (id && inRows(id) && document.querySelector('.main [data-row="' + id + '"] .t')) D.render.focusLater('.main [data-row="' + id + '"] .t');
+  if (back && document.querySelector(back)) D.render.focusLater(back);
   else D.render.render();
 }
 // clear of the View's header, which stays in view above the rows
@@ -175,42 +182,72 @@ function scrollCalendar() {
   }
   calScroll = false; calDrawn = now;
 }
-function rowIds() {
-  var out = [];
-  document.querySelectorAll('.main [data-row]').forEach(function (el) { var id = el.getAttribute('data-row'); if (out.indexOf(id) < 0) out.push(id); });
+/* The rows J and K stop at: every element with data-row, top to bottom. The cursor, S.cur, goes by row, holding the row's key (its
+   data-k), as an Item or Event can have a row in more than one section. data-row holds the ID the row opens, empty for a change card. */
+// -> [{ k, id }], the page's rows in order. A row drawn twice, such as an Item in two projects' groups or two identical
+// changes, is one stop, at its first: its key can't tell one copy from the other.
+function pageRows() {
+  var out = [], seen = {};
+  document.querySelectorAll('.main [data-row]').forEach(function (el) {
+    var k = el.getAttribute('data-k');
+    if (!seen[k]) { seen[k] = true; out.push({ k: k, id: el.getAttribute('data-row') }); }
+  });
   return out;
 }
-function neighbour(id) { var r = rowIds(), k = r.indexOf(id); if (k < 0) return null; return r[k + 1] || r[k - 1] || null; }
+// the selector for the row with key k, which may hold any character a change's key does
+function rowSel(k) { return '.main [data-k="' + String(k).replace(/["\\]/g, '\\$&') + '"]'; }
+// the ID in a row's key, after its kind: r-, ack-, prep- or c-
+function keyId(k) { return k ? k.slice(k.indexOf('-') + 1) : ''; }
+function rowAt(k) { return pageRows().filter(function (r) { return r.k === k; })[0] || null; }
+// the row after k, or before it when k is the last: where the cursor goes when k's row leaves
+function rowNear(k) { var r = pageRows(), n = r.map(function (x) { return x.k; }).indexOf(k); return n < 0 ? null : r[n + 1] || r[n - 1] || null; }
+// the key of id's row: the one given, else the one the cursor is on, else its first on the page, else its row in a list
+function rowOf(id, k) {
+  if (k) return k;
+  var mine = pageRows().filter(function (r) { return r.id === id; });
+  if (mine.some(function (r) { return r.k === S.cur; })) return S.cur;
+  return mine.length ? mine[0].k : 'r-' + id;
+}
+// what the focus goes to on a row: its title, or a change card's first answer
+function rowFocus(k) { var r = rowAt(k); return rowSel(k) + ' ' + (r && !r.id ? '.right button' : '.t'); }
+// the key of the row a click on id was in, when that row is id's own
+function rowFrom(el, id) { var row = el && el.closest ? el.closest('[data-row]') : null; return row && row.getAttribute('data-row') === id ? row.getAttribute('data-k') : null; }
+// an answer on a change card takes the card away: the cursor and the focus go on to the row after it, or before it after the last
+function cardAnswer(el, fn) { var k = rowFrom(el, ''), nb = k ? rowNear(k) : null; fn(dvv(el)); if (nb) { S.cur = nb.k; D.render.focusLater(rowFocus(nb.k)); } }
 // where in the Calendar View's rows the first Event from today on is, or would be
 function fromToday(rows) {
   var t = D.model.todayStr(), d = D.model.calendarDays().filter(function (x) { return x.events.length && (!x.day || x.day >= t); })[0];
-  return d ? rows.indexOf(d.events[0].id) : rows.length;
+  return d ? rows.map(function (r) { return r.id; }).indexOf(d.events[0].id) : rows.length;
 }
 function moveCursor(step) {
-  var rows = rowIds();
+  var rows = pageRows(), keys = rows.map(function (r) { return r.k; });
   if (!rows.length) return;
-  var cur = S.cur && rows.indexOf(S.cur) >= 0 ? S.cur : (S.sel && rows.indexOf(S.sel) >= 0 ? S.sel : null);
-  var k = cur ? rows.indexOf(cur) + step : S.view === 'calendar' && !S.calOld ? fromToday(rows) + (step > 0 ? 0 : -1) : (step > 0 ? 0 : rows.length - 1);
-  k = Math.max(0, Math.min(rows.length - 1, k));
-  S.cur = rows[k];
-  S.scrollRow = rows[k];
-  var rowEl = document.querySelector('.main [data-row="' + rows[k] + '"]');
-  scrollTo(rowEl, 'nearest');
-  if (S.panel && S.sel && inRows(S.sel)) { select(rows[k], { move: true, focus: '.main [data-row="' + rows[k] + '"] .t' }); return; }
-  D.render.focusLater('.main [data-row="' + rows[k] + '"] .t');
+  var at = keys.indexOf(S.cur);
+  if (at < 0 && S.sel) at = rows.map(function (r) { return r.id; }).indexOf(S.sel);
+  var k = at >= 0 ? at + step : S.view === 'calendar' && !S.calOld ? fromToday(rows) + (step > 0 ? 0 : -1) : (step > 0 ? 0 : rows.length - 1);
+  var r = rows[Math.max(0, Math.min(rows.length - 1, k))];
+  S.cur = r.k;
+  S.scrollRow = r.k;
+  scrollTo(document.querySelector(rowSel(r.k)), 'nearest');
+  if (S.panel && S.sel && inRows(S.sel) && inRows(r.id)) { select(r.id, { move: true, row: r.k, focus: rowFocus(r.k) }); return; }
+  D.render.focusLater(rowFocus(r.k));
 }
+// the Item or Event X, A, D and C act on: the focused row's, else the cursor's, else the panel's. A change card or a
+// Record's row under the cursor stands for none, so they never reach the panel's Item past it.
 function targetId() {
   var a = document.activeElement, row = a && a.closest ? a.closest('[data-row]') : null;
-  if (row) return row.getAttribute('data-row');
+  if (row) return inRows(row.getAttribute('data-row')) ? row.getAttribute('data-row') : null;
+  var r = rowAt(S.cur);
+  if (r && !inRows(r.id)) return null;
   if (S.panel && S.sel && inRows(S.sel)) return S.sel;
-  return S.cur;
+  return r ? r.id : null;
 }
 
 /* ===================== task actions ===================== */
 function toggleDone(id, viaKey) {
   var i = D.model.item(id), w = D.model.whereOf(id);
   if (!i) return;
-  var nb = viaKey ? neighbour(id) : null;
+  var nb = viaKey ? rowNear(rowOf(id)) : null;
   if (w === 'open') {
     var prevSt = i.meta.status || '';
     D.ops.commit(D.ops.OPS.complete(id, D.model.todayStr()), { toast: 'Done: ' + D.model.clip(i.title, 60), undo: D.ops.OPS.reopen(id, prevSt) });
@@ -220,9 +257,9 @@ function toggleDone(id, viaKey) {
     D.ops.toastShow('Reopened ' + id + '. It is back in ' + D.model.listName(D.model.item(id)) + '.', D.ops.OPS.complete(id, prevDone, gone));
   } else return;
   if (viaKey) {
-    S.cur = nb;
-    if (S.panel && S.sel === id) { if (nb) { select(nb, { move: true, focus: '.main [data-row="' + nb + '"] .t' }); return; } S.panel = false; S.sel = null; }
-    if (nb) D.render.focusLater('.main [data-row="' + nb + '"] .t');
+    S.cur = nb ? nb.k : null;
+    if (S.panel && S.sel === id) { if (nb && inRows(nb.id)) { select(nb.id, { move: true, row: nb.k, focus: rowFocus(nb.k) }); return; } S.panel = false; S.sel = null; }
+    if (nb) D.render.focusLater(rowFocus(nb.k));
   }
 }
 // The button goes with the Meeting's card, so the focus moves on to the next card, or to the title after the last.
@@ -235,11 +272,12 @@ function ackMeeting(id, onCard) {
 // given on the Meeting's panel stays in the panel.
 function prepAnswered(el, id, answer) {
   var qs = D.model.prepQuestions().map(function (e) { return e.id; }), k = qs.indexOf(id), next = k < 0 ? null : qs[k + 1] || qs[k - 1];
-  var nb = rowIds().filter(function (r) { return r !== id; }), at = rowIds().indexOf(id), row = nb.length ? nb[Math.min(Math.max(at, 0), nb.length - 1)] : null;
+  var rows = pageRows(), at = rows.map(function (r) { return r.k; }).indexOf('prep-' + id), nb = rows.filter(function (r) { return r.k !== 'prep-' + id; });
+  var row = nb.length ? rowFocus(nb[Math.min(Math.max(at, 0), nb.length - 1)].k) : null;
   var onPanel = !!(el.closest && el.closest('.panel'));
   S.prepFor = null;
   answer();
-  D.render.focusLater(onPanel ? '#panel-top' : next ? prepOpenSel(next) : row ? '.main [data-row="' + row + '"] .t' : '#page-title');
+  D.render.focusLater(onPanel ? '#panel-top' : next ? prepOpenSel(next) : row || '#page-title');
 }
 function prepOpenSel(id) { return '.main [data-k="prep-' + id + '"] [data-act="prep-open"]'; }
 function nextInbox(id) { var l = D.model.inboxList(), k = l.map(function (x) { return x.id; }).indexOf(id), rest = l.filter(function (x) { return x.id !== id; }); return rest.length ? rest[Math.min(Math.max(k, 0), rest.length - 1)].id : null; }
@@ -448,7 +486,7 @@ var ACT = {
   'dlg-close': function () { closeDialog(); },
   'dlg-bg': function () { closeDialog(); },
   'pal-pick': function (el) { runResult(D.model.flatResults(D.links.search(S.palQ))[+el.getAttribute('data-i')]); },
-  open: function (el) { var id = did(el); if (inRows(id)) { if (S.panel && S.sel === id && !D.model.isDrawer()) { D.render.focusLater('#panel-top'); return; } select(id); } else goAny(id); },
+  open: function (el) { var id = did(el), row = rowFrom(el, id); if (inRows(id)) { if (row) S.cur = row; if (S.panel && S.sel === id && !D.model.isDrawer()) { D.render.focusLater('#panel-top'); return; } select(id); } else goAny(id); },
   any: function (el) { goAny(did(el)); },
   'any-page': function (el) { goAny(did(el)); },
   'home-view': function (el) {
@@ -495,13 +533,13 @@ var ACT = {
   'merge-cancel': function () { S.mergeFor = null; S.mergeQ = ''; D.render.render(); },
   'merge-pick': function (el) { if (S.mergeFor) mergeItems(S.mergeFor, dvv(el)); },
   dismiss: function (el) { dismiss(did(el), dvv(el)); },
-  'chg-yes': function (el) { D.ops.relYes(dvv(el)); },
-  'involved-yes': function (el) { D.ops.involvedYes(dvv(el)); },
-  'chg-no': function (el) { D.ops.changeNo(dvv(el)); },
-  'email-yes': function (el) { D.ops.emailYes(dvv(el)); },
-  'person-add': function (el) { D.ops.personAdd(dvv(el), false); },
-  'person-prio': function (el) { D.ops.personAdd(dvv(el), true); },
-  'prio-yes': function (el) { D.ops.prioYes(dvv(el)); },
+  'chg-yes': function (el) { cardAnswer(el, D.ops.relYes); },
+  'involved-yes': function (el) { cardAnswer(el, D.ops.involvedYes); },
+  'chg-no': function (el) { cardAnswer(el, D.ops.changeNo); },
+  'email-yes': function (el) { cardAnswer(el, D.ops.emailYes); },
+  'person-add': function (el) { cardAnswer(el, function (v) { D.ops.personAdd(v, false); }); },
+  'person-prio': function (el) { cardAnswer(el, function (v) { D.ops.personAdd(v, true); }); },
+  'prio-yes': function (el) { cardAnswer(el, D.ops.prioYes); },
   'chg-undo': function (el) { D.ops.undoChange(did(el), dvv(el)); },
   'cmt-done': function (el) { D.ops.markDoneAck(did(el)); },
   chase: function (el) { D.ops.chase(did(el)); },
@@ -665,7 +703,7 @@ function fallbackCopy(text) {
 function linesOf(v) { return String(v || '').split(/[\r\n\u2028\u2029\u0085]/).map(function (s) { return s.trim(); }).filter(Boolean); }
 function same(a, b) { return a.length === b.length && a.every(function (x, k) { return x === b[k]; }); }
 var CH = {
-  done: function (el) { var id = did(el), had = document.activeElement === el, nb = neighbour(id); toggleDone(id); if (had && nb) D.render.focusLater('.main [data-row="' + nb + '"] input[type="checkbox"], .main [data-row="' + nb + '"] .t'); },
+  done: function (el) { var id = did(el), had = document.activeElement === el, nb = rowNear(rowOf(id, rowFrom(el, id))); toggleDone(id); if (had && nb) D.render.focusLater(rowSel(nb.k) + ' input[type="checkbox"], ' + rowFocus(nb.k)); },
   title: function (el) { var id = did(el), i = D.model.item(id), v = D.model.cleanTitle(el.value); if (!i) return; if (!v) { D.model.forceClear(el.id); D.render.render(); return; } if (v !== i.title) D.ops.commit(D.ops.OPS.title(id, v)); },
   due: function (el) { var id = did(el), i = D.model.item(id); if (i) D.ops.setItemDue(id, el.value, i.meta['due-time'] || ''); },
   'due-time': function (el) { var id = did(el), i = D.model.item(id); if (!i) return; var d = i.meta['due-date'] || ''; if (!D.model.isDay(d)) { if (!el.value) return; d = D.model.todayStr(); } D.ops.setItemDue(id, d, el.value); },
@@ -934,11 +972,11 @@ function onKey(ev) {
     case 'k': ev.preventDefault(); moveCursor(-1); return;
     case 'ArrowDown': if (!onButton && t === document.body) { ev.preventDefault(); moveCursor(1); } return;
     case 'ArrowUp': if (!onButton && t === document.body) { ev.preventDefault(); moveCursor(-1); } return;
-    case 'Enter': if (!onButton && S.cur) { ev.preventDefault(); select(S.cur); } return;
+    case 'Enter': { var r = !onButton && rowAt(S.cur); if (r && r.id) { ev.preventDefault(); if (inRows(r.id)) select(r.id, { row: r.k }); else goAny(r.id); } return; }
     case 'x': { var id = targetId(); if (id && kindOf(id) === 'T' && (D.model.whereOf(id) === 'open' || D.model.whereOf(id) === 'done')) { ev.preventDefault(); toggleDone(id, true); } return; }
     case 'a': { var a = targetId(); if (a && D.model.whereOf(a) === 'inbox') { ev.preventDefault(); accept(a); } return; }
-    case 'd': { var d = targetId(); if (d && D.model.whereOf(d) === 'inbox') { ev.preventDefault(); S.dismissFor = d; S.dupFor = null; S.dismissAt = S.panel && S.sel === d ? 'panel' : 'row'; if (!S.panel) S.cur = d; D.render.focusLater(S.dismissAt === 'panel' ? '.panel .reasons .chipbtn' : '.main [data-row="' + d + '"] .reasons .chipbtn'); } return; }
-    case 'c': { var c = S.panel && S.sel ? S.sel : targetId(); if (c) { ev.preventDefault(); select(c, { tab: 'claude', focus: '#f-composer' }); } return; }
+    case 'd': { var d = targetId(); if (d && D.model.whereOf(d) === 'inbox') { ev.preventDefault(); S.dismissFor = d; S.dupFor = null; S.dismissAt = S.panel && S.sel === d ? 'panel' : 'row'; if (!S.panel) S.cur = rowOf(d); D.render.focusLater(S.dismissAt === 'panel' ? '.panel .reasons .chipbtn' : '.main [data-row="' + d + '"] .reasons .chipbtn'); } return; }
+    case 'c': { var c = targetId(); if (c && inRows(c)) { ev.preventDefault(); select(c, { tab: 'claude', focus: '#f-composer' }); } return; }
   }
 }
 
@@ -1033,8 +1071,13 @@ D.input = {
 // The page-meaning half of drawing, set off by render after each frame.
 D.files.install('afterDraw', function () {
   scrollCalendar();
+  // a cursor whose own row isn't on the page goes to its ID's first row there
+  if (S.ready && S.m && S.cur && !rowAt(S.cur)) {
+    var cur = (pageRows().filter(function (x) { return x.id && x.id === keyId(S.cur); })[0] || {}).k;
+    if (cur) { S.cur = cur; S.scrollRow = cur; D.render.render(); }
+  }
   if (S.scrollRow) {
-    var r = document.querySelector('.main [data-row="' + S.scrollRow + '"]');
+    var r = document.querySelector(rowSel(S.scrollRow));
     S.scrollRow = null;
     scrollTo(r, 'nearest');
   }

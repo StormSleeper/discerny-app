@@ -1015,15 +1015,20 @@ test('a change from outside is marked and told', async () => {
 
 test('a Record saved under another number is renamed on screen and followed', async () => {
   const t = await opened();
-  t.S.sel = 'T-0005';
+  t.S.sel = 'T-0005'; t.S.cur = 'ack-T-0005';
   t.S.composer['T-0005'] = 'draft';
   t.D.model.S.m.tasks.items.push({ id: 'T-0005', title: 'Mine', meta: {}, subs: [] });
   t.D.model.aliasNews.push(['T-0005', 'T-0006']);
   t.D.files.fire('afterJob');
   assert.equal(t.S.sel, 'T-0006');
+  assert.equal(t.S.cur, 'ack-T-0006', 'the cursor stays on its row');
   assert.equal(t.S.composer['T-0006'], 'draft');
   assert.ok(t.S.m.tasks.items.some(i => i.id === 'T-0006'));
   assert.match(t.S.toasts.at(-1).text, /Saved as T-0006: T-0005/);
+  t.S.cur = 'c-rel|T-0006|P-0001';
+  t.D.model.aliasNews.push(['T-0006', 'T-0007']);
+  t.D.files.fire('afterJob');
+  assert.equal(t.S.cur, 'c-rel|T-0007|P-0001', 'and on a change card about it');
 });
 
 test('an answer to a change Proposal writes the line, says so, and undoes', async () => {
@@ -2406,7 +2411,8 @@ test('focusLater moves focus at once when it can, or draws so that it can', () =
 
 // ---------------------------------------------------------------- input as it runs
 
-// A fresh copy of input over every concern before it, in Node, with a small stand-in for the document. rows are the rows on the page, in order; els are what a selector finds.
+// A fresh copy of input over every concern before it, in Node, with a small stand-in for the document. rows are the rows on the page, in order:
+// an ID for an ordinary row, keyed r-<ID>, or { k, row } for any other; els are what a selector finds.
 function loadInput({ hash = '', rows = ['T-0001'], picker = null, store = {}, fetch = null, protocol = 'http:' } = {}) {
   const frames = [], focused = [], scrolled = [], els = {}, timers = [], intervals = [], listeners = [], handlers = {};
   const listen = (name, fn) => { listeners.push(name); handlers[name] = fn; };
@@ -2417,7 +2423,7 @@ function loadInput({ hash = '', rows = ['T-0001'], picker = null, store = {}, fe
     activeElement: null, body: {}, title: '', hidden: false,
     documentElement: { attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, removeAttribute(k) { delete this.attrs[k]; } },
     getElementById: (id) => (id === 'app' ? root : els['#' + id] || null), createElement: () => template,
-    querySelector: (sel) => els[sel] || null, querySelectorAll: () => rows.map(id => ({ getAttribute: () => id })), contains: () => true,
+    querySelector: (sel) => els[sel] || null, querySelectorAll: () => rows.map(r => (typeof r === 'string' ? { k: 'r-' + r, row: r } : r)).map(r => ({ getAttribute: (a) => (a === 'data-k' ? r.k : r.row) })), contains: () => true,
     addEventListener: listen,
   };
   const window = { innerWidth: 1600, addEventListener: listen };
@@ -2452,14 +2458,14 @@ test('input installs afterDraw, and only once', () => {
 
 test('afterDraw scrolls to the row asked for, clears an Item now on the View, keeps the Link and sets the title', () => {
   const { D, S, document, element, scrolled, location } = loadInput();
-  element('.main [data-row="T-0001"]');
+  element('.main [data-k="r-T-0001"]');
   element('#page-title', { textContent: 'Today' });
   element('.main [data-row="T-0001"], .main [data-k="ack-T-0001"]');
-  S.scrollRow = 'T-0001';
+  S.scrollRow = 'r-T-0001';
   D.links.nav.offView = 'T-0001';
   D.links.nav.hashOwn = location.hash;
   D.files.fire('afterDraw');
-  assert.deepEqual(scrolled, ['.main [data-row="T-0001"]']);
+  assert.deepEqual(scrolled, ['.main [data-k="r-T-0001"]']);
   assert.equal(S.scrollRow, null);
   assert.equal(D.links.nav.offView, null);
   assert.equal(location.hash, '#/today');
@@ -2515,15 +2521,15 @@ test('goAny goes where each kind of ID lives', () => {
 test('select opens the Item and clears the last one\'s drafts, and closePanel puts focus back on its row', () => {
   const { D, I, S, focused, element } = loadInput();
   S.cmtDraft = 'half written';
-  element('.main [data-row="T-0001"] .t');
+  element('.main [data-k="r-T-0001"] .t');
   element('#panel-top');
   I.select('T-0001');
-  assert.deepEqual([S.sel, S.panel, S.cur, S.cmtDraft], ['T-0001', true, 'T-0001', '']);
+  assert.deepEqual([S.sel, S.panel, S.cur, S.cmtDraft], ['T-0001', true, 'r-T-0001', '']);
   assert.equal(D.links.nav.linkPush, true);
   assert.equal(focused.at(-1), '#panel-top');
   I.closePanel();
   assert.deepEqual([S.sel, S.panel], [null, false]);
-  assert.equal(focused.at(-1), '.main [data-row="T-0001"] .t');
+  assert.equal(focused.at(-1), '.main [data-k="r-T-0001"] .t');
 });
 
 test('a click on Go, Theme and Retry does what the button says', () => {
@@ -2578,17 +2584,153 @@ test('keys: Ctrl K opens and closes the palette, G then a letter goes to a View,
 test('keys: J and K walk the rows, Enter opens the one you are on, and Escape closes it', () => {
   const { I, S } = loadInput({ rows: ['T-0001', 'T-0002'] });
   I.onKey(keyOn('j'));
-  assert.equal(S.cur, 'T-0001');
+  assert.equal(S.cur, 'r-T-0001');
   I.onKey(keyOn('j'));
-  assert.equal(S.cur, 'T-0002');
+  assert.equal(S.cur, 'r-T-0002');
   I.onKey(keyOn('j'));
-  assert.equal(S.cur, 'T-0002', 'it stops at the last row');
+  assert.equal(S.cur, 'r-T-0002', 'it stops at the last row');
   I.onKey(keyOn('k'));
-  assert.equal(S.cur, 'T-0001');
+  assert.equal(S.cur, 'r-T-0001');
   I.onKey(keyOn('Enter'));
   assert.deepEqual([S.sel, S.panel], ['T-0001', true]);
   I.onKey(keyOn('Escape'));
   assert.equal(S.panel, false);
+});
+
+// The Inbox's stops: EV-0001 new in the calendar and asked about for prep, news on PRJ-0001, then a change card
+const INBOX_ROWS = [{ k: 'ack-EV-0001', row: 'EV-0001' }, { k: 'prep-EV-0001', row: 'EV-0001' }, { k: 'ack-PRJ-0001', row: 'PRJ-0001' }, { k: 'c-rel|T-0001|P-0001', row: '' }];
+
+test('keys: J and K go by row, so a Meeting in two sections is two stops, a Record\'s row opens its page and a change card focuses its first answer', () => {
+  const t = loadInput({ rows: INBOX_ROWS }), { I, S, focused, element } = t;
+  withEvents(t);
+  for (const r of INBOX_ROWS) element('.main [data-k="' + r.k + '"] ' + (r.row ? '.t' : '.right button'));
+  element('#panel-top');
+  const j = () => { I.onKey(keyOn('j')); return [S.cur, focused.at(-1)]; };
+  assert.deepEqual(j(), ['ack-EV-0001', '.main [data-k="ack-EV-0001"] .t']);
+  assert.deepEqual(j(), ['prep-EV-0001', '.main [data-k="prep-EV-0001"] .t'], 'the same Meeting again, in its next section');
+  I.onKey(keyOn('Enter'));
+  assert.deepEqual([S.sel, S.panel, S.cur], ['EV-0001', true, 'prep-EV-0001'], 'Enter opens the Meeting and the cursor stays on its row');
+  I.onKey(keyOn('k'));
+  assert.deepEqual([S.sel, S.cur], ['EV-0001', 'ack-EV-0001'], 'with the panel open, K moves between the Meeting\'s rows');
+  I.closePanel();
+  assert.equal(focused.at(-1), '.main [data-k="ack-EV-0001"] .t', 'closing it goes back to the row the cursor is on');
+  j(); j();
+  assert.equal(S.cur, 'ack-PRJ-0001');
+  I.onKey(keyOn('Enter'));
+  assert.deepEqual([S.view, S.entity, S.panel], ['project', 'PRJ-0001', false], 'Enter on a Record\'s row opens its page');
+  S.view = 'inbox'; S.entity = null; S.cur = 'ack-PRJ-0001';
+  assert.deepEqual(j(), ['c-rel|T-0001|P-0001', '.main [data-k="c-rel|T-0001|P-0001"] .right button'], 'a change card focuses its first answer, which Enter presses');
+  assert.deepEqual(j(), ['c-rel|T-0001|P-0001', '.main [data-k="c-rel|T-0001|P-0001"] .right button'], 'and it is the last stop');
+  const was = [S.view, S.sel, S.panel];
+  I.onKey(keyOn('Enter'));
+  assert.deepEqual([S.view, S.sel, S.panel], was, 'Enter with the focus off the card opens nothing');
+});
+
+test('an answer on a change card moves the cursor and the focus on to the row after it, or before it after the last', () => {
+  const card = { k: 'c-rel|T-0001|P-0001', row: '' }, next = { k: 'c-priority|P-0002', row: '' };
+  const t = loadInput({ rows: [INBOX_ROWS[2], card, next] }), { I, S, D, focused, element } = t;
+  withEvents(t);
+  for (const r of [INBOX_ROWS[2], card, next]) element('.main [data-k="' + r.k + '"] ' + (r.row ? '.t' : '.right button'));
+  const answered = [];
+  for (const n of ['changeNo', 'relYes', 'prioYes']) D.ops[n] = (line) => answered.push([n, line]);
+  const on = (r, v) => elWith({ 'data-v': v }, { closest: (s) => (s === '[data-row]' ? { getAttribute: (a) => (a === 'data-k' ? r.k : r.row) } : null) });
+  S.view = 'inbox'; S.cur = card.k;
+  I.ACT['chg-yes'](on(card, 'line one'));
+  assert.deepEqual(answered, [['relYes', 'line one']]);
+  assert.deepEqual([S.cur, focused.at(-1)], [next.k, '.main [data-k="' + next.k + '"] .right button']);
+  I.ACT['chg-no'](on(next, 'line two'));
+  assert.deepEqual([S.cur, focused.at(-1)], [card.k, '.main [data-k="' + card.k + '"] .right button'], 'after the last, the one before it');
+});
+
+test('keys: J and K get past an Item drawn twice, as in two projects\' groups, stopping at its first row', () => {
+  const t = loadInput({ rows: ['T-0001', 'T-0002', 'T-0001', 'T-0003', { k: 'c-rel|T-0001|P-0001', row: '' }, { k: 'c-rel|T-0001|P-0001', row: '' }, 'T-0004'] }), { I, S } = t;
+  withEvents(t);
+  const seen = [];
+  for (let n = 0; n < 7; n++) { I.onKey(keyOn('j')); seen.push(S.cur); }
+  assert.deepEqual(seen, ['r-T-0001', 'r-T-0002', 'r-T-0003', 'c-rel|T-0001|P-0001', 'r-T-0004', 'r-T-0004', 'r-T-0004']);
+  const back = [];
+  for (let n = 0; n < 5; n++) { I.onKey(keyOn('k')); back.push(S.cur); }
+  assert.deepEqual(back, ['c-rel|T-0001|P-0001', 'r-T-0003', 'r-T-0002', 'r-T-0001', 'r-T-0001']);
+});
+
+test('keys: X, A, D and C do nothing to the panel\'s Item while the cursor is on a change card or a Record\'s row', () => {
+  const t = loadInput({ rows: ['T-0001', 'T-0009', ...INBOX_ROWS] }), { I, S, D } = t;
+  withEvents(t);
+  S.m.inbox = D.core.parse('# Inbox\n\n<!-- next-id: 10 -->\n- [ ] T-0009 A proposal {type: task}\n');
+  S.ver++;
+  const was = id => D.model.whereOf(id);
+  assert.deepEqual([was('T-0001'), was('T-0009')], ['open', 'inbox']);
+  for (const k of ['c-rel|T-0001|P-0001', 'ack-PRJ-0001']) {
+    for (const id of ['T-0001', 'T-0009']) {
+      S.view = 'inbox'; S.panel = true; S.sel = id; S.tab = 'details'; S.cur = k;
+      for (const key of ['x', 'a', 'd', 'c']) {
+        const ev = keyOn(key);
+        I.onKey(ev);
+        assert.equal(ev.defaultPrevented, false, key + ' on ' + k + ' with ' + id + ' open');
+      }
+      assert.deepEqual([was(id), S.tab, S.dismissFor], [id === 'T-0001' ? 'open' : 'inbox', 'details', null], k);
+    }
+  }
+  S.sel = 'T-0001'; S.cur = 'r-T-0001';
+  const ev = keyOn('c');
+  I.onKey(ev);
+  assert.deepEqual([ev.defaultPrevented, S.tab], [true, 'claude'], 'on the Item\'s own row they act on it');
+});
+
+test('a row key holding a quote or a backslash is escaped in the selectors built from it', () => {
+  const k = 'c-person|a"b\\c@example.com', t = loadInput({ rows: ['T-0001', { k, row: '' }] }), { I, S, focused, element } = t;
+  withEvents(t);
+  element('.main [data-k="c-person|a\\"b\\\\c@example.com"] .right button');
+  S.cur = 'r-T-0001';
+  I.onKey(keyOn('j'));
+  assert.deepEqual([S.cur, focused.at(-1)], [k, '.main [data-k="c-person|a\\"b\\\\c@example.com"] .right button']);
+});
+
+test('rowMarks marks nothing selected on a row with no ID yet', () => {
+  const { D, S } = loadInput();
+  S.panel = true; S.sel = 'T-0001'; S.cur = 'ack-T-0001';
+  assert.deepEqual(D.views.rowMarks('ack-undefined', undefined), { sel: false, cur: false });
+});
+
+test('Back to a View puts the cursor on the row the User left it from', () => {
+  const t = loadInput({ rows: [{ k: 'ack-T-0001', row: 'T-0001' }, { k: 'ack-P-0004', row: 'P-0004' }] }), { I, D, S, element } = t;
+  withEvents(t);
+  element('.main [data-k="ack-P-0004"]');
+  S.view = 'inbox'; S.cur = 'ack-P-0004';
+  I.go('person', 'P-0004');
+  t.location.hash = '#/inbox/T-0003'; I.land();
+  assert.deepEqual([S.view, S.sel, S.cur], ['inbox', 'T-0003', 'ack-P-0004'], 'the Link opens its Item, and the cursor goes back where it was');
+  D.files.fire('afterDraw');
+  assert.equal(S.cur, 'ack-P-0004');
+  t.location.hash = '#/today'; I.land(); t.location.hash = '#/inbox/T-0003'; I.land();
+  assert.equal(S.cur, 'ack-P-0004', 'a Link landing on the View again still finds it');
+  I.go('today'); I.go('inbox');
+  assert.notEqual(S.cur, 'ack-P-0004', 'going to the View afresh starts at its top');
+});
+
+test('a cursor whose row is not on the page goes to its ID\'s first row there', () => {
+  const t = loadInput({ rows: ['T-0002', { k: 'ack-T-0001', row: 'T-0001' }, { k: 'prep-T-0001', row: 'T-0001' }] }), { D, S, element } = t;
+  withEvents(t);
+  element('.main [data-k="ack-T-0001"]');
+  S.view = 'inbox'; S.cur = 'r-T-0001';
+  D.files.fire('afterDraw');
+  assert.equal(S.cur, 'ack-T-0001');
+  S.cur = 'c-gone';
+  D.files.fire('afterDraw');
+  assert.equal(S.cur, 'c-gone', 'a change card that has gone has no other row');
+});
+
+test('keys: a click on a Meeting\'s title puts the cursor on that row, not on its first', () => {
+  const t = loadInput({ rows: INBOX_ROWS }), { I, S } = t;
+  withEvents(t);
+  const row = { getAttribute: (a) => (a === 'data-k' ? 'prep-EV-0001' : 'EV-0001') };
+  I.ACT.open(elWith({ 'data-id': 'EV-0001' }, { closest: (s) => (s === '[data-row]' ? row : null) }));
+  assert.deepEqual([S.sel, S.cur], ['EV-0001', 'prep-EV-0001']);
+  I.select('EV-0001');
+  assert.equal(S.cur, 'prep-EV-0001', 'opening it again keeps the row');
+  S.cur = null;
+  I.select('EV-0001');
+  assert.equal(S.cur, 'ack-EV-0001', 'from elsewhere, its first row');
 });
 
 test('keys: a letter typed in a field stays in the field', () => {
@@ -2605,10 +2747,10 @@ test('keys: a letter typed in a field stays in the field', () => {
 
 test('keys: X completes the Item under the cursor and moves to the next row, and a field\'s own keys go first', () => {
   const { D, I, S } = loadInput({ rows: ['T-0001', 'T-0002'] });
-  S.cur = 'T-0001';
+  S.cur = 'r-T-0001';
   I.onKey(keyOn('x'));
   assert.equal(D.model.whereOf('T-0001'), 'done');
-  assert.equal(S.cur, 'T-0002');
+  assert.equal(S.cur, 'r-T-0002');
   S.qa = 'typed';
   const box = { tagName: 'INPUT', type: 'text', value: 'typed', getAttribute: (k) => (k === 'data-kd' ? 'qa' : null) };
   box.closest = () => box;
@@ -3192,10 +3334,10 @@ test('Delete on an Event closes its panel and can be undone', () => {
 test('an Event\'s row takes the cursor and the focus back, and clicking it when it is open keeps it', () => {
   const t = loadInput({ rows: ['T-0001', 'EV-0002', 'EV-0003'] });
   withEvents(t);
-  t.element('.main [data-row="EV-0002"] .t');
+  t.element('.main [data-k="r-EV-0002"] .t');
   t.element('#panel-top');
   t.I.ACT.open(elWith({ 'data-id': 'EV-0002' }));
-  assert.deepEqual([t.S.sel, t.S.cur], ['EV-0002', 'EV-0002']);
+  assert.deepEqual([t.S.sel, t.S.cur], ['EV-0002', 'r-EV-0002']);
   t.S.tab = 'links'; t.S.linkQ = 'half typed';
   t.I.ACT.open(elWith({ 'data-id': 'EV-0002' }));
   assert.deepEqual([t.S.tab, t.S.linkQ, t.focused.at(-1)], ['links', 'half typed', '#panel-top']);
@@ -3203,7 +3345,7 @@ test('an Event\'s row takes the cursor and the focus back, and clicking it when 
   assert.equal(t.S.sel, 'EV-0003', 'J moves on to the next row with the panel open');
   t.I.onKey(keyOn('k'));
   t.I.closePanel();
-  assert.equal(t.focused.at(-1), '.main [data-row="EV-0002"] .t');
+  assert.equal(t.focused.at(-1), '.main [data-k="r-EV-0002"] .t');
 });
 
 test('Go to Calendar from an Event\'s panel goes there with it open', () => {
@@ -3217,9 +3359,9 @@ test('Go to Calendar from an Event\'s panel goes there with it open', () => {
 test('done, snooze, merge, accept and dismiss do nothing on an Event, nor to the row under the cursor', () => {
   const t = loadInput({ rows: ['T-0001'] });
   withEvents(t);
-  t.S.cur = 'T-0001';
+  t.S.cur = 'r-T-0001';
   t.I.goAny('EV-0002');
-  t.S.cur = 'T-0001';
+  t.S.cur = 'r-T-0001';
   const before = t.S.ver, said = t.S.toasts.length, text = t.D.core.evSerialize(t.S.m.calendar);
   for (const k of ['x', 'a', 'd']) t.I.onKey(keyOn(k));
   for (const [act, more] of [['done-now', {}], ['snooze', { 'data-v': '1' }], ['convert', {}], ['status', { 'data-v': 'in progress' }], ['del', {}]]) t.I.ACT[act](elWith({ 'data-id': 'EV-0002', ...more }));
@@ -3484,7 +3626,7 @@ const onCalendar = (o) => {
   const t = datedEvents(loadInput(o), [[1, 'meeting', 'Yesterday', { start: '-1 10:00' }], [2, 'focus', 'Tomorrow', { start: '1 10:00' }]], { old: [[3, 'meeting', 'Long ago', { start: '-60 10:00' }]] });
   t.today = '.main [data-k="s-c-' + t.D.model.todayStr() + '"]';
   for (const sel of [t.today, '#page-title', '#panel-top']) t.element(sel);
-  for (const n of [1, 2, 3]) t.element('.main [data-row="EV-000' + n + '"]');
+  for (const n of [1, 2, 3]) t.element('.main [data-k="r-EV-000' + n + '"]');
   t.draw = () => { t.scrolled.length = 0; t.D.files.fire('afterDraw'); return t.scrolled.slice(); };
   return t;
 };
@@ -3506,7 +3648,7 @@ test('an Event\'s Link opens it on the Calendar View, in the archive if that is 
     assert.deepEqual([t.S.view, t.S.sel, t.S.calOld, t.S.cf.kind], ['calendar', hash.match(/EV-\d+/)[0], old, ''], hash);
     assert.equal(t.D.links.nav.offView, null);
     assert.ok(ids(t.D.views.viewFor().body).includes(t.S.sel), hash);
-    assert.equal(t.draw().at(-1), '.main [data-row="' + t.S.sel + '"]');
+    assert.equal(t.draw().at(-1), '.main [data-k="r-' + t.S.sel + '"]');
   }
   const t = onCalendar();
   t.I.select('EV-0003');
@@ -3601,8 +3743,8 @@ test('the Calendar View\'s filters are kept for next time', () => {
 test('G then L goes to the Calendar View, where J and K start from today', () => {
   const at = (...keys) => { const t = onCalendar({ rows: ['EV-0001', 'EV-0002'] }); for (const k of keys) t.I.onKey(keyOn(k)); return [t.S.view, t.S.cur]; };
   assert.deepEqual(at('g', 'l'), ['calendar', null]);
-  assert.deepEqual(at('g', 'l', 'j'), ['calendar', 'EV-0002']);
-  assert.deepEqual(at('g', 'l', 'k'), ['calendar', 'EV-0001']);
+  assert.deepEqual(at('g', 'l', 'j'), ['calendar', 'r-EV-0002']);
+  assert.deepEqual(at('g', 'l', 'k'), ['calendar', 'r-EV-0001']);
   assert.match(readRepo('ui/views-shell.js'), /G then T I N W U L F A/);
 });
 
@@ -3782,8 +3924,49 @@ test('a prep question is a row the arrow keys reach', () => {
   const t = prepViews(loadViews()), s = secOf(viewOf(t, 'inbox').body, 'prep');
   assert.deepEqual(ids(s), ['EV-0001']);
   assert.match(s, /data-row="EV-0001"[^>]*>.*<button type="button" class="t" data-act="open" data-id="EV-0001"/, 'Enter on its title opens the Meeting');
-  t.S.cur = 'EV-0001';
+  t.S.cur = 'prep-EV-0001';
   assert.match(secOf(viewOf(t, 'inbox').body, 'prep'), /<div class="row chg cur" data-k="prep-EV-0001"/);
+});
+
+// Something waits in every Inbox section: T-0002 to clarify, EV-0001 new and asked about, news on T-0001 and PRJ-0001, and a change card
+const fullInbox = (t) => {
+  const C = t.D.core, line = '  - comment: {added-datetime: 2026-01-01 09:00; author: email; acknowledged: no}\n    News\n';
+  datedEvents(t, [[1, 'meeting', 'Design review', { start: '5 10:00', end: '5 11:00', acknowledged: 'no', 'people-involved': 'Ann Example' }]],
+    { items: '- [ ] T-0001 Order the widgets {type: task}\n' + line });
+  t.S.m.inbox = C.parse('# Inbox\n\n- [ ] T-0002 A proposal {received-datetime: 2026-01-01 09:00}\n\n## Changes\n- Add Ann Example (P-0001) to the people involved in T-0001 {feed: x; received-datetime: 2026-01-01 09:00}\n  - why: y\n');
+  t.S.m.projects = C.eParse('# Projects\n\n- Widgets {id: PRJ-0001; type: project; status: active}\n' + line);
+  t.S.ver++;
+  t.S.view = 'inbox';
+  return t;
+};
+// the J/K stops a View draws, top to bottom: each row's key and the ID it opens
+const stops = (html) => [...html.matchAll(/<div class="row[^"]*" data-k="([^"]*)" data-row="([^"]*)"/g)].map(m => [m[1], m[2]]);
+
+test('J and K stop at every row of every Inbox section, in the order the sections are shown', () => {
+  const t = fullInbox(loadViews()), M = t.D.model, C = t.D.core;
+  // each section's row key: a section added to the Inbox fails here until its rows join J and K
+  const ROW = { triage: (x) => 'r-' + x.id, calnew: (x) => 'ack-' + x.id, prep: (x) => 'prep-' + x.id, acks: (x) => 'ack-' + (x.id || x.meta.id), changes: (c) => 'c-' + C.changeKey(c) };
+  const secs = M.inboxSections();
+  assert.deepEqual(secs.map(s => s.key), Object.keys(ROW), 'every section has its row key');
+  for (const s of secs) assert.ok(s.list.length, s.key + ' has something waiting');
+  const want = secs.flatMap(s => s.list.map(ROW[s.key]));
+  assert.deepEqual(stops(viewOf(t, 'inbox').body).map(s => s[0]), want);
+  assert.deepEqual(want, ['r-T-0002', 'ack-EV-0001', 'prep-EV-0001', 'ack-T-0001', 'ack-PRJ-0001', 'c-rel|T-0001|P-0001']);
+  assert.deepEqual(stops(viewOf(t, 'inbox').body).map(s => s[1]), ['T-0002', 'EV-0001', 'EV-0001', 'T-0001', 'PRJ-0001', ''], 'a change card opens nothing');
+});
+
+test('the cursor marks only its own row: a Meeting in two sections is two rows, and a change card takes the mark too', () => {
+  const t = fullInbox(loadViews()), { S } = t, cls = (k) => new RegExp('<div class="row([^"]*)" data-k="' + k.replace(/[|]/g, '\\|') + '"').exec(viewOf(t, 'inbox').body)[1];
+  S.sel = 'EV-0001'; S.panel = true; S.cur = 'prep-EV-0001';
+  assert.deepEqual([cls('ack-EV-0001'), cls('prep-EV-0001')], [' chg', ' chg sel cur']);
+  S.cur = 'ack-EV-0001';
+  assert.deepEqual([cls('ack-EV-0001'), cls('prep-EV-0001')], [' chg sel cur', ' chg']);
+  S.cur = null;
+  assert.deepEqual([cls('ack-EV-0001'), cls('prep-EV-0001')], [' chg sel', ' chg sel'], 'with the cursor elsewhere, the open Meeting shows in both');
+  S.panel = false; S.sel = null; S.cur = 'c-rel|T-0001|P-0001';
+  assert.equal(cls('c-rel|T-0001|P-0001'), ' chg cur');
+  S.cur = 'ack-PRJ-0001';
+  assert.equal(cls('ack-PRJ-0001'), ' chg cur');
 });
 
 // Two Meetings asked about, EV-0001 and EV-0005, and EV-0003 prepared for
@@ -3807,10 +3990,10 @@ test('Escape closes the estimates and puts the focus back on Prep required', () 
 });
 
 test('after a prep answer the focus goes to the next question, or the nearest row, or the title, and Cancel goes back to Prep required', () => {
-  const rows = ['EV-0001', 'EV-0005', 'T-0003'], t = twoPrep(loadInput({ rows })), { I, S, D, focused, element } = t;
+  const prepRow = (id) => ({ k: 'prep-' + id, row: id }), rows = [prepRow('EV-0001'), prepRow('EV-0005'), 'T-0003'], t = twoPrep(loadInput({ rows })), { I, S, D, focused, element } = t;
   D.ops.prepRequired = () => {}; D.ops.prepNo = () => {};
   for (const id of ['EV-0001', 'EV-0005']) element(PREP_OPEN(id));
-  element('.main [data-row="T-0003"] .t'); element('#page-title'); element('#panel-top');
+  element('.main [data-k="r-T-0003"] .t'); element('#page-title'); element('#panel-top');
   const act = (name, attrs, at = null) => { focused.length = 0; I.ACT[name](elWith(attrs, { closest: (s) => (s === '.panel' ? at : null) })); return focused.slice(); };
   assert.deepEqual(act('prep-est', { 'data-id': 'EV-0001', 'data-v': 'PT2H' }), [PREP_OPEN('EV-0005')], 'the next question');
   assert.deepEqual(act('prep-no', { 'data-id': 'EV-0005' }), [PREP_OPEN('EV-0001')], 'or the one before the last');
@@ -3818,8 +4001,8 @@ test('after a prep answer the focus goes to the next question, or the nearest ro
   assert.deepEqual(act('prep-cancel', { 'data-id': 'EV-0001' }), [PREP_OPEN('EV-0001')], 'Cancel leaves the question, so back to its Prep required');
   assert.deepEqual(act('prep-est', { 'data-id': 'EV-0001', 'data-v': 'PT1H' }, {}), ['#panel-top'], 'from the Meeting\'s panel, the panel');
   D.model.event('EV-0005').meta.prep = 'no'; S.ver++; rows.splice(1, 1);
-  assert.deepEqual(act('prep-no', { 'data-id': 'EV-0001' }), ['.main [data-row="T-0003"] .t'], 'the last question: the nearest row');
-  const lone = twoPrep(loadInput({ rows: ['EV-0001'] }));
+  assert.deepEqual(act('prep-no', { 'data-id': 'EV-0001' }), ['.main [data-k="r-T-0003"] .t'], 'the last question: the nearest row');
+  const lone = twoPrep(loadInput({ rows: [prepRow('EV-0001')] }));
   lone.D.ops.prepNo = () => {}; lone.D.model.event('EV-0005').meta.prep = 'no'; lone.S.ver++;
   lone.element('#page-title');
   lone.I.ACT['prep-no'](elWith({ 'data-id': 'EV-0001' }));

@@ -28,6 +28,7 @@ What's changed in Discerny, newest first. Each line is one build. A dated sectio
 - Deleting a Task now also takes out its Relationships, its waiting Agent requests and any waiting change that names it, so the data folder still passes its check, and Undo puts them all back where they were.
 - On the Relationships tab, the search now offers only the kinds it can find, in its filters and its placeholder, and the box to include done or archived ones shows only where it would add something.
 - The Weekly review's first step now counts everything waiting in the Inbox, as the sidebar does, so it no longer says Clear while new comments, Meetings or proposed changes still wait.
+- In the Inbox, J and K now step through every row, New comments and Changes cards included: Enter opens the row under the cursor, or on a Changes card presses its first answer.
 
 ## 0.4.0.11 (2026-11-04)
 
