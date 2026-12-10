@@ -1716,6 +1716,92 @@ test('an Event the calendar never held can be deleted, with what names it, and U
   assert.equal(lf(t.folder['ASK-AGENT.md']), before['ASK-AGENT.md'], 'byte for byte');
 });
 
+test('a Task can be deleted, with its Relationships, its Agent requests and the changes that name it, and Undo puts it all back', async () => {
+  const req = (id, text) => '- ' + id + ' {requested-datetime: 2026-01-01 09:00}\n    ' + text + '\n', mine = req('T-0001', 'Find a supplier.\n    Keep it cheap.'), kept = req('T-0002', 'Ask about T-0001.');
+  const rels = ['- T-0001 -> EV-0002 {kind: prepares}', '- EV-0004 -> T-0001 {kind: books}', '- T-0001 ~ T-0002 {kind: related}'], other = '- EV-0003 ~ T-0002 {kind: related}';
+  const asks = ['- Relate T-0001 and EV-0003 {kind: related; feed: outlook-email; received-datetime: 2026-01-01 09:00}', '- Relate T-0002 and EV-0004 {kind: related; feed: outlook-email; received-datetime: 2026-01-01 09:00}',
+    '- Add Cy Example (P-0003) to the people involved in T-0001 {feed: outlook-email; received-datetime: 2026-01-01 09:00}', '- Add Cy Example (P-0003) to the people involved in T-0002 {feed: outlook-email; received-datetime: 2026-01-01 09:00}'];
+  const tasks = '# Tasks\n\n<!-- next-id: 7 -->\n- [ ] T-0001 Order the widgets {type: task}\n  - feed-key: mail|widgets-1\n- [ ] T-0002 Book the hall {type: task; dependencies: T-0001}\n';
+  const before = calendarFolder({
+    'TASKS.md': tasks,
+    'PROJECTS.md': '# Projects\n\n<!-- next-id: 3 -->\n- Widgets {id: PRJ-0001; type: project; status: active}\n- Gadgets {id: PRJ-0002; type: project; status: active}\n',
+    'INBOX.md': '# Inbox\n\n## Changes\n' + asks.map(l => l + '\n  - why: an email said so\n').join(''),
+    'RELATIONSHIPS.md': REL_TOP + rels[0] + '\n' + other + '\n' + rels[1] + '\n' + rels[2] + '\n',
+    'ASK-AGENT.md': '# Ask\n\n' + mine + kept + req('T-0001', 'Draft the order.'),
+    'ASK-AGENT-LOG.md': '# Log\n\n- T-0001 {requested-datetime: 2026-01-01 09:00; actioned-datetime: 2026-01-02 09:00}\n  - request: Look it up\n  - result: Done\n',
+    'INTERACTIONS.md': '# Interactions\n\n- 2026-01-01 P-0002 message T-0001\n',
+  }), t = await opened({ folder: { ...before } }), st = {};
+  const text = t.D.core.serItem(t.D.model.item('T-0001')), lines = ['- mail|widgets-1 {ignored-date: 2026-01-05; reason: deleted by user (T-0001)}'];
+  t.O.commit(t.O.OPS.del('T-0001', lines, st), { toast: 'x', undo: t.O.OPS.undel(text, lines, st) });
+  await drained(t);
+  assert.doesNotMatch(t.folder['TASKS.md'], /T-0001 Order/);
+  assert.deepEqual(relLinesOf(t), [other], 'prepares, books and related all go');
+  assert.doesNotMatch(t.folder['INBOX.md'], /T-0001/);
+  assert.equal(lf(t.folder['ASK-AGENT.md']), '# Ask\n\n' + kept, 'its requests for the agent go, and no other');
+  assert.deepEqual(t.D.model.asksFor('T-0001'), []);
+  assert.match(t.folder['TASKS.md'], /T-0002 Book the hall \{type: task; dependencies: T-0001\}/, 'a dependency on it stays');
+  for (const f of ['ASK-AGENT-LOG.md', 'INTERACTIONS.md']) assert.equal(t.folder[f], before[f], f);
+  const order = t.writes.filter(f => ['RELATIONSHIPS.md', 'ASK-AGENT.md', 'INBOX.md', 'TASKS.md'].includes(f));
+  assert.equal(order.at(-1), 'TASKS.md', 'what names it goes before the Task itself');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'discerny-del-'));
+  for (const [f, s] of Object.entries(t.folder)) fs.writeFileSync(path.join(dir, f), s);
+  const check = spawnSync(process.execPath, [path.join(REPO, 'tools', 'discern.mjs'), 'check', '--dir', dir], { encoding: 'utf8' });
+  fs.rmSync(dir, { recursive: true, force: true });
+  assert.doesNotMatch(check.stdout + check.stderr, /T-0001/, 'discern check finds nothing naming it');
+  assert.equal(check.status, 0, check.stdout + check.stderr);
+  t.O.undoLast();
+  await drained(t);
+  unchanged(t, { 'TASKS.md': before['TASKS.md'], 'INBOX.md': before['INBOX.md'], 'RELATIONSHIPS.md': before['RELATIONSHIPS.md'], 'IGNORED.md': before['IGNORED.md'] });
+  assert.equal(lf(t.folder['ASK-AGENT.md']), before['ASK-AGENT.md'], 'byte for byte');
+  for (const f of ['ASK-AGENT-LOG.md', 'INTERACTIONS.md']) assert.equal(t.folder[f], before[f], f);
+});
+
+test('a waiting change comes back where it was under Changes, or at the end when the one before it has gone', async () => {
+  const ch = (a, b) => '- Relate ' + a + ' and ' + b + ' {kind: related; feed: outlook-email; received-datetime: 2026-01-01 09:00}\n  - why: an email said so\n';
+  const before = calendarFolder({ 'INBOX.md': '# Inbox\n\n## Changes\n' + ch('T-0001', 'EV-0003') + ch('T-0002', 'EV-0003') + ch('EV-0005', 'EV-0003') + ch('T-0002', 'EV-0004') });
+  let t = await opened({ folder: { ...before } }), st = {};
+  t.O.deleteEvent('EV-0005');
+  await drained(t);
+  t.O.undoLast();
+  await drained(t);
+  unchanged(t, { 'INBOX.md': before['INBOX.md'] });
+  t = await opened({ folder: { ...before } });
+  const text = t.D.core.serItem(t.D.model.item('T-0001')), undo = t.O.OPS.undel(text, [], st);
+  t.O.commit(t.O.OPS.del('T-0001', [], st), { toast: 'x', undo });
+  await drained(t);
+  unchanged(t, { 'INBOX.md': '# Inbox\n\n## Changes\n' + ch('T-0002', 'EV-0003') + ch('EV-0005', 'EV-0003') + ch('T-0002', 'EV-0004') });
+  t.O.undoLast();
+  await drained(t);
+  unchanged(t, { 'INBOX.md': before['INBOX.md'] });
+  t.O.deleteEvent('EV-0005');
+  await drained(t);
+  t.folder['INBOX.md'] = '# Inbox\n\n## Changes\n' + ch('T-0001', 'EV-0003') + ch('T-0002', 'EV-0004');
+  t.O.undoLast();
+  await drained(t);
+  unchanged(t, { 'INBOX.md': '# Inbox\n\n## Changes\n' + ch('T-0001', 'EV-0003') + ch('T-0002', 'EV-0004') + ch('EV-0005', 'EV-0003') });
+});
+
+test('Undo of a delete leaves out a Relationship whose other end has gone since', async () => {
+  const prep = '- T-0001 -> EV-0005 {kind: prepares}', other = '- T-0001 ~ T-0002 {kind: related}', mtg = '- EV-0005 ~ EV-0003 {kind: related}';
+  const before = calendarFolder({ 'RELATIONSHIPS.md': REL_TOP + prep + '\n' + other + '\n' + mtg + '\n' });
+  let t = await opened({ folder: { ...before } }), st = {};
+  const text = t.D.core.serItem(t.D.model.item('T-0001')), undoTask = t.O.OPS.undel(text, [], st);
+  t.O.commit(t.O.OPS.del('T-0001', [], st), { toast: 'x', undo: undoTask });
+  t.O.deleteEvent('EV-0005');
+  await drained(t);
+  t.O.commit(undoTask);
+  await drained(t);
+  assert.deepEqual(relLinesOf(t), [other], 'the Task comes back without the Meeting that has gone');
+  t = await opened({ folder: { ...before } });
+  const st2 = {};
+  t.O.commit(t.O.OPS.delEvent('EV-0005', [], st2));
+  t.O.commit(t.O.OPS.del('T-0001', [], {}));
+  await drained(t);
+  t.O.commit(t.O.OPS.undelEvent([], st2));
+  await drained(t);
+  assert.deepEqual(relLinesOf(t), [mtg], 'the Meeting comes back without the Task that has gone');
+});
+
 test('deleting the last Event made keeps its number from being used again', async () => {
   const t = await opened({ folder: calendarFolder({ 'CALENDAR.md': '# Calendar\n\n' + EV_MAIL }) });
   t.O.deleteEvent('EV-0005');

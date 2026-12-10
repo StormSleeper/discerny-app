@@ -140,6 +140,14 @@ function putChange(m, lines) {
   while (p.length > 1 && !p[p.length - 1].trim()) p.pop();
   Array.prototype.push.apply(p, lines);
 }
+// puts a change Proposal back after the one whose first line is after, or at the end when that has gone
+function putChangeAfter(m, lines, after) {
+  var p = m.post || [], k = p.indexOf(after);
+  if (p.indexOf(lines[0]) >= 0) return;
+  if (k < 0) { putChange(m, lines); return; }
+  for (k++; k < p.length && /^ {2,}\S/.test(p[k]); k++);
+  p.splice.apply(p, [k, 0].concat(lines));
+}
 function noLine(c) { return ignoredLine(changeKey(c), D.model.todayStr(), 'the user said no'); }
 // the same history line: its date, field and old → new
 function sameHist(b, h) { var f = b.f || {}; return b.k === 'history' && b.v === h.v && f['changed-date'] === h.f['changed-date'] && (f.changed || '') === (h.f.changed || ''); }
@@ -182,6 +190,31 @@ function eachInProjects(M, fn) {
   D.model.ANY.forEach(function (k) { M[k].items.forEach(fn); });
   D.model.CAL.forEach(function (k) { if (M[k]) M[k].events.forEach(fn); });
 }
+// Takes out the Relationships, Agent requests and change Proposals that name x, keeping each in st for putNaming, a Proposal with the
+// first line of the one before it, or the heading, so it goes back where it was.
+function dropNaming(M, x, st) {
+  var gone = [], asks = [], p = M.inbox.post || [], post = D.model.changesOn(M.inbox, x).map(function (c) {
+    var k = p.indexOf(c.line), j = k - 1;
+    while (j > 0 && !/^- /.test(p[j])) j--;
+    return { line: c.line, lines: c.lines, after: j > 0 ? p[j] : CHANGES_HEAD };
+  });
+  M.rels.lines = M.rels.lines.filter(function (l, at) { var r = REL_RE.exec(l); if (!r || (r[1] !== x && r[3] !== x)) return true; gone.push([l, null, at]); return false; });
+  if (gone.length) { st.rels = gone; relRefresh(M.rels); }
+  M.asks.lines = M.asks.lines.filter(function (l, at) { var r = NOTE_RE.exec(l); if (!r || r[1] !== x) return true; asks.push([l, null, at]); return false; });
+  if (asks.length) { st.asks = asks; askRefresh(M.asks); }
+  post.forEach(function (c) { dropChange(M.inbox, c.line); });
+  if (post.length) st.post = post;
+}
+// Puts back what dropNaming took out, but for a Relationship whose other end has gone since. Its op needs NAMING_KEYS, to see what's there.
+function putNaming(M, st) {
+  var there = function (w) { var r = REL_RE.exec(w[0]); return !!r && !!D.model.recIn(M, r[1]) && !!D.model.recIn(M, r[3]); };
+  if (st.rels) { M.rels.lines = swapBack(M.rels.lines, st.rels.filter(there)); relRefresh(M.rels); }
+  if (st.asks) { M.asks.lines = swapBack(M.asks.lines, st.asks); askRefresh(M.asks); }
+  (st.post || []).forEach(function (c) { putChangeAfter(M.inbox, c.lines, c.after); });
+}
+// what may hold either end of a Relationship
+var NAMING_KEYS = ['tasks', 'inbox', 'done', 'calendar', 'calarchive', 'people', 'projects', 'systems'];
+function withNaming(keys) { return keys.concat(NAMING_KEYS.filter(function (k) { return keys.indexOf(k) < 0; })); }
 // puts back the lines an operation changed, each [before, after or null for one it took out, where it was]
 function swapBack(lines, swaps) {
   swaps.forEach(function (w) {
@@ -716,22 +749,26 @@ var OPS = {
       if (R.lines.length !== n) relRefresh(R);
     });
   },
-  del: function (id, igLines) {
-    return op('Delete ' + id, ['ignored', 'tasks'], function (M) {
+  // Deletes an open Task, with its Relationships, its Agent requests and the change Proposals that name it, which go first so a save that
+  // stops part way leaves nothing naming a Task that has gone, as delEvent does. Other Items' dependencies on it stay. st keeps what went.
+  del: function (id, igLines, st) {
+    return op('Delete ' + id, ['ignored', 'rels', 'asks', 'inbox', 'tasks'], function (M) {
       var x = D.model.rid(id), k = M.tasks.items.findIndex(function (i) { return i.id === x; });
       if (k < 0) return;
       var hw = nextId(M.tasks);
       M.tasks.items.splice(k, 1);
       if (nextId(M.tasks) < hw) setNextId(M.tasks, hw);
+      dropNaming(M, x, st);
       if (igLines.length) M.ignored.text = addLines(M.ignored.text, igLines);
     });
   },
-  undel: function (text, igLines) {
-    return op('Undo delete', ['tasks', 'ignored'], function (M) {
+  undel: function (text, igLines, st) {
+    return op('Undo delete', withNaming(['tasks', 'ignored', 'rels', 'asks', 'inbox']), function (M) {
       var it = parse(text).items[0];
       if (!it) return;
       it.id = D.model.rid(it.id);
       if (!M.tasks.items.some(function (i) { return i.id === it.id; })) insertById(M.tasks.items, it);
+      putNaming(M, st);
       if (igLines.length) M.ignored.text = dropLines(M.ignored.text, igLines);
     });
   },
@@ -743,30 +780,23 @@ var OPS = {
       var f = D.model.fEntry(M, id);
       st.stays = !!f && D.model.CAL.some(function (k) { return M[k].events.some(function (e) { return e.id === f.it.id && !D.model.canDelete(e); }); });
       if (!f || st.stays) return;
-      var x = f.it.id, hw = evNextId(M.calendar, M.calarchive), gone = [], asks = [], post = D.model.changesOn(M.inbox, x);
+      var x = f.it.id, hw = evNextId(M.calendar, M.calarchive);
       st.was = { k: f.k, text: evSerItem(f.it) };
       D.model.CAL.forEach(function (k) { M[k].events = M[k].events.filter(function (e) { return e.id !== x; }); });
       if (evNextId(M.calendar, M.calarchive) < hw) setNextId(M.calendar, hw);
-      M.rels.lines = M.rels.lines.filter(function (l, at) { var r = REL_RE.exec(l); if (!r || (r[1] !== x && r[3] !== x)) return true; gone.push([l, null, at]); return false; });
-      if (gone.length) { st.rels = gone; relRefresh(M.rels); }
-      M.asks.lines = M.asks.lines.filter(function (l, at) { var r = NOTE_RE.exec(l); if (!r || r[1] !== x) return true; asks.push([l, null, at]); return false; });
-      if (asks.length) { st.asks = asks; askRefresh(M.asks); }
-      post.forEach(function (c) { dropChange(M.inbox, c.line); });
-      if (post.length) st.post = post;
+      dropNaming(M, x, st);
       if (igLines.length) M.ignored.text = addLines(M.ignored.text, igLines);
     });
   },
   undelEvent: function (igLines, st) {
-    return op('Undo delete', ['calendar', 'calarchive', 'ignored', 'rels', 'asks', 'inbox'], function (M) {
+    return op('Undo delete', withNaming(['calendar', 'calarchive', 'ignored', 'rels', 'asks', 'inbox']), function (M) {
       if (!st.was) return;
       var ev = evParse(st.was.text).events[0], m = M[st.was.k];
       if (!D.model.fEntry(M, ev.id)) {
         if (!m.events.length && !m.pre.length) m.pre = evParse((st.was.k === 'calendar' ? CAL_HEAD : CAL_ARCHIVE_HEAD).join('\n')).pre;
         insertById(m.events, ev);
       }
-      if (st.rels) { M.rels.lines = swapBack(M.rels.lines, st.rels); relRefresh(M.rels); }
-      if (st.asks) { M.asks.lines = swapBack(M.asks.lines, st.asks); askRefresh(M.asks); }
-      (st.post || []).forEach(function (c) { putChange(M.inbox, c.lines); });
+      putNaming(M, st);
       if (igLines.length) M.ignored.text = dropLines(M.ignored.text, igLines);
     });
   },

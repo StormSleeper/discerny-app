@@ -25,6 +25,7 @@ What's changed in Discerny, newest first. Each line is one build. A dated sectio
 - The app's tests now run in under a minute: run them with `node --test tools/test/*.test.mjs`.
 - Data folders older than Release v0.4.0.11 must now be upgraded with that Release first, then with this one; a folder whose format line in DISCERNY.md can't be read is refused until the line is fixed.
 - Ask the agent to run discern-preptime and it suggests when to prepare for your coming meetings, as a Comment on each Prep task. Set your working hours per day in SETTINGS.toml, and the Inbox and Today count working days by them.
+- Deleting a Task now also takes out its Relationships, its waiting Agent requests and any waiting change that names it, so the data folder still passes its check, and Undo puts them all back where they were.
 
 ## 0.4.0.11 (2026-11-04)
 

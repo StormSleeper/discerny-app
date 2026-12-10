@@ -324,9 +324,9 @@ function deleteTask(id) {
   if (!i || D.model.whereOf(id) !== 'open') return;
   var refs = D.ops.ignorable(getSub(i, 'feed-key').map(function (b) { return b.v; }));
   var lines = refs.map(function (r) { return ignoredLine(r, D.model.todayStr(), 'deleted by user (' + id + ')'); });
-  var text = serItem(i);
+  var text = serItem(i), st = {};
   if (S.sel === id) { S.panel = false; S.sel = null; }
-  D.ops.commit(D.ops.OPS.del(id, lines), { toast: 'Deleted ' + id + '.' + (lines.length ? ' It won’t be proposed again.' : ''), undo: D.ops.OPS.undel(text, lines) });
+  D.ops.commit(D.ops.OPS.del(id, lines, st), { toast: 'Deleted ' + id + '.' + (lines.length ? ' It won’t be proposed again.' : ''), undo: D.ops.OPS.undel(text, lines, st) });
 }
 function addQuick() {
   var q = D.model.parseQuick(S.qa || '', S.qaType);
