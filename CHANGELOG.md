@@ -22,6 +22,7 @@ What's changed in Discerny, newest first. Each line is one build. A dated sectio
 - Meetings are no longer items to tick off: your calendar now has its own file, `CALENDAR.md`, with meetings, focus blocks and personal events kept in step with Outlook for the next two weeks. New, moved and cancelled meetings wait in your Inbox to be acknowledged, and a task can be marked as preparing for a meeting. The Upgrade moves your meetings across, and turns their sub-tasks into a task to prepare for each.
 - A new Calendar page lists your meetings, focus blocks and personal events by day, opening at today, with filters by kind and project and an archive of older ones. Today and Upcoming now show only meetings.
 - Discerny now asks you on the page whether each upcoming meeting needs prep. Prep required makes a Prep task with a time estimate, and PREP blocks in your calendar count towards it. The Upgrade records each event's organiser and turns any prep proposals waiting in your Inbox into the new question.
+- The app's tests now run in under a minute: run them with `node --test tools/test/*.test.mjs`.
 
 ## 0.4.0.11 (2026-11-04)
 
