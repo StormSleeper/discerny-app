@@ -30,6 +30,7 @@ What's changed in Discerny, newest first. Each line is one build. A dated sectio
 - The Weekly review's first step now counts everything waiting in the Inbox, as the sidebar does, so it no longer says Clear while new comments, Meetings or proposed changes still wait.
 - In the Inbox, J and K now step through every row, New comments and Changes cards included: Enter opens the row under the cursor, or on a Changes card presses its first answer.
 - After you acknowledge a comment or a Meeting, delete a task or a Meeting, or remove a relationship or a system, the keyboard focus goes on to the next one instead of back to the top of the page.
+- A very long word, such as a file name in a Meeting's title, now breaks inside its own fact on a Project's, System's or Person's page instead of spilling over the facts beside it.
 
 ## 0.4.0.11 (2026-11-04)
 
