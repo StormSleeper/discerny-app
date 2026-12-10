@@ -3331,6 +3331,131 @@ test('Delete on an Event closes its panel and can be undone', () => {
   assert.deepEqual([t.D.model.event('EV-0002').title, t.S.sel], ['Supplier review', 'EV-0002'], 'the calendar holds this one');
 });
 
+// The rows' titles, and the View's title, as places the focus can go
+const titled = (t, rows) => { for (const r of rows) t.element('.main [data-k="' + (typeof r === 'string' ? 'r-' + r : r.k) + '"] .t'); t.element('#page-title'); };
+
+test('deleting a Task puts the cursor and the focus on the next row\'s title, or the one before after the last, or the View\'s title', () => {
+  const rows = ['T-0001', 'T-0003', 'T-0004'], t = loadInput({ rows }), { I, S, focused } = t;
+  withEvents(t); titled(t, rows);
+  const del = (id) => { I.select(id); focused.length = 0; I.ACT.del(elWith({ 'data-id': id })); rows.splice(rows.indexOf(id), 1); return [S.cur, S.panel, ...focused]; };
+  assert.deepEqual(del('T-0003'), ['r-T-0004', false, '.main [data-k="r-T-0004"] .t']);
+  assert.equal(t.D.model.item('T-0003'), null);
+  assert.deepEqual(del('T-0004'), ['r-T-0001', false, '.main [data-k="r-T-0001"] .t'], 'after the last, the one before');
+  assert.deepEqual(del('T-0001').slice(1), [false, '#page-title'], 'with no row left, the View\'s title');
+});
+
+test('deleting a Meeting puts the focus on the next row that isn\'t the Meeting\'s own, or the one before, or the View\'s title', () => {
+  const rows = ['T-0001', { k: 'ack-EV-0005', row: 'EV-0005' }, { k: 'prep-EV-0005', row: 'EV-0005' }, 'T-0003'], t = loadInput({ rows }), { I, S, D, focused } = t;
+  withEvents(t); titled(t, rows);
+  const del = () => { focused.length = 0; I.ACT['ev-del'](elWith({ 'data-id': 'EV-0005' })); return [S.cur, S.panel, ...focused]; };
+  I.select('EV-0005', { row: 'ack-EV-0005' });
+  assert.deepEqual(del(), ['r-T-0003', false, '.main [data-k="r-T-0003"] .t'], 'past its other row');
+  D.ops.undoLast(); rows.pop();
+  S.cur = 'prep-EV-0005';
+  assert.deepEqual(del(), ['r-T-0001', false, '.main [data-k="r-T-0001"] .t'], 'after the last, the one before');
+  D.ops.undoLast(); rows.shift();
+  assert.deepEqual(del().slice(1), [false, '#page-title'], 'with no other row, the View\'s title');
+});
+
+test('removing a Relationship puts the focus on the next one\'s remove button, or on the Relationship search after the last', () => {
+  const t = loadInput(), { I, S, D, focused, element } = t;
+  withEvents(t, { rels: '- T-0001 -> SYS-0001 {kind: concerns}\n- T-0001 ~ T-0003 {kind: related}\n- T-0001 ~ T-0004 {kind: related}\n' });
+  I.select('T-0001', { tab: 'links' });
+  const raws = D.model.relsOf('T-0001').map(r => r.raw), btn = (raw) => '.panel [data-k="sec-linked"] [data-act="rel-del"][data-v="' + raw + '"]';
+  assert.equal(raws.length, 3);
+  for (const raw of raws) element(btn(raw));
+  element('#f-linkq');
+  const del = (raw) => { focused.length = 0; I.ACT['rel-del'](elWith({ 'data-v': raw }, { closest: (s) => (s === '[data-k="sec-linked"]' || s === '.panel' ? {} : null) })); return focused.slice(); };
+  assert.deepEqual(del(raws[1]), [btn(raws[2])], 'the next one');
+  assert.deepEqual(D.model.relsOf('T-0001').map(r => r.raw), [raws[0], raws[2]]);
+  assert.deepEqual(del(raws[2]), ['#f-linkq'], 'after the last, the search');
+  assert.deepEqual(del(raws[0]), ['#f-linkq']);
+  assert.equal(S.sel, 'T-0001');
+});
+
+test('removing a System\'s chip puts the focus on the next chip\'s remove button, or on the System search after the last', () => {
+  const t = loadInput(), { I, D, focused, element } = t;
+  withEvents(t, { rels: '- T-0001 -> SYS-0001 {kind: concerns}\n- T-0001 ~ T-0003 {kind: related}\n- T-0001 -> SYS-0002 {kind: concerns}\n' });
+  t.S.m.systems = D.core.eParse('# Systems\n\n- Supplier portal {id: SYS-0001; type: platform; status: live}\n- Store {id: SYS-0002; type: other; status: live}\n'); t.S.ver++;
+  I.select('T-0001');
+  const raws = D.model.relsOf('T-0001').map(r => r.raw), sys = raws.filter(r => r.includes('SYS-')), btn = (raw) => '.panel [data-k="row-f-sys"] [data-act="rel-del"][data-v="' + raw + '"]';
+  for (const raw of raws) element(btn(raw));
+  element('#f-sys');
+  const del = (raw) => { focused.length = 0; I.ACT['rel-del'](elWith({ 'data-v': raw }, { closest: (s) => (s === '[data-k="row-f-sys"]' || s === '.panel' ? {} : null) })); return focused.slice(); };
+  assert.deepEqual(del(sys[0]), [btn(sys[1])], 'the next chip, past a Relationship that isn\'t one');
+  assert.deepEqual(del(sys[1]), ['#f-sys'], 'after the last, the search');
+  assert.deepEqual(D.model.relsOf('T-0001').map(r => r.raw), [raws[1]]);
+});
+
+test('deleting from the Side panel what has no row on the View keeps the cursor, and the focus goes to its row, or the View\'s title', () => {
+  const rows = ['T-0001', 'T-0003'], t = loadInput({ rows }), { I, S, focused } = t;
+  withEvents(t); titled(t, rows);
+  I.select('T-0004'); S.cur = 'r-T-0003'; focused.length = 0;
+  I.ACT.del(elWith({ 'data-id': 'T-0004' }));
+  assert.equal(t.D.model.item('T-0004'), null);
+  assert.deepEqual([S.cur, S.panel, ...focused], ['r-T-0003', false, '.main [data-k="r-T-0003"] .t']);
+  I.select('EV-0005'); S.cur = null; focused.length = 0;
+  I.ACT['ev-del'](elWith({ 'data-id': 'EV-0005' }));
+  assert.equal(t.D.model.event('EV-0005'), null);
+  assert.deepEqual([S.cur, S.panel, ...focused], [null, false, '#page-title'], 'with the cursor on no row, the View\'s title');
+});
+
+test('a delete or a removal that doesn\'t go through leaves the cursor and the focus where they were', () => {
+  const rows = ['T-0001', 'T-0003', { k: 'r-EV-0005', row: 'EV-0005' }], t = loadInput({ rows }), { I, S, D, focused, element } = t;
+  withEvents(t, { rels: '- T-0001 ~ T-0003 {kind: related}\n- T-0001 ~ T-0004 {kind: related}\n' }); titled(t, rows);
+  I.select('T-0001', { tab: 'links' });
+  const raws = D.model.relsOf('T-0001').map(r => r.raw);
+  for (const raw of raws) element('.panel [data-k="sec-linked"] [data-act="rel-del"][data-v="' + raw + '"]');
+  element('#f-linkq');
+  const rm = (raw) => I.ACT['rel-del'](elWith({ 'data-v': raw }, { closest: (s) => (s === '[data-k="sec-linked"]' || s === '.panel' ? {} : null) }));
+  const was = { commit: D.ops.commit, deleteEvent: D.ops.deleteEvent };
+  D.ops.commit = () => {}; D.ops.deleteEvent = () => {};
+  try {
+    S.cur = 'r-T-0001'; focused.length = 0;
+    rm(raws[0]);
+    I.ACT.del(elWith({ 'data-id': 'T-0003' }));
+    I.ACT['ev-del'](elWith({ 'data-id': 'EV-0005' }));
+    assert.deepEqual([S.cur, ...focused], ['r-T-0001'], 'refused');
+  } finally { Object.assign(D.ops, was); }
+  I.select('T-0001', { tab: 'links' });
+  rm(raws[0]); focused.length = 0;
+  rm(raws[0]);
+  assert.deepEqual(focused, [], 'one already removed');
+});
+
+test('Ctrl+Z in an empty Relationship or System search is the app\'s Undo, and in one with text or another field is left to the field', () => {
+  const t = loadInput(), { I, D } = t;
+  withEvents(t, { rels: '- T-0001 ~ T-0003 {kind: related}\n- T-0001 ~ T-0004 {kind: related}\n' });
+  I.select('T-0001', { tab: 'links' });
+  const n = () => D.model.relsOf('T-0001').length, field = (id, value) => ({ tagName: 'INPUT', type: 'text', id, value, closest: () => null, getAttribute: () => null });
+  const rm = () => I.ACT['rel-del'](elWith({ 'data-v': D.model.relsOf('T-0001')[0].raw }, { closest: (s) => (s === '[data-k="sec-linked"]' || s === '.panel' ? {} : null) }));
+  const undo = (id, value) => { const ev = keyOn('z', field(id, value), { ctrlKey: true }); I.onKey(ev); return [n(), ev.defaultPrevented]; };
+  rm();
+  assert.deepEqual(undo('f-linkq', 'sup'), [1, false], 'with text, the field\'s own');
+  assert.deepEqual(undo('f-linkq', ''), [2, true]);
+  rm();
+  assert.deepEqual(undo('f-sys', ''), [2, true]);
+  rm();
+  assert.deepEqual(undo('f-sub', ''), [1, false], 'another field\'s own');
+});
+
+test('what a delete, an acknowledge or a removal puts the focus on is scrolled into view at the next draw', () => {
+  const rows = ['T-0001', 'T-0003', 'T-0004'], t = loadInput({ rows }), { I, D, scrolled } = t;
+  withEvents(t, { rels: '- T-0001 ~ T-0003 {kind: related}\n- T-0001 ~ T-0004 {kind: related}\n' }); titled(t, rows);
+  I.select('T-0003'); I.ACT.del(elWith({ 'data-id': 'T-0003' })); rows.splice(1, 1);
+  scrolled.length = 0; D.files.fire('afterDraw');
+  assert.deepEqual(scrolled, ['.main [data-k="r-T-0004"] .t'], 'a delete');
+  I.select('T-0001', { tab: 'links' }); t.element('#f-linkq');
+  I.ACT['rel-del'](elWith({ 'data-v': D.model.relsOf('T-0001')[0].raw }, { closest: (s) => (s === '[data-k="sec-linked"]' || s === '.panel' ? {} : null) }));
+  scrolled.length = 0; D.files.fire('afterDraw');
+  assert.deepEqual(scrolled, ['#f-linkq'], 'a removal');
+  const a = ACK_ROWS(), u = newsEvents(loadInput({ rows: a }));
+  u.S.view = 'inbox'; u.element(ACK_BTN('EV-0003'));
+  u.I.ACT['cmt-ack'](ackOn('EV-0001'));
+  u.scrolled.length = 0; u.D.files.fire('afterDraw');
+  assert.deepEqual(u.scrolled, [ACK_BTN('EV-0003')], 'an acknowledge');
+});
+
 test('an Event\'s row takes the cursor and the focus back, and clicking it when it is open keeps it', () => {
   const t = loadInput({ rows: ['T-0001', 'EV-0002', 'EV-0003'] });
   withEvents(t);
@@ -4045,19 +4170,58 @@ test('Acknowledge all shows when more than one Meeting waits, and the section go
   assert.doesNotMatch(viewOf(t, 'inbox').sub, /acknowledge/);
 });
 
-test('acknowledging a Meeting moves the focus to the next one waiting, then to the page\'s title', () => {
-  const t = newsEvents(loadInput()), { I, S, focused, element, D } = t, acked = [];
+// A Proposal, the Meetings new in the calendar, a prep question, the news on T-0001, then a change card, as the Inbox draws them
+const ACK_ROWS = () => ['T-0002', ...['EV-0002', 'EV-0001', 'EV-0003', 'EV-0008'].map(id => ({ k: 'ack-' + id, row: id })), { k: 'prep-EV-0001', row: 'EV-0001' }, { k: 'ack-T-0001', row: 'T-0001' }, { k: 'c-rel|T-0001|P-0001', row: '' }];
+const ACK_BTN = (id) => '.main [data-k="ack-' + id + '"] [data-act="cmt-ack"]';
+// a click on id's Acknowledged: on its card in the Inbox, or in the Side panel
+const ackOn = (id, where = 'card') => elWith({ 'data-id': id }, { closest: (s) => (s === '[data-row]' && where === 'card' ? { getAttribute: (a) => (a === 'data-k' ? 'ack-' + id : id) } : s === '.main' && where === 'card' ? {} : s === '.panel' && where === 'panel' ? {} : null) });
+
+test('acknowledging from a card moves the cursor and the focus to the next card\'s button, or the one before after the last, or the title', () => {
+  const rows = ACK_ROWS(), t = newsEvents(loadInput({ rows })), { I, S, focused, element, D } = t;
   S.view = 'inbox';
-  const main = { closest: (s) => (s === '.main' ? {} : null) };
-  for (const id of ['EV-0001', 'EV-0002', 'EV-0003', 'EV-0008']) element('.main [data-k="ack-' + id + '"] [data-act="cmt-ack"]');
+  for (const r of rows) element(typeof r === 'string' ? '.main [data-k="r-' + r + '"] .t' : r.row ? '.main [data-k="' + r.k + '"] .t' : '.main [data-k="' + r.k + '"] .right button');
+  for (const id of ['EV-0001', 'EV-0002', 'EV-0003', 'EV-0008', 'T-0001']) element(ACK_BTN(id));
   element('#page-title'); element('#panel-top');
-  const ack = (id, at = main) => { focused.length = 0; I.ACT['cmt-ack'](elWith({ 'data-id': id }, at)); acked.push(id); return focused.slice(); };
-  assert.deepEqual(ack('EV-0001'), ['.main [data-k="ack-EV-0003"] [data-act="cmt-ack"]'], 'the one after it');
+  const gone = (k) => rows.splice(rows.findIndex(r => r.k === k), 1);
+  const ack = (id, where = 'card') => { focused.length = 0; I.ACT['cmt-ack'](ackOn(id, where)); gone('ack-' + id); return [S.cur, ...focused]; };
+  // the panel is open on another Meeting: the cursor must not fall back to it
+  S.panel = true; S.sel = 'EV-0002'; S.cur = 'ack-EV-0001';
+  assert.deepEqual(ack('EV-0001'), ['ack-EV-0003', ACK_BTN('EV-0003')], 'the one after it');
   assert.deepEqual(D.model.newEvents().map(e => e.id), ['EV-0002', 'EV-0003', 'EV-0008']);
-  assert.deepEqual(ack('EV-0008'), ['.main [data-k="ack-EV-0003"] [data-act="cmt-ack"]'], 'or the one before the last');
-  S.sel = 'EV-0003'; S.panel = true;
-  assert.deepEqual(ack('EV-0003', {}), ['#panel-top'], 'in the panel');
-  assert.deepEqual(ack('EV-0002'), ['#page-title']);
+  I.onKey(keyOn('j'));
+  assert.equal(S.cur, 'ack-EV-0008', 'J goes on from the next card');
+  assert.deepEqual(ack('EV-0008'), ['ack-EV-0003', ACK_BTN('EV-0003')], 'or the one before the last');
+  S.panel = false; S.sel = null;
+  assert.deepEqual(ack('T-0001'), ['prep-EV-0001', '#page-title'], 'an Item\'s news, the last card in its section: the title, with the cursor on the row before');
+  assert.deepEqual(D.model.ackItems().map(x => x.id), [], 'and it is acknowledged');
+  I.onKey(keyOn('j'));
+  assert.equal(S.cur, 'c-rel|T-0001|P-0001', 'so J goes on to the row after the card');
+  S.sel = 'EV-0003'; S.panel = true; S.cur = 'ack-EV-0002';
+  assert.deepEqual(ack('EV-0003', 'panel'), ['ack-EV-0002', '#panel-top'], 'from the Side panel, the focus stays in the panel');
+  S.panel = false; S.sel = null;
+  assert.deepEqual(ack('EV-0002'), ['r-T-0002', '#page-title'], 'the last Meeting: the title');
+  I.onKey(keyOn('j'));
+  assert.equal(S.cur, 'prep-EV-0001');
+});
+
+test('acknowledging from the Side panel moves the cursor on when it was on the card, and keeps the focus in the panel', () => {
+  const rows = ACK_ROWS(), t = newsEvents(loadInput({ rows })), { I, S, focused, element } = t;
+  S.view = 'inbox'; element('#panel-top'); element('#page-title');
+  S.sel = 'EV-0001'; S.panel = true; S.cur = 'ack-EV-0001';
+  I.ACT['cmt-ack'](ackOn('EV-0001', 'panel'));
+  assert.deepEqual([S.cur, focused.at(-1)], ['ack-EV-0003', '#panel-top']);
+});
+
+test('acknowledging the only card in its section when it is the page\'s first row puts the cursor on the row after it, or none with no row left', () => {
+  const rows = [{ k: 'ack-EV-0002', row: 'EV-0002' }, { k: 'prep-EV-0001', row: 'EV-0001' }, { k: 'ack-T-0001', row: 'T-0001' }], t = newsEvents(loadInput({ rows })), { I, S, focused, element } = t;
+  S.view = 'inbox'; element('#page-title');
+  S.panel = true; S.sel = 'T-0003'; S.cur = 'ack-EV-0002';
+  I.ACT['cmt-ack'](ackOn('EV-0002'));
+  assert.deepEqual([S.cur, focused.at(-1)], ['prep-EV-0001', '#page-title']);
+  const one = [{ k: 'ack-EV-0002', row: 'EV-0002' }], u = newsEvents(loadInput({ rows: one }));
+  u.S.view = 'inbox'; u.element('#page-title'); u.S.cur = 'ack-EV-0002';
+  u.I.ACT['cmt-ack'](ackOn('EV-0002'));
+  assert.deepEqual([u.S.cur, u.focused.at(-1)], [null, '#page-title']);
 });
 
 test('Acknowledge all acknowledges every Meeting waiting, with one Undo', () => {

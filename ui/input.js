@@ -199,8 +199,27 @@ function rowSel(k) { return '.main [data-k="' + String(k).replace(/["\\]/g, '\\$
 // the ID in a row's key, after its kind: r-, ack-, prep- or c-
 function keyId(k) { return k ? k.slice(k.indexOf('-') + 1) : ''; }
 function rowAt(k) { return pageRows().filter(function (r) { return r.k === k; })[0] || null; }
-// the row after k, or before it when k is the last: where the cursor goes when k's row leaves
-function rowNear(k) { var r = pageRows(), n = r.map(function (x) { return x.k; }).indexOf(k); return n < 0 ? null : r[n + 1] || r[n - 1] || null; }
+// the row after k, or before it when k is the last: where the cursor goes when k's row leaves. With gone, the ID leaving, its
+// other rows are passed over, as they leave too.
+function rowNear(k, gone) {
+  var r = pageRows().filter(function (x) { return !gone || x.id !== gone || x.k === k; }), n = r.map(function (x) { return x.k; }).indexOf(k);
+  return n < 0 ? null : r[n + 1] || r[n - 1] || null;
+}
+// After a delete from the Side panel, the cursor and the focus go to the row after id's, or before it after the last, or to the
+// View's title when no row is left. When id has no row on the page, the cursor stays where it is. Found before the delete, as the
+// rows still show id; what it gives is called once the delete is done, with whether it went through.
+function afterDelete(id) {
+  var k = rowOf(id), on = !!rowAt(k), nb = rowNear(k, id);
+  return function (done) {
+    if (!done) return;
+    if (!on) nb = rowAt(S.cur);
+    S.cur = nb ? nb.k : null;
+    focusShown(nb ? rowFocus(nb.k) : '#page-title');
+  };
+}
+// focusLater, and the next draw scrolls what took the focus into view, as preventScroll leaves it where it was
+var scrollSel = null;
+function focusShown(sel) { scrollSel = sel; D.render.focusLater(sel); }
 // the key of id's row: the one given, else the one the cursor is on, else its first on the page, else its row in a list
 function rowOf(id, k) {
   if (k) return k;
@@ -262,11 +281,19 @@ function toggleDone(id, viaKey) {
     if (nb) D.render.focusLater(rowFocus(nb.k));
   }
 }
-// The button goes with the Meeting's card, so the focus moves on to the next card, or to the title after the last.
-function ackMeeting(id, onCard) {
-  var ids = D.model.newEvents().map(function (e) { return e.id; }), k = ids.indexOf(id), next = ids[k + 1] || ids[k - 1];
-  D.ops.ackMeetings([id]);
-  D.render.focusLater(!onCard ? '#panel-top' : next ? '.main [data-k="ack-' + next + '"] [data-act="cmt-ack"]' : '#page-title');
+// Acknowledged takes its card away. From a card, the cursor and the focus go on to the next card in its section (New in your
+// calendar or New comments), or the one before after the last; with none left, the focus goes to the View's title and the cursor
+// to the row before the card, so J goes on to the row after it, or to the row after when the card was first. From the Side panel
+// the focus stays in the panel, and the cursor moves on as from a card only when it was on the card.
+function acknowledged(el, id, ack) {
+  var onPanel = !!(el.closest && el.closest('.panel')), k = onPanel ? 'ack-' + id : rowFrom(el, id), ev = kindOf(id) === 'EV', rows = pageRows(), at = rows.map(function (r) { return r.k; }).indexOf(k);
+  var cards = rows.filter(function (r) { return r.k.indexOf('ack-') === 0 && (kindOf(r.id) === 'EV') === ev; }), n = cards.map(function (r) { return r.k; }).indexOf(k);
+  var next = n < 0 ? null : cards[n + 1] || cards[n - 1] || null, near = at > 0 ? rows[at - 1] : rowNear(k);
+  ack();
+  // from the panel, the cursor moves on only when it was on the card
+  if (at >= 0 && (!onPanel || S.cur === k)) S.cur = next ? next.k : near ? near.k : null;
+  if (onPanel) D.render.focusLater('#panel-top');
+  else focusShown(next && at >= 0 ? rowSel(next.k) + ' [data-act="cmt-ack"]' : '#page-title');
 }
 // A prep answer takes its question away, so the focus moves on to the next question, or else the nearest row, or else the title; one
 // given on the Meeting's panel stays in the panel.
@@ -362,9 +389,10 @@ function deleteTask(id) {
   if (!i || D.model.whereOf(id) !== 'open') return;
   var refs = D.ops.ignorable(getSub(i, 'feed-key').map(function (b) { return b.v; }));
   var lines = refs.map(function (r) { return ignoredLine(r, D.model.todayStr(), 'deleted by user (' + id + ')'); });
-  var text = serItem(i), st = {};
+  var text = serItem(i), st = {}, after = afterDelete(id);
   if (S.sel === id) { S.panel = false; S.sel = null; }
   D.ops.commit(D.ops.OPS.del(id, lines, st), { toast: 'Deleted ' + id + '.' + (lines.length ? ' It won’t be proposed again.' : ''), undo: D.ops.OPS.undel(text, lines, st) });
+  after(!D.model.item(id));
 }
 function addQuick() {
   var q = D.model.parseQuick(S.qa || '', S.qaType);
@@ -569,10 +597,10 @@ var ACT = {
   'cmt-ack': function (el) {
     var id = did(el), x = D.model.recOf(id);
     if (!x) return;
-    if (kindOf(id) === 'EV') { ackMeeting(id, !!el.closest('.main')); return; }
+    if (kindOf(id) === 'EV') { acknowledged(el, id, function () { D.ops.ackMeetings([id]); }); return; }
     var list = commentsOf(x), which = list.filter(toAck).map(function (c) { return [list.indexOf(c), c.v]; });
     var st = {};
-    if (which.length) D.ops.commit(D.ops.OPS.ack(id, which, false, st), { toast: 'Acknowledged ' + D.model.plural(which.length, 'comment') + ' on ' + id + '.', undo: D.ops.OPS.ack(id, which, true, st) });
+    if (which.length) acknowledged(el, id, function () { D.ops.commit(D.ops.OPS.ack(id, which, false, st), { toast: 'Acknowledged ' + D.model.plural(which.length, 'comment') + ' on ' + id + '.', undo: D.ops.OPS.ack(id, which, true, st) }); });
   },
   'ev-ack-all': function () { D.ops.ackMeetings(); D.render.focusLater('#page-title'); },
   'sub-del': function (el) {
@@ -591,9 +619,25 @@ var ACT = {
   },
   'hide-who': function (el) { var a = D.model.lsJson('discerny-hide-who', []); a.push(dvv(el)); D.model.lsSet('discerny-hide-who', JSON.stringify(a)); D.ops.toastShow('“' + dvv(el) + '” won’t be suggested for People again.'); },
   del: function (el) { deleteTask(did(el)); },
-  'ev-del': function (el) { var id = did(el); if (!D.model.canDelete(D.model.event(id))) return; if (S.sel === id) { S.panel = false; S.sel = null; } D.ops.deleteEvent(id); },
+  'ev-del': function (el) {
+    var id = did(el);
+    if (!D.model.canDelete(D.model.event(id))) return;
+    var after = afterDelete(id);
+    if (S.sel === id) { S.panel = false; S.sel = null; }
+    D.ops.deleteEvent(id);
+    after(!D.model.event(id));
+  },
   'dep-del': function (el) { var id = did(el), d = dvv(el); D.ops.commit(D.ops.OPS.removeDep(id, d), { toast: id + ' no longer depends on ' + d + '.', undo: D.ops.OPS.addDep(id, d) }); },
-  'rel-del': function (el) { var raw = dvv(el); D.ops.commit(D.ops.OPS.removeRel(raw), { toast: 'Relationship removed.', undo: D.ops.OPS.addRel(raw) }); },
+  // The focus goes on to the next remove button in the same list, the Relationships or an Item's Systems, or to its search after the last.
+  'rel-del': function (el) {
+    var raw = dvv(el), chip = !!(el.closest && el.closest('[data-k="row-f-sys"]'));
+    var list = D.model.relsOf(S.sel).filter(function (r) { return r.type !== 'books' && (!chip || kindOf(r.other) === 'SYS'); }).map(function (r) { return r.raw; });
+    var at = list.indexOf(raw), next = at < 0 ? null : list[at + 1];
+    if (at < 0) return;
+    D.ops.commit(D.ops.OPS.removeRel(raw), { toast: 'Relationship removed.', undo: D.ops.OPS.addRel(raw) });
+    if (D.model.relsOf(S.sel).some(function (r) { return r.raw === raw; })) return;
+    focusShown(next ? '.panel [data-k="' + (chip ? 'row-f-sys' : 'sec-linked') + '"] [data-act="rel-del"][data-v="' + next.replace(/["\\]/g, '\\$&') + '"]' : chip ? '#f-sys' : '#f-linkq');
+  },
   'link-kind': function (el) { S.linkKind = dvv(el); D.render.focusLater('#f-linkq'); },
   'sys-add': function (el) { addSystem(S.sel, dvv(el)); },
   'link-mode': function (el) { S.linkMode = dvv(el); S.linkKind = 'All'; S.linkQ = ''; D.model.forceClear('f-linkq'); D.render.focusLater('#f-linkq'); },
@@ -957,7 +1001,8 @@ function onKey(ev) {
     return;
   }
   var typing = isTyping(t);
-  if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && !ev.altKey && (ev.key === 'z' || ev.key === 'Z') && !typing) { if (D.ops.undoLast()) ev.preventDefault(); return; }
+  // an empty Relationship or System search has nothing of its own to undo, and is where the focus goes after removing the last one
+  if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && !ev.altKey && (ev.key === 'z' || ev.key === 'Z') && (!typing || ((t.id === 'f-linkq' || t.id === 'f-sys') && !t.value))) { if (D.ops.undoLast()) ev.preventDefault(); return; }
   if (typing || ev.ctrlKey || ev.metaKey || ev.altKey) return;
   var key = ev.key.length === 1 ? ev.key.toLowerCase() : ev.key;
   if (S.gAt && Date.now() - S.gAt < 1500 && GO_KEYS[key]) { S.gAt = 0; ev.preventDefault(); go(GO_KEYS[key]); return; }
@@ -1081,6 +1126,8 @@ D.files.install('afterDraw', function () {
     S.scrollRow = null;
     scrollTo(r, 'nearest');
   }
+  // the whole row, when the focus is in one
+  if (scrollSel) { var f = document.querySelector(scrollSel); scrollSel = null; scrollTo(f && f.closest ? f.closest('.main [data-row]') || f : f, 'nearest'); }
   if (D.links.nav.offView && document.querySelector('.main [data-row="' + D.links.nav.offView + '"], .main [data-k="ack-' + D.links.nav.offView + '"]')) { D.links.nav.offView = null; D.render.render(); }
   var n = S.ready && S.m ? D.model.inboxCount() : 0, h1 = document.getElementById('page-title');
   if (S.ready && S.m) D.links.syncLink();
