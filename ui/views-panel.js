@@ -106,25 +106,43 @@ function vMerge(id) {
     '<input id="f-mergeq" class="in" type="search" autocomplete="off" data-in="mergeQ" data-kd="mergeq" data-id="' + id + '" value="' + D.views.esc(S.mergeQ) + '" placeholder="Find the duplicate">' +
     vPicks(mergeCands(id, S.mergeQ), 'merge-pick', 'No match.') + '<div>' + D.views.lk('Cancel', 'merge-cancel') + '</div></section>';
 }
-// the kinds to search for an entry of each kind: People are named on an Item or Event, not related to it, and an Event joins a Project in its own field
-var NO_LINK = { T: ['Person'], EV: ['Person', 'Project'], P: ITEM_KINDS.concat('Event'), PRJ: ['Event'] };
+// each kind the search can filter on, the ID prefix of what it finds, and the word for that in the placeholder
+var KIND_PREFIX = { Task: 'T', Process: 'T', Document: 'T', FYI: 'T', Event: 'EV', Person: 'P', Project: 'PRJ', System: 'SYS' };
+var PREFIX_WORD = { T: 'item', EV: 'event', P: 'person', PRJ: 'project', SYS: 'system' };
+// the kinds to search for an entry of each kind: those relLine can relate it to, so the two can't drift apart.
+// 'All' leads them when there are two or more.
 function linkKinds(id, mode) {
   if (mode === 'prepares') return [];
   if (mode === 'blocked') return ['All'].concat(ITEM_KINDS);
-  var no = NO_LINK[kindOf(id)] || [];
-  return LINK_KINDS.filter(function (x) { return no.indexOf(x) < 0; });
+  var k = kindOf(id), ks = LINK_KINDS.filter(function (x) { return x !== 'All' && !relLine(k + '-0001', KIND_PREFIX[x] + '-0002').err; });
+  return ks.length > 1 ? ['All'].concat(ks) : ks;
+}
+// the kind the search is on: the one picked, if this entry offers it, else All, or the only kind there is
+function linkKind(id, mode) {
+  var kinds = linkKinds(id, mode);
+  return kinds.indexOf(S.linkKind) >= 0 ? S.linkKind : kinds.length === 1 ? kinds[0] : 'All';
+}
+// whether "Include done" counts: in Prepares for always, in Depends on never, else only when the kind searched (or one of All's) finds Items or Events
+function linkDone(id, mode) {
+  if (mode === 'prepares') return true;
+  if (mode === 'blocked') return false;
+  var kind = linkKind(id, mode), ks = kind === 'All' ? linkKinds(id, mode) : [kind];
+  return ks.some(function (x) { return KIND_PREFIX[x] === 'T' || KIND_PREFIX[x] === 'EV'; });
 }
 function vLinkAdd(id) {
   var mode = linkMode(id), modes = linkModes(id), blocked = mode === 'blocked', k = kindOf(id);
-  var kinds = linkKinds(id, mode), kind = kinds.indexOf(S.linkKind) >= 0 ? S.linkKind : 'All';
-  var more = mode === 'prepares' ? (k === 'T' ? 'Include archived' : 'Include done') : kinds.indexOf('Event') >= 0 ? 'Include done and archived' : 'Include done';
+  var kinds = linkKinds(id, mode), kind = linkKind(id, mode);
+  var words = kinds.map(function (x) { return PREFIX_WORD[KIND_PREFIX[x]]; }).filter(function (w, i, a) { return w && a.indexOf(w) === i; });
+  var withDone = linkDone(id, mode);
+  var more = mode === 'prepares' ? (k === 'T' ? 'Include archived' : 'Include done') : kind === 'Event' ? 'Include archived' : kind === 'All' && kinds.indexOf('Event') >= 0 ? 'Include done and archived' : 'Include done';
+  var list = words.length > 1 ? words.slice(0, -1).join(', ') + ' or ' + words[words.length - 1] : words[0] || '';
   var hint = mode === 'prepares' ? (k === 'T' ? 'Find the meeting this prepares for' : 'Find the task that prepares for this') :
-    blocked ? 'Find the item this depends on' : { T: 'Find an item, event, project or system', EV: 'Find an item, event or system', P: 'Find a person or system', SYS: 'Find an item, event, person, project or system' }[k] || 'Find an item, person, project or system';
-  var res = linkCands(id, mode, S.linkQ, { kind: kind, done: S.linkDone });
+    blocked ? 'Find the item this depends on' : 'Find ' + (/^[aeiou]/.test(list) ? 'an ' : 'a ') + list;
+  var res = linkCands(id, mode, S.linkQ, { kind: kind, done: S.linkDone && withDone });
   var h = '<section class="box" data-k="sec-linkadd"><div class="ctl" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><span class="lbl" style="font-weight:600">Add</span>';
   if (modes.length > 1) h += '<div class="seg" role="group" aria-label="Kind of relationship">' + modes.map(function (m) { return '<button type="button" data-act="link-mode" data-v="' + m[0] + '"' + D.views.pressed(mode === m[0]) + '>' + m[1] + '</button>'; }).join('') + '</div>';
   h += '</div><div class="pills" role="group" aria-label="Search only">' + kinds.map(function (x) { return '<button type="button" class="chipbtn" data-act="link-kind" data-v="' + x + '"' + D.views.pressed(kind === x) + '>' + x + '</button>'; }).join('') +
-    (blocked ? '' : '<label class="hint" style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" data-ch="link-done"' + (S.linkDone ? ' checked' : '') + '>' + more + '</label>') + '</div>';
+    (blocked || !withDone ? '' : '<label class="hint" style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" data-ch="link-done"' + (S.linkDone ? ' checked' : '') + '>' + more + '</label>') + '</div>';
   h += '<label class="sr" for="f-linkq">' + hint + '</label><input id="f-linkq" class="in" type="search" autocomplete="off" data-in="linkQ" data-kd="linkq" value="' + D.views.esc(S.linkQ) + '" placeholder="' + hint + '">';
   h += vPicks(res, 'link-add', 'No match' + (blocked ? ' (open items that already depend on this one are left out, to avoid a loop)' : '') + '.');
   return h + '</section>';
@@ -377,7 +395,7 @@ function vPanel() {
 }
 
 Object.assign(D.views, {
-  copyId: copyId, linkMode: linkMode, linkCands: linkCands, vPicks: vPicks, mergeCands: mergeCands, authorOf: authorOf, whenOf: whenOf,
+  copyId: copyId, linkMode: linkMode, linkKind: linkKind, linkDone: linkDone, linkCands: linkCands, vPicks: vPicks, mergeCands: mergeCands, authorOf: authorOf, whenOf: whenOf,
   vCmtText: vCmtText, vDescText: vDescText, vPanel: vPanel
 });
 })();

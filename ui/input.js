@@ -866,7 +866,7 @@ var KD = {
     else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); S.mergeFor = null; S.mergeQ = ''; D.render.render(); }
   },
   linkq: function (el, ev) {
-    if (ev.key === 'Enter') { ev.preventDefault(); var lm = S.sel ? D.views.linkMode(S.sel) : 'related', r = S.sel ? D.views.linkCands(S.sel, lm, S.linkQ, { kind: S.linkKind, done: S.linkDone && lm !== 'blocked' }) : null; if (r && r.list.length) addLink(S.sel, r.list[0].id); }
+    if (ev.key === 'Enter') { ev.preventDefault(); var lm = S.sel ? D.views.linkMode(S.sel) : 'related', r = S.sel ? D.views.linkCands(S.sel, lm, S.linkQ, { kind: D.views.linkKind(S.sel, lm), done: S.linkDone && D.views.linkDone(S.sel, lm) }) : null; if (r && r.list.length) addLink(S.sel, r.list[0].id); }
     else if (ev.key === 'Escape' && el.value) { ev.preventDefault(); S.linkQ = ''; D.model.forceClear(el.id); D.render.render(); }
   },
   sys: function (el, ev) {

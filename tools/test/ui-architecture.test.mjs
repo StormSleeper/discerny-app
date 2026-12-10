@@ -2985,12 +2985,47 @@ test('the Relationship search finds Events, each with its kind and day, and says
   assert.match(panel('T-0001', 'links'), /class="pick"[^>]*data-v="EV-0001".*?Archived/);
   const kinds = (id) => [...panel(id, 'links').matchAll(/data-act="link-kind" data-v="([^"]+)"/g)].map(m => m[1]);
   S.linkDone = false;
-  assert.deepEqual(kinds('T-0001'), ['All', 'Task', 'Process', 'Document', 'FYI', 'Event', 'Project', 'System']);
+  assert.deepEqual(kinds('T-0001'), ['All', 'Task', 'Process', 'Document', 'FYI', 'Event', 'System']);
   assert.deepEqual(kinds('EV-0002'), ['All', 'Task', 'Process', 'Document', 'FYI', 'Event', 'System']);
-  assert.deepEqual(kinds('P-0001'), ['All', 'Person', 'Project', 'System']);
-  assert.equal(kinds('PRJ-0001').includes('Event'), false);
+  assert.deepEqual(kinds('P-0001'), ['All', 'Person', 'System']);
+  assert.deepEqual(kinds('PRJ-0001'), ['System'], 'a Project relates only to a System');
+  assert.deepEqual(kinds('SYS-0001'), ['All', 'Task', 'Process', 'Document', 'FYI', 'Event', 'Person', 'Project', 'System']);
   S.linkMode = 'blocked';
   assert.deepEqual(kinds('T-0001'), ['All', 'Task', 'Process', 'Document', 'FYI']);
+});
+
+test('the Relationship search offers only the kinds relLine can relate, in its filters, its placeholder and its Include done box', () => {
+  const t = loadViews(), panel = withEvents(t), C = t.D.core, S = t.S;
+  const PREFIX = { Task: 'T', Process: 'T', Document: 'T', FYI: 'T', Event: 'EV', Person: 'P', Project: 'PRJ', System: 'SYS' };
+  const WORD = { T: 'item', EV: 'event', P: 'person', PRJ: 'project', SYS: 'system' }, A = (w) => (/^[aeiou]/.test(w) ? 'an ' : 'a ') + w;
+  const ids = { T: 'T-0001', EV: 'EV-0002', P: 'P-0001', PRJ: 'PRJ-0001', SYS: 'SYS-0001' };
+  for (const [k, id] of Object.entries(ids)) {
+    const h = panel(id, 'links'), offered = [...h.matchAll(/data-act="link-kind" data-v="([^"]+)"/g)].map(m => m[1]).filter(x => x !== 'All');
+    const allowed = Object.keys(PREFIX).filter(x => !C.relLine(k + '-0001', PREFIX[x] + '-0002').err);
+    assert.deepEqual(offered, allowed, id + ': the filters are what relLine allows');
+    const prefixes = [...new Set(allowed.map(x => PREFIX[x]))], words = prefixes.map(p => WORD[p]);
+    const want = 'Find ' + A(words.length > 1 ? words.slice(0, -1).join(', ') + ' or ' + words[words.length - 1] : words[0]);
+    assert.match(h, new RegExp('placeholder="' + want + '"'), id + ': the placeholder names those kinds');
+    assert.equal(/data-ch="link-done"/.test(h), prefixes.some(p => p === 'T' || p === 'EV'), id + ': Include done only where a done Item or archived Event can be found');
+  }
+  assert.match(panel('PRJ-0001', 'links'), /placeholder="Find a system"/);
+  assert.match(panel('PRJ-0001', 'links'), /data-act="link-kind" data-v="System" aria-pressed="true"/, 'the only kind is the one searched');
+  S.linkQ = 'supplier';
+  assert.deepEqual(picks(panel('PRJ-0001', 'links')), ['SYS-0001']);
+});
+
+test('the Include done box follows the filter pressed: shown for All, an Item kind and Event, hidden for one that finds neither', () => {
+  const t = loadViews(), panel = withEvents(t), S = t.S, V = t.V, box = (id) => /data-ch="link-done"/.test(panel(id, 'links'));
+  for (const [id, kind, want] of [['SYS-0001', 'All', true], ['SYS-0001', 'Task', true], ['SYS-0001', 'Event', true], ['SYS-0001', 'Project', false], ['SYS-0001', 'Person', false],
+    ['SYS-0001', 'System', false], ['T-0001', 'System', false], ['EV-0002', 'System', false], ['T-0001', 'FYI', true], ['P-0001', 'All', false]]) {
+    S.linkKind = kind; S.linkMode = 'related';
+    assert.equal(box(id), want, id + ' with ' + kind);
+    assert.equal(V.linkDone(id, 'related'), want, id + ' with ' + kind + ': Enter decides done by the same rule');
+  }
+  S.linkKind = 'System'; S.linkMode = 'prepares';
+  assert.equal(box('T-0001'), true, 'Prepares for always has it');
+  assert.equal(V.linkDone('T-0001', 'prepares'), true);
+  assert.equal(V.linkDone('T-0001', 'blocked'), false, 'Depends on never has it');
 });
 
 test('Prepares for offers only Meetings to a Task, and only Tasks to a Meeting', () => {
