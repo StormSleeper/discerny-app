@@ -148,6 +148,8 @@ svg.i.s{width:13px;height:13px;stroke-width:2.1}
 .link{background:none;border:0;padding:0;color:var(--accent);text-decoration:underline;text-underline-offset:2px;font-size:13px;text-align:left}
 .seg{display:inline-flex;border:1px solid var(--line-2);border-radius:9px;overflow:hidden;background:var(--surface)}
 .seg button{border:0;background:none;min-height:32px;padding:5px 12px;font-size:13px;color:var(--ink-2)}
+.seg[data-k="seg-prep"]{flex-wrap:wrap;max-width:100%}
+.seg button[data-act="prep-est"]{white-space:nowrap}
 .seg button+button{border-left:1px solid var(--line-2)}
 .seg button[aria-pressed="true"],.seg button[aria-selected="true"]{background:var(--btn);color:var(--btn-ink)}
 .chipbtn{border:1px solid var(--line-2);background:var(--surface);color:var(--ink-2);border-radius:999px;min-height:30px;padding:3px 11px;font-size:13px}

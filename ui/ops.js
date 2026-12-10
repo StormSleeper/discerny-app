@@ -18,13 +18,22 @@ function serKey(k, m) {
 }
 
 /* ===================== file input/output ===================== */
+// Each feed's block in FEEDS.md -> {name, lastRun, prepSignals}. prep-signals, a regular expression or a list of them, is matched
+// without regard to case, so the (?i) one may start with is taken off.
 function parseFeeds(text) {
-  var out = [], cur = null;
+  var out = [], cur = null, inSig = false;
+  var sig = function (p) { p = p.trim().replace(/^\(\?[ims]+\)/, ''); if (p) cur.prepSignals.push(p); };
   String(text || '').replace(/\r/g, '').split('\n').forEach(function (ln) {
     var h = /^## (.+)$/.exec(ln);
-    if (h) { cur = { name: h[1].trim(), lastRun: '' }; out.push(cur); return; }
+    if (h) { cur = { name: h[1].trim(), lastRun: '', prepSignals: [] }; out.push(cur); inSig = false; return; }
+    if (!cur) return;
+    var item = /^\s+- (.*)$/.exec(ln);
+    if (inSig && item) { sig(item[1]); return; }
+    inSig = false;
     var m = /^- last-run-utc:\s*(\S+)/.exec(ln);
-    if (m && cur) cur.lastRun = m[1];
+    if (m) cur.lastRun = m[1];
+    var p = /^- prep-signals:(.*)$/.exec(ln);
+    if (p) { if (p[1].trim()) sig(p[1]); else inSig = true; }
   });
   return out;
 }
@@ -871,9 +880,10 @@ var OPS = {
       st.post.forEach(function (w) { var p = M.inbox.post || [], k = w[1] === null ? -1 : p.indexOf(w[1]); if (k >= 0) p[k] = w[0][0]; else putChange(M.inbox, w[0]); });
     });
   },
-  // An Item added by hand ties the People it names to it; out keeps the Item's ID, and the lines logged for removeAdded.
+  // An Item added by hand ties the People it names to it, unless spec.unlogged; out keeps the Item's ID, and the lines logged for removeAdded.
   addTask: function (spec, out) {
-    var keys = (spec.newProjects.length ? ['projects', 'tasks', 'inbox', 'done'] : ['tasks', 'inbox', 'done']).concat(peopleOn(spec).length ? LOG_KEYS : []);
+    var logs = !spec.unlogged && peopleOn(spec).length > 0;
+    var keys = (spec.newProjects.length ? ['projects', 'tasks', 'inbox', 'done'] : ['tasks', 'inbox', 'done']).concat(logs ? LOG_KEYS : []);
     spec.prjWant = spec.prjWant || {};
     return op('Add task', keys, function (M) {
       if (out) out.logged = [];
@@ -891,7 +901,7 @@ var OPS = {
       M.tasks.items.push(it);
       setNextId(M.tasks, Math.max(n, D.model.idNum(id) + 1));
       if (out) out.id = id;
-      peopleOn(it).forEach(function (n) { logEvents(M, out, linkedEvents(creditByName(M.people.people, n), id, spec.date)); });
+      if (logs) peopleOn(it).forEach(function (n) { logEvents(M, out, linkedEvents(creditByName(M.people.people, n), id, spec.date)); });
     });
   },
   removeAdded: function (id, out) {
@@ -899,6 +909,29 @@ var OPS = {
       var x = D.model.rid(id);
       M.tasks.items = M.tasks.items.filter(function (i) { return !(i.id === x && getSub(i, 'origin').some(function (b) { return /^Added /.test(b.v); })); });
       logBack(M, out);
+    });
+  },
+  // Prep required: the Prep task from spec, as addTask makes it, and its prepares Relationship to the Meeting, in one step, taking away
+  // the Meeting's prep: no when st.no says it has one. st keeps the Task's ID and the line, for prepUnrequired.
+  prepRequired: function (spec, evId, st) {
+    st.out = st.out || {};
+    spec.unlogged = true;
+    var at = OPS.addTask(spec, st.out);
+    return op('Prep required for ' + evId, union(at.keys, ['rels'].concat(st.no ? recKeys(evId) : [])), function (M) {
+      at.fn(M);
+      if (!st.out.id) return;
+      st.line = st.line || relLine(st.out.id, evId, 'prepares').line;
+      putRel(M.rels, st.line, st);
+      var f = st.no && D.model.fEntry(M, evId);
+      if (f) delete f.it.meta.prep;
+    });
+  },
+  prepUnrequired: function (st, evId) {
+    return op('Undo prep required', ['tasks', 'rels', 'interactions'].concat(st.no ? recKeys(evId) : []), function (M) {
+      if (st.line) unputRel(M.rels, st.line, st);
+      if (st.out && st.out.id) OPS.removeAdded(st.out.id, st.out).fn(M);
+      var f = st.no && D.model.fEntry(M, evId);
+      if (f) f.it.meta.prep = 'no';
     });
   },
   // the undo of adding one takes the same st, to put back what it replaced; without it, the Relationship just goes
@@ -1318,6 +1351,46 @@ function saveComment(id, k) {
   commit(OPS.editComment(id, k, c.v, text), { toast: 'Comment updated.', undo: OPS.editComment(id, k, text, c.v) });
 }
 
+// Prep required: the Prep task for a Meeting, due at its start, raised by its organiser unless that is the User
+function prepSpec(ev, estimate) {
+  var org = String(ev.meta['organiser-email'] || '').trim().toLowerCase();
+  var who = org ? S.m.people.people.filter(function (p) { return !D.model.isMe(p) && csv(p.meta.emails).some(function (e) { return e.toLowerCase() === org; }); })[0] : null;
+  var meta = { type: 'task' };
+  if (who) meta['raised-by'] = who.name;
+  if (ev.meta.projects) meta.projects = ev.meta.projects;
+  var start = evStart(ev);
+  meta.urgency = D.model.urgFor(start);
+  meta.priority = 'medium';
+  setDue(meta, start);
+  meta['prep-estimate-duration'] = estimate;
+  meta['prep-booked-duration'] = 'PT0M';
+  meta['received-datetime'] = D.model.nowStamp();
+  return { title: 'Prepare for ' + ev.title, meta: meta, description: '', newProjects: [], date: D.model.todayStr() };
+}
+function prepRequired(evId, estimate) {
+  var ev = D.model.event(evId);
+  if (!ev || !D.model.isMeeting(ev) || D.model.prepOf(ev)) return;
+  if (!PREP_ESTIMATES.some(function (e) { return e.value === estimate; })) return;
+  var st = { no: /^no$/i.test(ev.meta.prep || '') };
+  commit(OPS.prepRequired(prepSpec(ev, estimate), ev.id, st));
+  toastShow('Made ' + st.out.id + ' to prepare for ' + D.model.clip(ev.title, 60) + '.', OPS.prepUnrequired(st, ev.id));
+}
+// A Task's Prep estimate, from its panel. One set where there is no booked time yet starts it at none, as Prep required does; clearing one
+// clears the booked time with it, as a Task without an estimate isn't a Prep task, and says so with an Undo that puts back both.
+function prepEstimate(id, value) {
+  var i = D.model.item(id);
+  if (!i) return;
+  var est = i.meta['prep-estimate-duration'] || '', booked = i.meta['prep-booked-duration'] || '';
+  if (value === est) return;
+  if (value) { patch(id, booked ? { 'prep-estimate-duration': value } : { 'prep-estimate-duration': value, 'prep-booked-duration': 'PT0M' }); return; }
+  patch(id, { 'prep-estimate-duration': '', 'prep-booked-duration': '' }, 'Cleared the Prep estimate on ' + id + '.', OPS.meta(id, { 'prep-estimate-duration': est, 'prep-booked-duration': booked }));
+}
+function prepNo(evId) {
+  var ev = D.model.event(evId);
+  if (!ev || !D.model.isMeeting(ev) || ev.meta.prep === 'no') return;
+  commit(OPS.meta(ev.id, { prep: 'no' }), { toast: 'No prep needed for ' + D.model.clip(ev.title, 60) + '. You won’t be asked again.', undo: OPS.meta(ev.id, { prep: '' }) });
+}
+
 D.ops = {
   loadAll: loadAll,
   op: op, LOG_KEYS: LOG_KEYS, ignorable: ignorable, dismissLine: dismissLine, OPS: OPS,
@@ -1327,7 +1400,7 @@ D.ops = {
   patch: patch, snoozeItem: snoozeItem, relYes: relYes, involvedYes: involvedYes, changeNo: changeNo, emailYes: emailYes, prioYes: prioYes,
   promotePerson: promotePerson, demotePerson: demotePerson, undoChange: undoChange, markDoneAck: markDoneAck, ackMeetings: ackMeetings, deleteEvent: deleteEvent,
   personAdd: personAdd, chase: chase, gotIt: gotIt, acknowledge: acknowledge, makeTask: makeTask,
-  setItemDue: setItemDue, saveComment: saveComment
+  setItemDue: setItemDue, saveComment: saveComment, prepRequired: prepRequired, prepNo: prepNo, prepEstimate: prepEstimate
 };
 D.files.install('toast', function (text) { toastShow(text); });
 D.files.install('runJob', runJob);

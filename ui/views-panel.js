@@ -26,8 +26,8 @@ function vLinked(id) {
   return '<section data-k="sec-linked"><h3 class="h3">Related</h3>' + (rels.length ? rels.map(function (r) {
     var lab = D.model.labelOf(r.other);
     return '<div class="lrow" data-k="l-' + D.views.esc(r.raw) + '"><span class="kind">' + D.views.esc(D.model.relWord(r)) + '</span><button type="button" class="grow" data-act="any" data-id="' + r.other + '">' + D.views.esc(lab === null ? r.other + ' (not found)' : lab) + '</button><span class="id">' + r.other + '</span>' +
-      '<button type="button" class="xbtn" data-act="rel-del" data-v="' + D.views.esc(r.raw) + '" aria-label="Remove relationship with ' + r.other + '">' + D.views.ic('x', 's') + '</button></div>';
-  }).join('') : '<div class="empty">No relationships yet.</div>') + '</section>';
+      (r.type === 'books' ? '' : '<button type="button" class="xbtn" data-act="rel-del" data-v="' + D.views.esc(r.raw) + '" aria-label="Remove relationship with ' + r.other + '">' + D.views.ic('x', 's') + '</button>') + '</div>';
+  }).join('') : '<div class="empty">No relationships yet.</div>') + (rels.some(function (r) { return r.type === 'books'; }) ? '<div class="hint" data-k="hint-books">Time is booked by a Focus block titled PREP and the task’s ID, and the calendar keeps this up to date.</div>' : '') + '</section>';
 }
 var ITEM_KINDS = ['Task', 'Process', 'Document', 'FYI'], LINK_KINDS = ['All'].concat(ITEM_KINDS, 'Event', 'Person', 'Project', 'System'), LINK_MAX = 50;
 function isTask(i) { return !!i && (i.meta.type || 'task') === 'task'; }
@@ -231,6 +231,12 @@ function panelTask(i) {
     var ty = i.meta.type || 'task', tyl = D.model.QA_TYPES.map(function (t) { return [t, D.model.TYPE_WORD[t]]; });
     if (TYPES.indexOf(ty) < 0) tyl.push([ty, ty]);
     f += fRow('Type', 'f-ty', '<select id="f-ty" class="in" data-ch="ty" data-id="' + id + '">' + D.views.opts(tyl, ty) + '</select>');
+    if (i.meta['prep-estimate-duration'] || rels.some(function (r) { return r.type === 'prepares' && r.other.indexOf('EV-') === 0; })) {
+      var est = i.meta['prep-estimate-duration'] || '', eo = [['', 'No estimate']].concat(PREP_ESTIMATES.map(function (e) { return [e.value, e.label]; }));
+      if (est && !PREP_ESTIMATES.some(function (e) { return e.value === est; })) eo.push([est, D.model.durWords(est) || est]);
+      f += fRow('Prep estimate', 'f-prep', '<select id="f-prep" class="in" data-ch="prep-est" data-id="' + id + '">' + D.views.opts(eo, est) + '</select>' +
+        '<span class="hint">' + (est ? D.views.esc(D.views.bookedWords(i.meta['prep-booked-duration'])) + ' booked' : 'How long preparing will take, so time can be booked for it') + '</span>');
+    }
     if (S.waitFor === id || D.model.isWaiting(i)) {
       var on = i.meta['waiting-on'] || '';
       f += fRow('Waiting on', 'f-waiting-on', '<input id="f-waiting-on" class="in" type="text" list="dl-people" autocomplete="off" data-in="waitingOn" data-ch="waiting-on" data-id="' + id + '" value="' + D.views.esc(on) + '"' + (S.waitFor === id ? ' placeholder="Who are you waiting on?"' : '') + '>' + vNotInPeople(id, namesIn(i, 'waiting-on')), true);
@@ -273,6 +279,16 @@ function panelTask(i) {
   }
   return h;
 }
+// A Meeting's Prep task and its booked time; while it has none and is still to come, Prep required with the estimates
+function vPrep(ev) {
+  if (!D.model.isMeeting(ev)) return '';
+  var p = D.model.prepOf(ev);
+  if (p) return fRow('Prep', '', '<button type="button" class="link" data-act="open" data-id="' + p.task.id + '"><span class="id">' + p.task.id + '</span> ' + D.views.esc(D.model.clip(p.task.title, 60)) + '</button><span class="hint">' + D.views.esc(D.views.prepBooked(p)) + '</span>');
+  if (ev.meta.status === 'cancelled' || evPast(ev, D.model.nowStamp())) return '';
+  var no = ev.meta.prep === 'no';
+  return fRow('Prep', '', '<span>' + (no ? 'No prep needed.' : 'Prep required?') + '</span><span class="hint">' + (no ? 'If it is, choose how long it will take.' : 'Choose how long it will take, and a task is made for it.') + '</span>' +
+    '<div style="flex-basis:100%">' + D.views.vPrepEstimates(ev.id, 'Prep estimate for ' + D.model.clip(ev.title, 60)) + '</div>', true);
+}
 // The calendar is the record for an Event's title, time, status and response, so they show as text. The rest is the User's.
 function panelEvent(ev) {
   var id = ev.id, m = ev.meta, rels = D.model.relsOf(id), asks = D.model.asksFor(id), word = D.model.EV_WORD[m.kind] || D.model.KIND_WORD.EV, off = m.status === 'cancelled';
@@ -291,7 +307,7 @@ function panelEvent(ev) {
       (off ? fRow('Status', '', D.views.badge('Cancelled', 'warn')) : says('Status', D.model.cap(m.status || 'scheduled'))) +
       (m.response ? says('Response', D.model.cap(m.response)) : '') + (m['show-as'] ? says('Shows as', D.model.cap(m['show-as'])) : '') +
       '<div class="hint" data-k="hint-cal">' + (D.model.canDelete(ev) ? 'This ' + word.toLowerCase() + (evPast(ev, D.model.nowStamp()) ? ' was never found in your calendar, so its title and times stay as they were noted.' : ' hasn’t been found in your calendar. Once it’s there, its title and times are taken from it.') : 'These and the title come from your calendar. Change them in your calendar, and they’re updated here the next time it’s checked.') + '</div>';
-    f += vNames(ev, 'people-involved', 'People involved') + vProjects(ev);
+    f += vPrep(ev) + vNames(ev, 'people-involved', 'People involved') + vProjects(ev);
     f += vOrigin(ev) + vDescComments(id, ev, 'What this is about and anything worth knowing') + vUrls(id, D.model.linksOf(ev));
     if (D.model.canDelete(ev)) f += '<div class="foot" data-k="foot-ev">' + D.views.bt('Delete ' + word.toLowerCase(), 'ev-del', { id: id, cls: 'danger sm' }) + '<span class="hint">You can undo for a few seconds.</span></div>';
     h += tabPanel('details', f);

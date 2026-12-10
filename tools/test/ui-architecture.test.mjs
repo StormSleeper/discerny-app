@@ -725,7 +725,7 @@ function withData(D) {
 test('model offers its interface on D.model, and keeps the rest private', () => {
   const D = loadModel();
   assert.deepEqual(Object.keys(D), ['core', 'files', 'model']);
-  for (const n of ['S', 'SET', 'setSettings', 'pauseDays', 'searchAll', 'flatResults', 'ix', 'item', 'allItems', 'entsOf', 'inboxList', 'nextList', 'prjItems', 'scored', 'todayStr', 'whereOf', 'homeView', 'recOf', 'inboxCount', 'changeByLine', 'relOf', 'undosOf', 'CHANGE_WORD', 'changeVal', 'canSnooze', 'prjName', 'commentAt', 'personOf', 'entSnapshot', 'cur', 'panelOpen', 'isRail', 'isDrawer', 'forced', 'forceClear', 'lsSet', 'idNum', 'changesOn', 'CAL', 'fEntry', 'event', 'allEvents', 'isArchived', 'EV_WORD', 'isMeeting', 'evBefore', 'newEvents', 'canDelete']) {
+  for (const n of ['S', 'SET', 'setSettings', 'pauseDays', 'searchAll', 'flatResults', 'ix', 'item', 'allItems', 'entsOf', 'inboxList', 'nextList', 'prjItems', 'scored', 'todayStr', 'whereOf', 'homeView', 'recOf', 'inboxCount', 'changeByLine', 'relOf', 'undosOf', 'CHANGE_WORD', 'changeVal', 'canSnooze', 'prjName', 'commentAt', 'personOf', 'entSnapshot', 'cur', 'panelOpen', 'isRail', 'isDrawer', 'forced', 'forceClear', 'lsSet', 'idNum', 'changesOn', 'CAL', 'fEntry', 'event', 'allEvents', 'isArchived', 'EV_WORD', 'isMeeting', 'evBefore', 'newEvents', 'canDelete', 'prepQuestions', 'prepOf', 'prepHint', 'durWords']) {
     assert.ok(n in D.model, n);
     assert.notEqual(D.model[n], undefined, n);
   }
@@ -864,7 +864,7 @@ async function opened(options) {
 test('ops offers its interface on D.ops, and keeps the rest private', () => {
   const { D, O } = loadOps();
   assert.deepEqual(Object.keys(D), ['core', 'files', 'model', 'ops']);
-  for (const n of ['OPS', 'op', 'LOG_KEYS', 'commit', 'patch', 'loadAll', 'applyLoaded', 'ignorable', 'dismissLine', 'toastShow', 'toastDrop', 'toastUndo', 'undoLast', 'relYes', 'changeNo', 'emailYes', 'prioYes', 'promotePerson', 'demotePerson', 'undoChange', 'markDoneAck', 'personAdd', 'snoozeItem', 'chase', 'gotIt', 'acknowledge', 'makeTask', 'setItemDue', 'saveComment', 'ackMeetings', 'deleteEvent']) {
+  for (const n of ['OPS', 'op', 'LOG_KEYS', 'commit', 'patch', 'loadAll', 'applyLoaded', 'ignorable', 'dismissLine', 'toastShow', 'toastDrop', 'toastUndo', 'undoLast', 'relYes', 'changeNo', 'emailYes', 'prioYes', 'promotePerson', 'demotePerson', 'undoChange', 'markDoneAck', 'personAdd', 'snoozeItem', 'chase', 'gotIt', 'acknowledge', 'makeTask', 'setItemDue', 'saveComment', 'ackMeetings', 'deleteEvent', 'prepRequired', 'prepNo', 'prepEstimate']) {
     assert.ok(n in O, n);
     assert.notEqual(O[n], undefined, n);
   }
@@ -1499,6 +1499,125 @@ test('accepting a Proposal with a Relationship to a Meeting keeps one between th
   await drained(t);
   assert.deepEqual(relLinesOf(t), [was]);
 });
+// ---------------------------------------------------------------- Prep tasks
+// Days from today, as the page reads them: the Meetings must be still to come whenever the tests run
+const dayIn = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+const PREP_EV = (id, title, n, more = '') => `- ${id} ${title} {kind: meeting; start-datetime: ${dayIn(n)} 10:00; end-datetime: ${dayIn(n)} 11:00; status: scheduled; people-involved: Bo Example;${more} feed: outlook-calendar}\n`;
+const prepFolder = (more = {}) => calendarFolder({
+  'PEOPLE.md': '# People\n\n<!-- next-id: 5 -->\n## Us\n- Ann Example {id: P-0001; emails: ann@example.com}\n- Bo Example {id: P-0002; emails: Bo@Example.com}\n- Cy Example {id: P-0003}\n- Dee Example {id: P-0004}\n',
+  'CALENDAR.md': '# Calendar\n<!-- next-id: 8 -->\n\n'
+    + PREP_EV('EV-0002', 'Design review', 5, ' organiser-email: bo@example.com; projects: PRJ-0001;')
+    + PREP_EV('EV-0003', 'Quarterly plan', 20, ' organiser-email: ann@example.com;')
+    + '- EV-0004 Focus time {kind: focus; start-datetime: ' + dayIn(5) + ' 13:00; end-datetime: ' + dayIn(5) + ' 15:00; status: scheduled; feed: outlook-calendar}\n'
+    + PREP_EV('EV-0005', 'Budget', 6, ' prep: no;')
+    + PREP_EV('EV-0006', 'Supplier call', 7),
+  'RELATIONSHIPS.md': REL_TOP + '- T-0001 -> EV-0006 {kind: prepares}\n- EV-0004 -> T-0002 {kind: books}\n',
+  'FEEDS.md': '# Feeds\n\n## defaults\n- timezone: Europe/London\n\n## outlook-calendar\n- lookahead-duration: P14D\n- prep-signals: (?i)review|audit\n- last-run-utc: 2026-01-01T00:00:00Z\n',
+  ...more,
+});
+const taskLineOf = (t, id) => lf(t.folder['TASKS.md']).split('\n').find(l => l.includes(' ' + id + ' '));
+
+test('the Inbox asks whether a Meeting needs prep from the calendar and the clock, counts it, and hints from prep-signals', async () => {
+  const t = await opened({ folder: prepFolder() }), M = t.D.model;
+  assert.deepEqual(M.prepQuestions().map(e => e.id), ['EV-0002'], 'not one weeks away, a Focus block, one answered No or one a Task prepares');
+  assert.equal(M.inboxCount(), 1);
+  assert.equal(M.prepHint(M.event('EV-0002')), 'review');
+  assert.equal(M.prepHint(M.event('EV-0003')), '');
+  const bad = await opened({ folder: prepFolder({ 'FEEDS.md': '# Feeds\n\n## outlook-calendar\n- prep-signals: (?i)review|(\n' }) });
+  assert.equal(bad.D.model.prepHint(bad.D.model.event('EV-0002')), '', 'a pattern that is no regular expression hints nothing');
+});
+
+test('a Meeting\'s Prep task is the Task that prepares for it, with its estimate and booked time, and books reads both ways', async () => {
+  const t = await opened({ folder: prepFolder({ 'TASKS.md': '# Tasks\n\n<!-- next-id: 7 -->\n- [ ] T-0001 Order the widgets {type: task}\n- [ ] T-0002 Read the pack {type: task; prep-estimate-duration: PT2H; prep-booked-duration: PT1H30M}\n', 'RELATIONSHIPS.md': REL_TOP + '- T-0001 -> EV-0006 {kind: prepares}\n- T-0002 -> EV-0006 {kind: prepares}\n- EV-0004 -> T-0002 {kind: books}\n' }) }), M = t.D.model;
+  const p = M.prepOf(M.event('EV-0006'));
+  assert.deepEqual([p.task.id, p.estimate, p.booked, p.full], ['T-0002', 'PT2H', 'PT1H30M', false], 'the one with an estimate first');
+  assert.equal(M.prepOf(M.event('EV-0002')), null);
+  assert.deepEqual(['PT30M', 'PT1H', 'PT1H30M', 'PT7H30M', 'PT0M', 'nonsense'].map(M.durWords), ['30m', '1h', '1h 30m', '7h 30m', '0m', '']);
+  assert.deepEqual(M.relsOf('EV-0004').map(M.relWord), ['Books time for']);
+  assert.deepEqual(M.relsOf('T-0002').map(M.relWord), ['Prepares for', 'Time booked by']);
+});
+
+test('Prep required makes the Prep task and its Relationship at once, and one Undo takes both back', async () => {
+  const before = prepFolder(), t = await opened({ folder: { ...before } }), M = t.D.model;
+  t.O.prepRequired('EV-0002', 'PT2H');
+  assert.deepEqual(M.prepQuestions(), [], 'on screen at once');
+  await drained(t);
+  assert.equal(taskLineOf(t, 'T-0007').replace(/received-datetime: \d{4}-\d\d-\d\d \d\d:\d\d\}$/, 'received-datetime: X}'),
+    `- [ ] T-0007 Prepare for Design review {type: task; raised-by: Bo Example; projects: PRJ-0001; urgency: this week; priority: medium; due-date: ${dayIn(5)}; due-time: 10:00; prep-estimate-duration: PT2H; prep-booked-duration: PT0M; received-datetime: X}`);
+  assert.deepEqual(relLinesOf(t), ['- T-0001 -> EV-0006 {kind: prepares}', '- EV-0004 -> T-0002 {kind: books}', '- T-0007 -> EV-0002 {kind: prepares}']);
+  assert.equal(M.prepOf(M.event('EV-0002')).task.id, 'T-0007');
+  assert.match(t.S.toasts.at(-1).text, /^Made T-0007 to prepare for Design review\.$/);
+  assert.equal(t.folder['ASK-AGENT.md'], before['ASK-AGENT.md'], 'nothing queued');
+  assert.deepEqual(credits(t), [], 'no Interaction for the organiser');
+  t.O.undoLast();
+  await drained(t);
+  unchanged(t, { 'TASKS.md': before['TASKS.md'].replace('next-id: 7', 'next-id: 8'), 'RELATIONSHIPS.md': before['RELATIONSHIPS.md'], 'INTERACTIONS.md': before['INTERACTIONS.md'], 'CALENDAR.md': before['CALENDAR.md'] });
+  assert.deepEqual(M.prepQuestions().map(e => e.id), ['EV-0002'], 'asked again');
+});
+
+test('Prep required works on a Meeting not yet asked about, names no organiser who is the User, and does nothing where it can\'t', async () => {
+  const before = prepFolder(), t = await opened({ folder: { ...before } });
+  t.O.prepRequired('EV-0003', 'PT7H30M');
+  await drained(t);
+  assert.match(taskLineOf(t, 'T-0007'), new RegExp(`^- \\[ \\] T-0007 Prepare for Quarterly plan \\{type: task; urgency: later; priority: medium; due-date: ${dayIn(20)}; due-time: 10:00; prep-estimate-duration: PT7H30M; prep-booked-duration: PT0M; received-datetime: `));
+  t.writes.length = 0;
+  t.O.prepRequired('EV-0006', 'PT1H');
+  t.O.prepRequired('EV-0004', 'PT1H');
+  t.O.prepRequired('EV-0002', 'PT3H');
+  t.O.prepRequired('EV-0099', 'PT1H');
+  await drained(t);
+  assert.deepEqual(t.writes, [], 'one already prepared for, a Focus block, an estimate not offered, a Meeting not there');
+});
+
+test('Prep required on a Meeting answered No takes the No away, and Undo puts it back', async () => {
+  const before = prepFolder(), t = await opened({ folder: { ...before } });
+  t.O.prepRequired('EV-0005', 'PT1H');
+  await drained(t);
+  assert.match(taskLineOf(t, 'T-0007'), /Prepare for Budget/);
+  assert.doesNotMatch(onEvent(t, 'EV-0005').text, /prep: no/);
+  t.O.undoLast();
+  await drained(t);
+  unchanged(t, { 'CALENDAR.md': before['CALENDAR.md'], 'RELATIONSHIPS.md': before['RELATIONSHIPS.md'] });
+  assert.match(onEvent(t, 'EV-0005').text, /prep: no/);
+});
+
+test('an estimate set on a Task brings no booked time with it, and clearing one says so with an Undo that puts back both', async () => {
+  const tasks = '# Tasks\n\n<!-- next-id: 7 -->\n- [ ] T-0001 Order the widgets {type: task}\n- [ ] T-0002 Read the pack {type: task; prep-estimate-duration: PT2H; prep-booked-duration: PT1H30M}\n';
+  const before = prepFolder({ 'TASKS.md': tasks }), t = await opened({ folder: { ...before } });
+  t.O.prepEstimate('T-0001', 'PT1H');
+  await drained(t);
+  assert.match(taskLineOf(t, 'T-0001'), /\{type: task; prep-estimate-duration: PT1H; prep-booked-duration: PT0M\}$/);
+  t.O.prepEstimate('T-0002', 'PT4H');
+  await drained(t);
+  assert.match(taskLineOf(t, 'T-0002'), /prep-estimate-duration: PT4H; prep-booked-duration: PT1H30M\}$/, 'the booked time stays');
+  t.O.prepEstimate('T-0002', '');
+  await drained(t);
+  assert.match(taskLineOf(t, 'T-0002'), /Read the pack \{type: task\}$/);
+  assert.match(t.S.toasts.at(-1).text, /T-0002/);
+  t.O.undoLast();
+  await drained(t);
+  assert.match(taskLineOf(t, 'T-0002'), /prep-estimate-duration: PT4H; prep-booked-duration: PT1H30M\}$/, 'Undo puts back both');
+});
+
+test('No to prep is stored on the Meeting, so it isn\'t asked again, and Undo asks again', async () => {
+  const before = prepFolder(), t = await opened({ folder: { ...before } }), M = t.D.model;
+  t.O.prepNo('EV-0002');
+  assert.deepEqual(M.prepQuestions(), []);
+  await drained(t);
+  assert.match(onEvent(t, 'EV-0002').text, /; prep: no; feed: outlook-calendar\}/);
+  assert.equal(M.inboxCount(), 0);
+  assert.match(t.S.toasts.at(-1).text, /Design review/);
+  t.O.undoLast();
+  await drained(t);
+  unchanged(t, { 'CALENDAR.md': before['CALENDAR.md'], 'TASKS.md': before['TASKS.md'] });
+  assert.deepEqual(M.prepQuestions().map(e => e.id), ['EV-0002']);
+  t.writes.length = 0;
+  t.O.prepNo('EV-0004');
+  t.O.prepNo('EV-0005');
+  await drained(t);
+  assert.deepEqual(t.writes, [], 'a Focus block, and a Meeting answered No already');
+});
+
 
 test('Yes to someone being involved in an Event adds them there, and Undo asks again', async () => {
   const line = '- Add Cy Example (P-0003) to the people involved in EV-0001 {feed: outlook-email; received-datetime: 2026-01-01 09:00}', before = withChange(line), t = await opened({ folder: { ...before } });
@@ -3318,9 +3437,204 @@ test('the Inbox has a card for each Meeting that is new, moved or cancelled, and
 test('Today\'s Inbox card says how many wait, as not all of them are to clarify', () => {
   const t = newsEvents(loadViews()), says = () => /<span class="k">Inbox<\/span><span class="v[^"]*">([^<]*)</.exec(t.V.page())[1];
   t.S.view = 'today';
-  assert.equal(says(), '5 waiting');
+  // 5, and the prep question for each of the 4 Meetings to come (Kick-off, Budget, Known, Supplier)
+  assert.equal(says(), '9 waiting');
+  assert.doesNotMatch(t.V.page(), /From your feed skills/, 'not all of them come from the feed skills');
   datedEvents(t, []);
   assert.equal(says(), 'Clear');
+});
+
+// Meetings to prepare for: EV-0001 is asked about, EV-0002 was answered No, T-0002 prepares for EV-0003 with an hour of two booked by EV-0004
+const prepViews = (t) => {
+  datedEvents(t, [
+    [1, 'meeting', 'Design review', { start: '5 10:00', end: '5 11:00', 'people-involved': 'Ann Example' }],
+    [2, 'meeting', 'Budget', { start: '6 10:00', end: '6 11:00', prep: 'no' }],
+    [3, 'meeting', 'Supplier call', { start: '7 10:00', end: '7 11:00' }],
+    [4, 'focus', 'PREP T-0002', { start: '4 13:00', end: '4 14:00' }],
+  ], { items: '- [ ] T-0002 Prepare for Supplier call {type: task; prep-estimate-duration: PT2H; prep-booked-duration: PT1H}\n- [ ] T-0003 Read the pack {type: task}\n' });
+  t.S.m.rels = t.D.core.rParse('# Relationships\n- T-0002 -> EV-0003 {kind: prepares}\n- EV-0004 -> T-0002 {kind: books}\n');
+  t.S.m.feeds = [{ name: 'outlook-calendar', lastRun: '', prepSignals: ['review|audit'] }];
+  t.S.ver++;
+  return t;
+};
+const estimates = (html, id) => [...html.matchAll(new RegExp('data-act="prep-est" data-id="' + id + '" data-v="([^"]+)">([^<]+)<', 'g'))].map(m => m[1] + ' ' + m[2]);
+const ALL_ESTIMATES = ['PT30M 30m', 'PT1H 1hr', 'PT2H 2hr', 'PT4H 4hr', 'PT7H30M 1 day'];
+
+test('the Inbox asks about each Meeting to prepare for, with its hint, and Prep required opens the five estimates', () => {
+  const t = prepViews(loadViews()), M = t.D.model, s = () => secOf(viewOf(t, 'inbox').body, 'prep');
+  assert.match(s(), />Prepare for these meetings\?</);
+  const row = new RegExp('<div class="row chg[^"]*" data-k="prep-EV-0001".*?<span class="id">EV-0001</span></div></div>').exec(s());
+  assert.ok(row, 'a row for the Meeting asked about');
+  assert.deepEqual([...s().matchAll(/data-k="prep-(EV-\d+)"/g)].map(m => m[1]), ['EV-0001'], 'not one answered No, nor one a Task prepares');
+  assert.match(row[0], /data-act="open" data-id="EV-0001"[^>]*>.*Design review</);
+  assert.ok(row[0].includes(M.evSpan(M.event('EV-0001'))), 'when it is');
+  assert.match(row[0], /Mentions “review”/);
+  assert.match(row[0], /data-act="prep-open" data-id="EV-0001"[^>]*aria-expanded="false"[^>]*>Prep required…</);
+  assert.match(row[0], /data-act="prep-no" data-id="EV-0001"[^>]*>No</);
+  assert.deepEqual(estimates(s(), 'EV-0001'), [], 'the estimates wait for Prep required');
+  t.S.prepFor = 'EV-0001';
+  assert.deepEqual(estimates(s(), 'EV-0001'), ALL_ESTIMATES);
+  assert.match(s(), /data-act="prep-open" data-id="EV-0001"[^>]*aria-expanded="true"/);
+  assert.match(s(), /data-act="prep-cancel"/);
+  const v = viewOf(t, 'inbox');
+  assert.match(v.sub, /1 meeting to decide prep for/);
+  assert.doesNotMatch(secOf(v.body, 'triage'), /Inbox zero/, 'something still waits');
+  t.S.m.feeds = [];
+  t.S.ver++;
+  assert.doesNotMatch(s(), /Mentions/, 'no hint without prep-signals');
+  t.S.m.rels = t.D.core.rParse('# Relationships\n- T-0002 -> EV-0003 {kind: prepares}\n- T-0003 -> EV-0001 {kind: prepares}\n');
+  t.S.ver++;
+  assert.equal(s(), '', 'no section when nothing is asked');
+  assert.doesNotMatch(viewOf(t, 'inbox').sub, /prep/);
+});
+
+test('a Meeting\'s panel shows its Prep task and booked time, or offers Prep required, and other Events neither', () => {
+  const t = prepViews(loadViews()), { S, D } = t, panel = (id) => { S.sel = id; S.panel = true; S.tab = 'details'; return D.views.vPanel(); };
+  const p3 = panel('EV-0003');
+  assert.equal(rowOf(p3, 'Prep'), 'T-0002 Prepare for Supplier call 1h of 2h booked');
+  assert.match(p3, /data-act="open" data-id="T-0002"/);
+  assert.deepEqual(estimates(p3, 'EV-0003'), [], 'not offered when there is a Prep task');
+  const p1 = panel('EV-0001');
+  assert.deepEqual(estimates(p1, 'EV-0001'), ALL_ESTIMATES, 'Prep required, with the estimates');
+  assert.match(rowOf(p1, 'Prep'), /^Prep required\?/);
+  assert.match(rowOf(panel('EV-0002'), 'Prep'), /^No prep needed\./, 'a No says so, and can still be changed');
+  assert.deepEqual(estimates(panel('EV-0002'), 'EV-0002'), ALL_ESTIMATES);
+  assert.equal(rowOf(panel('EV-0004'), 'Prep'), null, 'a Focus block has none');
+  D.model.event('EV-0001').meta.status = 'cancelled';
+  S.ver++;
+  assert.equal(rowOf(panel('EV-0001'), 'Prep'), null, 'nor a cancelled Meeting');
+  D.model.item('T-0002').meta['prep-booked-duration'] = 'PT2H30M';
+  S.ver++;
+  assert.match(panel('EV-0003'), /2h 30m of 2h booked/);
+  delete D.model.item('T-0002').meta['prep-estimate-duration'];
+  delete D.model.item('T-0002').meta['prep-booked-duration'];
+  S.ver++;
+  assert.equal(rowOf(panel('EV-0003'), 'Prep'), 'T-0002 Prepare for Supplier call No estimate yet', 'a Task with no estimate still prepares it');
+});
+
+test('a done Prep task shows as done on its Meeting\'s panel and on the Calendar View', () => {
+  const t = prepViews(loadViews()), { S, D } = t;
+  const task = D.model.item('T-0002');
+  S.m.tasks.items = S.m.tasks.items.filter(i => i.id !== 'T-0002');
+  S.m.done = D.core.parse('# Done\n\n- [x] ' + 'T-0002 Prepare for Supplier call {type: task; prep-estimate-duration: PT2H; prep-booked-duration: PT1H; done-date: 2026-01-01}\n');
+  S.ver++;
+  assert.ok(task);
+  S.sel = 'EV-0003'; S.panel = true; S.tab = 'details';
+  assert.equal(rowOf(D.views.vPanel(), 'Prep'), 'T-0002 Prepare for Supplier call Done');
+  const b = viewOf(t, 'calendar').body, row = new RegExp('<div class="row[^>]*data-row="EV-0003".*?<span class="id">EV-0003</span></div></div>').exec(b)[0];
+  assert.match(row, /class="b ok">Prep T-0002 · Done</);
+});
+
+test('a Task the User made says so where it was assigned, not "from added by you"', () => {
+  const t = prepViews(loadViews()), { S, D } = t;
+  D.model.item('T-0003').subs.push({ k: 'origin', v: 'Added 2026-01-01' });
+  S.ver++;
+  S.sel = 'T-0003'; S.panel = true; S.tab = 'details';
+  const p = D.views.vPanel();
+  assert.doesNotMatch(p, /from added by you/);
+  assert.match(p, /id="f-asg"[^>]*><span class="hint">from you<\/span>/);
+});
+
+test('a Task that prepares for a Meeting has a Prep estimate to choose, and shows what is booked', () => {
+  const t = prepViews(loadViews()), { S, D } = t, panel = (id) => { S.sel = id; S.panel = true; S.tab = 'details'; return D.views.vPanel(); };
+  const p = panel('T-0002');
+  assert.match(p, /<select id="f-prep" class="in" data-ch="prep-est" data-id="T-0002">/);
+  const sel = /<select id="f-prep".*?<\/select>/.exec(p)[0], opts = [...sel.matchAll(/<option value="([^"]*)"( selected)?>([^<]*)</g)].map(m => m[1] + (m[2] ? '*' : '') + ' ' + m[3]);
+  assert.deepEqual(opts, [' No estimate', 'PT30M 30m', 'PT1H 1hr', 'PT2H* 2hr', 'PT4H 4hr', 'PT7H30M 1 day']);
+  assert.match(p, /<select id="f-prep".*?<\/select><span class="hint">1h booked<\/span>/);
+  assert.doesNotMatch(panel('T-0003'), /f-prep/, 'not on a Task that prepares nothing');
+  S.m.rels = D.core.rParse('# Relationships\n- T-0003 -> EV-0001 {kind: prepares}\n');
+  S.ver++;
+  assert.match(panel('T-0003'), /<option value="" selected>No estimate</);
+  D.model.item('T-0003').meta['prep-estimate-duration'] = 'PT3H';
+  S.ver++;
+  assert.match(panel('T-0003'), /<option value="PT3H" selected>3h</, 'one not offered still shows');
+});
+
+test('the Calendar View shows a Meeting\'s Prep task and its booked time', () => {
+  const t = prepViews(loadViews()), b = viewOf(t, 'calendar').body, row = (id) => new RegExp('<div class="row[^>]*data-row="' + id + '".*?<span class="id">' + id + '</span></div></div>').exec(b)[0];
+  assert.match(row('EV-0003'), /Prep T-0002 · 1h of 2h booked/);
+  for (const id of ['EV-0001', 'EV-0002', 'EV-0004']) assert.doesNotMatch(row(id), /Prep T-/, id);
+  assert.doesNotMatch(t.V.rowsOf([t.D.model.event('EV-0003')], {}).join(''), /Prep T-/, 'only on the Calendar View');
+});
+
+test('a books Relationship shows both ways with no Remove, as the calendar Run owns it', () => {
+  const t = prepViews(loadViews()), { S, D } = t, links = (id) => { S.sel = id; S.panel = true; S.tab = 'links'; return D.views.vPanel(); };
+  assert.match(links('EV-0004'), /Books time for/);
+  assert.doesNotMatch(links('EV-0004'), /data-act="rel-del"/);
+  const tl = links('T-0002');
+  assert.match(tl, /Time booked by/);
+  assert.equal((tl.match(/data-act="rel-del"/g) || []).length, 1, 'the prepares line can still be removed');
+});
+
+test('a prep question is a row the arrow keys reach', () => {
+  const t = prepViews(loadViews()), s = secOf(viewOf(t, 'inbox').body, 'prep');
+  assert.deepEqual(ids(s), ['EV-0001']);
+  assert.match(s, /data-row="EV-0001"[^>]*>.*<button type="button" class="t" data-act="open" data-id="EV-0001"/, 'Enter on its title opens the Meeting');
+  t.S.cur = 'EV-0001';
+  assert.match(secOf(viewOf(t, 'inbox').body, 'prep'), /<div class="row chg cur" data-k="prep-EV-0001"/);
+});
+
+// Two Meetings asked about, EV-0001 and EV-0005, and EV-0003 prepared for
+const twoPrep = (t) => {
+  prepViews(t);
+  const C = t.D.core, M = t.D.model, day = M.addDays(M.todayStr(), 8);
+  t.S.m.calendar.events.push(C.evParse('- EV-0005 Audit {kind: meeting; start-datetime: ' + day + ' 10:00; end-datetime: ' + day + ' 11:00; status: scheduled}\n').events[0]);
+  t.S.ver++;
+  t.S.view = 'inbox';
+  return t;
+};
+const PREP_OPEN = (id) => '.main [data-k="prep-' + id + '"] [data-act="prep-open"]';
+
+test('Escape closes the estimates and puts the focus back on Prep required', () => {
+  const t = twoPrep(loadInput()), { I, S, focused, element } = t;
+  element(PREP_OPEN('EV-0001'));
+  S.prepFor = 'EV-0001';
+  I.onKey(keyOn('Escape'));
+  assert.equal(S.prepFor, null);
+  assert.deepEqual(focused, [PREP_OPEN('EV-0001')]);
+});
+
+test('after a prep answer the focus goes to the next question, or the nearest row, or the title, and Cancel goes back to Prep required', () => {
+  const rows = ['EV-0001', 'EV-0005', 'T-0003'], t = twoPrep(loadInput({ rows })), { I, S, D, focused, element } = t;
+  D.ops.prepRequired = () => {}; D.ops.prepNo = () => {};
+  for (const id of ['EV-0001', 'EV-0005']) element(PREP_OPEN(id));
+  element('.main [data-row="T-0003"] .t'); element('#page-title'); element('#panel-top');
+  const act = (name, attrs, at = null) => { focused.length = 0; I.ACT[name](elWith(attrs, { closest: (s) => (s === '.panel' ? at : null) })); return focused.slice(); };
+  assert.deepEqual(act('prep-est', { 'data-id': 'EV-0001', 'data-v': 'PT2H' }), [PREP_OPEN('EV-0005')], 'the next question');
+  assert.deepEqual(act('prep-no', { 'data-id': 'EV-0005' }), [PREP_OPEN('EV-0001')], 'or the one before the last');
+  S.prepFor = 'EV-0001';
+  assert.deepEqual(act('prep-cancel', { 'data-id': 'EV-0001' }), [PREP_OPEN('EV-0001')], 'Cancel leaves the question, so back to its Prep required');
+  assert.deepEqual(act('prep-est', { 'data-id': 'EV-0001', 'data-v': 'PT1H' }, {}), ['#panel-top'], 'from the Meeting\'s panel, the panel');
+  D.model.event('EV-0005').meta.prep = 'no'; S.ver++; rows.splice(1, 1);
+  assert.deepEqual(act('prep-no', { 'data-id': 'EV-0001' }), ['.main [data-row="T-0003"] .t'], 'the last question: the nearest row');
+  const lone = twoPrep(loadInput({ rows: ['EV-0001'] }));
+  lone.D.ops.prepNo = () => {}; lone.D.model.event('EV-0005').meta.prep = 'no'; lone.S.ver++;
+  lone.element('#page-title');
+  lone.I.ACT['prep-no'](elWith({ 'data-id': 'EV-0001' }));
+  assert.deepEqual(lone.focused, ['#page-title'], 'with no row left, the title');
+});
+
+test('the prep buttons and the estimate field call what they say', () => {
+  const t = loadInput(), { S, D, I } = t, calls = [];
+  D.ops.prepRequired = (...a) => calls.push(['required', ...a]);
+  D.ops.prepNo = (...a) => calls.push(['no', ...a]);
+  D.ops.patch = (...a) => calls.push(['patch', ...a]);
+  I.ACT['prep-open'](elWith({ 'data-id': 'EV-0001' }));
+  assert.equal(S.prepFor, 'EV-0001');
+  I.ACT['prep-open'](elWith({ 'data-id': 'EV-0001' }));
+  assert.equal(S.prepFor, null, 'a second click closes it');
+  S.prepFor = 'EV-0001';
+  I.ACT['prep-cancel']();
+  assert.equal(S.prepFor, null);
+  S.prepFor = 'EV-0001';
+  I.ACT['prep-est'](elWith({ 'data-id': 'EV-0001', 'data-v': 'PT2H' }));
+  assert.equal(S.prepFor, null);
+  I.ACT['prep-no'](elWith({ 'data-id': 'EV-0001' }));
+  D.ops.prepEstimate = (...a) => calls.push(['estimate', ...a]);
+  I.CH['prep-est']({ value: 'PT4H', getAttribute: (k) => (k === 'data-id' ? 'T-0001' : null) });
+  I.CH['prep-est']({ value: '', getAttribute: (k) => (k === 'data-id' ? 'T-0001' : null) });
+  assert.deepEqual(calls, [['required', 'EV-0001', 'PT2H'], ['no', 'EV-0001'], ['estimate', 'T-0001', 'PT4H'], ['estimate', 'T-0001', '']]);
 });
 
 test('Acknowledge all shows when more than one Meeting waits, and the section goes when none does', () => {
@@ -3330,7 +3644,8 @@ test('Acknowledge all shows when more than one Meeting waits, and the section go
   assert.match(all(), /ack-EV-0001/);
   assert.doesNotMatch(all(), /ev-ack-all/);
   assert.match(viewOf(t, 'inbox').sub, /1 meeting to acknowledge/);
-  datedEvents(t, [[1, 'meeting', 'Kick-off', { start: 2 }], [2, 'focus', 'Report', { start: 2, acknowledged: 'no' }]]);
+  // answered No, so no prep question waits either
+  datedEvents(t, [[1, 'meeting', 'Kick-off', { start: 2, prep: 'no' }], [2, 'focus', 'Report', { start: 2, acknowledged: 'no' }]]);
   assert.equal(all(), '');
   assert.match(viewOf(t, 'inbox').body, /Inbox zero/);
   assert.doesNotMatch(viewOf(t, 'inbox').sub, /acknowledge/);

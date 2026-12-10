@@ -21,6 +21,7 @@ What's changed in Discerny, newest first. Each line is one build. A dated sectio
 - An item's one person is now Raised by and People involved, which take as many people as you like, and Waiting on, which a waiting item must have. The Upgrade moves the people on your items across, including what's waiting in your Inbox.
 - Meetings are no longer items to tick off: your calendar now has its own file, `CALENDAR.md`, with meetings, focus blocks and personal events kept in step with Outlook for the next two weeks. New, moved and cancelled meetings wait in your Inbox to be acknowledged, and a task can be marked as preparing for a meeting. The Upgrade moves your meetings across, and turns their sub-tasks into a task to prepare for each.
 - A new Calendar page lists your meetings, focus blocks and personal events by day, opening at today, with filters by kind and project and an archive of older ones. Today and Upcoming now show only meetings.
+- Discerny now asks you on the page whether each upcoming meeting needs prep. Prep required makes a Prep task with a time estimate, and PREP blocks in your calendar count towards it. The Upgrade records each event's organiser and turns any prep proposals waiting in your Inbox into the new question.
 
 ## 0.4.0.11 (2026-11-04)
 

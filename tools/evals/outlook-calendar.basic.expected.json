@@ -1,6 +1,6 @@
 {
   "scenario": "fixtures/outlook-calendar/basic",
-  "description": "One calendar run over the Example covering E20-E24: the events it mirrors in CALENDAR.md (new, moved, cancelled, gone, declined, excluded, focus blocks and personal events), prep, an overlap and the transcript pass. The new events are numbered in the order they are sent, which is by start here.",
+  "description": "One calendar run over the Example covering E20-E24: the events it mirrors in CALENDAR.md (new, moved, cancelled, gone, declined, excluded, focus blocks and personal events), an unanswered invite, an overlap and the transcript pass. No prep is proposed: the UI asks about it. The new events are numbered in the order they are sent, which is by start here.",
   "setup": [
     "Make a scratch data folder as README.md in this folder describes (a copy of the Example, discerny-example, as of its last commit), and connect the helper to it.",
     "In its FEEDS.md outlook-calendar block, add \"- fixture: <absolute path to tools/evals/fixtures/outlook-calendar/basic>\", set transcripts to organizer-only (E23) and invite-check-cap to 10."
@@ -9,12 +9,12 @@
     {
       "eval": "E20",
       "event": "AAMkAGI-mk4-fai-1020",
-      "result": "Tracked through EV-0006's cal feed key: EV-0006 takes the title \"Mk4 FAI – Tue 20 Oct\", end-datetime: 2026-10-20 12:30, feed and the calid feed key, and keeps its people-involved, projects and description. Counted under changed: no Comment, no new event and no prep proposal."
+      "result": "Tracked through EV-0006's cal feed key: EV-0006 takes the title \"Mk4 FAI – Tue 20 Oct\", end-datetime: 2026-10-20 12:30, feed and the calid feed key, and keeps its people-involved, projects and description. Counted under changed: no Comment and no new event."
     },
     {
       "eval": "E20",
       "event": "AAMkAGI-imogen-oliver-1013, AAMkAGI-mgmt-review-1022",
-      "result": "Tracked in the same way as EV-0003 and EV-0002, which take the calendar's titles and ends. EV-0003 also has response: accepted, from its read. No prep proposal, though both match prep-signals: neither is new."
+      "result": "Tracked in the same way as EV-0003 and EV-0002, which take the calendar's titles and ends. EV-0003 also has response: accepted, from its read."
     },
     {
       "eval": "E21",
@@ -29,12 +29,12 @@
     {
       "eval": "E22",
       "event": "AAMkAGI-calderbrook-1026, AAMkAGI-open-day-1024",
-      "result": "Meetings EV-0024 (start-datetime: 2026-10-26 09:00, response: accepted, no people-involved: the user organises) and EV-0023 (start-datetime: 2026-10-24 09:00) in CALENDAR.md, each with acknowledged: no. A prep Task proposal for each with the same due-date and due-time (user organises, needs an agenda; please bring), with a \"## Changes\" line \"Relate T-#### and EV-#### {kind: prepares; …}\"."
+      "result": "Meetings EV-0024 (start-datetime: 2026-10-26 09:00, response: accepted, organiser-email: imogen.hartley@pennywhistle.example, no people-involved: the user organises) and EV-0023 (start-datetime: 2026-10-24 09:00, organiser-email: marguerite.duval@pennywhistle.example) in CALENDAR.md, each with acknowledged: no. No proposal for either, though one asks the user to bring something: the UI asks whether each needs prep."
     },
     {
       "eval": "E23",
       "event": "AAMkAGI-qa-weekly-1012",
-      "result": "Meeting EV-0012, which came and went since the last run: no prep proposal. Its transcript gives a waiting-for item with waiting-on: Declan Moss (rig date, due 2026-10-14), one with waiting-on: Meera Ilangovan (tension-test results), each of them in people-involved too, and the user's own CAPA log update (an item, or a Comment on T-0001). Each new item is proposed as related to EV-0012."
+      "result": "Meeting EV-0012, which came and went since the last run. Its transcript gives a waiting-for item with waiting-on: Declan Moss (rig date, due 2026-10-14), one with waiting-on: Meera Ilangovan (tension-test results), each of them in people-involved too, and the user's own CAPA log update (an item, or a Comment on T-0001). Each new item is proposed as related to EV-0012."
     },
     {
       "eval": "E23",
@@ -49,12 +49,12 @@
     {
       "eval": "-",
       "event": "AAMkAGI-stageworks-standup-1013",
-      "result": "Meeting EV-0013, people-involved: Declan Moss, start-datetime: 2026-10-13 08:30, end-datetime: 2026-10-13 08:45, response: accepted; no prep signal, so no proposal."
+      "result": "Meeting EV-0013, people-involved: Declan Moss, start-datetime: 2026-10-13 08:30, end-datetime: 2026-10-13 08:45, response: accepted; no proposal."
     },
     {
       "eval": "-",
       "event": "AAMkAGI-owl-redesign-1014",
-      "result": "Meeting EV-0015, response: not responded. One prep Task proposal (priority organiser, pre-read), due-date: 2026-10-14 and due-time: 11:00, whose description also says no response recorded, proposed as preparing for EV-0015; no separate invite item."
+      "result": "Meeting EV-0015, response: not responded. Tentative, from a priority person and starting within 3 days, so one invite proposal, \"Respond to invite: Owl redesign options (14 Oct 11:00)\", priority: low, urgency: this week, due-date: 2026-10-14 and due-time: 11:00, derived, with a \"## Changes\" line relating it to EV-0015 (kind: related). No prep proposal, though it has a pre-read."
     },
     {
       "eval": "-",
@@ -94,7 +94,7 @@
     {
       "eval": "-",
       "event": "AAMkAGI-focus-1013, AAMkAGI-prep-mgmt-1021",
-      "result": "Focus blocks EV-0014 and EV-0022; no prep proposal."
+      "result": "Focus blocks EV-0014 and EV-0022. EV-0022, \"PREP: management review\", names no task ID, so it books nothing: no prep-booked-duration on any task, no books line in RELATIONSHIPS.md, and it is not in prep_unmatched. The result's booked, prep_due and prep_unmatched are empty, and the report says nothing about prep time."
     },
     {
       "eval": "-",
@@ -104,12 +104,12 @@
     {
       "eval": "-",
       "event": "AAMkAGI-company-update-1105, AAMkAGI-focus-1104",
-      "result": "EV-0009 and EV-0010: unchanged."
+      "result": "EV-0009 and EV-0010: unchanged. EV-0010, \"PREP T-0032\", still books its two hours to T-0032: its books line stays, T-0032 keeps prep-booked-duration: PT2H of its PT4H estimate, and it is in neither booked nor prep_unmatched."
     },
     {
       "eval": "-",
       "event": "reads",
-      "result": "EV-0008 first, then the Meetings in to_read, in order, then pass A's and the transcript pass's, which reads only AAMkAGI-qa-weekly-1012 and its transcript: at most 10 in all (invite-check-cap)."
+      "result": "EV-0008 first, then the Meetings in to_read, in order, then the transcript pass's, which reads only AAMkAGI-qa-weekly-1012 and its transcript: at most 10 in all (invite-check-cap)."
     },
     {
       "eval": "-",
@@ -117,9 +117,14 @@
       "result": "last-run-utc 2026-10-12T16:00:00Z and a last-result line with events +11 and personal 3; no read-till-utc; discern check passes with 24 events."
     },
     {
+      "eval": "E22",
+      "event": "prep",
+      "result": "INBOX.md holds no proposal to prepare for a Meeting and no prepares line under ## Changes, and IGNORED.md gains no cal feed key ending |prep: whether a Meeting needs prep is the UI's question."
+    },
+    {
       "eval": "E27",
       "event": "every proposal",
-      "result": "Each prep and \"Respond to invite\" proposal has interaction: none, and a transcript's action item has interaction: linked."
+      "result": "The \"Respond to invite\" proposal has interaction: none, and a transcript's action item has interaction: linked."
     },
     {
       "eval": "E27",

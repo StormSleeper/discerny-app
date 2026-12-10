@@ -14,7 +14,8 @@ function loadCore() {
     'REL_HEAD', 'ASK_HEAD', 'DIS_HEAD', 'descOf', 'setDesc', 'commentsOf', 'toAck', 'addComment', 'byTime', 'tzOf', 'stampIn', 'ITEM_RANK', 'PERSON_RANK',
     'serItem', 'canMerge', 'mergeItem', 'mergeRefs', 'fieldChange', 'changeUndo', 'priorityPaused', 'dueOf', 'setDue', 'receivedOf',
     'aParse', 'aLine', 'logParse', 'rParse', 'relLine', 'ignoredOf', 'ignoredLine', 'addHistory', 'parseToml', 'readSettings',
-    'INTER_HEAD', 'interactionsOf', 'checkInteractions', 'addInteractions', 'dropInteractions', 'removeInteractions', 'restoreInteractions', 'interactionScore', 'interactionScores', 'scoreExplanation', 'scoreable', 'reviewLists', 'decisionLine', 'creditByName', 'creditById', 'acceptEvents', 'raisedByUser', 'peopleOn', 'contactsOf', 'ackEvents', 'doneEvents', 'linkedEvents'];
+    'INTER_HEAD', 'interactionsOf', 'checkInteractions', 'addInteractions', 'dropInteractions', 'removeInteractions', 'restoreInteractions', 'interactionScore', 'interactionScores', 'scoreExplanation', 'scoreable', 'reviewLists', 'decisionLine', 'creditByName', 'creditById', 'acceptEvents', 'raisedByUser', 'peopleOn', 'contactsOf', 'ackEvents', 'doneEvents', 'linkedEvents',
+    'META_ORDER', 'EV_ORDER', 'isWorkday', 'workdaysFrom', 'repeatOf', 'prepAsked', 'prepBlockId', 'durationMs', 'durationOf', 'bookedOf', 'PREP_ESTIMATES'];
   const ret = '{' + names.map(n => `${n}: typeof ${n} === 'undefined' ? undefined : ${n}`).join(', ') + '}';
   return new Function(`'use strict';\n${fs.readFileSync(path.join(REPO, 'ui', 'core.js'), 'utf8')}\n;return ${ret};`)();
 }
@@ -1341,4 +1342,149 @@ test('the calendar files are the page\'s to read and write, and each header read
   assert.equal(C.evSerialize(cal), C.CAL_HEAD.join('\n') + '\n');
   assert.equal(C.CAL_HEAD.filter(l => /next-id:/.test(l)).length, 1);
   assert.ok(!C.CAL_ARCHIVE_HEAD.some(l => /next-id:/.test(l)), 'the archive has no counter');
+});
+
+// ---- Prep tasks. 2026-11-20 is a Friday.
+const evs = (...lines) => C.evParse(lines.join('\n') + '\n').events;
+const mtg = (id, title, start, extra = '') => `- ${id} ${title} {kind: meeting; start-datetime: ${start}; end-datetime: ${start.slice(0, 11)}23:00; organiser-email: jo@acme.com${extra}}`;
+
+test('an Event\'s organiser and its prep answer are written in their place, and a Prep task\'s fields after its due date', () => {
+  const ev = C.evParse('- EV-0001 Review {prep: no; organiser-email: jo@acme.com; acknowledged: no; people-involved: Jo Bloggs; kind: meeting; feed: outlook-calendar}').events[0];
+  assert.equal(C.evSerItem(ev), '- EV-0001 Review {kind: meeting; people-involved: Jo Bloggs; organiser-email: jo@acme.com; acknowledged: no; prep: no; feed: outlook-calendar}');
+  assert.ok(C.CALENDAR_FIELDS.includes('organiser-email'), 'the calendar owns the organiser');
+  assert.ok(!C.CALENDAR_FIELDS.includes('prep'), 'the answer is the User\'s');
+  const it = items('- [ ] T-0001 Prepare for Review {prep-booked-duration: PT1H; status: in progress; prep-estimate-duration: PT2H; due-time: 10:00; due-date: 2026-11-20; type: task}')[0];
+  assert.equal(C.serItem(it), '- [ ] T-0001 Prepare for Review {type: task; due-date: 2026-11-20; due-time: 10:00; prep-estimate-duration: PT2H; prep-booked-duration: PT1H; status: in progress}');
+});
+
+test('working days are Monday to Friday, and a step of them skips the weekend either way', () => {
+  assert.deepEqual(['2026-11-20', '2026-11-21', '2026-11-22', '2026-11-23'].map(C.isWorkday), [true, false, false, true]);
+  assert.equal(C.workdaysFrom('2026-11-20', 1), '2026-11-23');
+  assert.equal(C.workdaysFrom('2026-11-23', -1), '2026-11-20');
+  assert.equal(C.workdaysFrom('2026-11-20', -3), '2026-11-17');
+  assert.equal(C.workdaysFrom('2026-11-21', 1), '2026-11-23', 'from a Saturday');
+  assert.equal(C.workdaysFrom('2026-11-20', 0), '2026-11-20');
+});
+
+test('a Meeting repeats daily or weekly when another Event has its title and organiser a working day or a week away', () => {
+  const at = (start, title = 'Stand-up', extra = '') => mtg('EV-0002', title, start, extra);
+  const me = mtg('EV-0001', 'Stand-up', '2026-11-20 09:00'), it = (...others) => C.repeatOf(evs(me, ...others)[0], evs(me, ...others));
+  assert.equal(it(), '', 'alone');
+  assert.equal(it(at('2026-11-19 09:00')), 'daily', 'the day before');
+  assert.equal(it(at('2026-11-23 09:00')), 'daily', 'the next working day, over the weekend');
+  assert.equal(it(at('2026-11-13 09:00')), 'weekly');
+  assert.equal(it(at('2026-11-27 16:00')), 'weekly', 'whatever its time');
+  assert.equal(it(at('2026-11-18 09:00')), '', 'two days away');
+  assert.equal(it(at('2026-11-20 13:00')), '', 'the same day');
+  assert.equal(it(at('2026-11-13 09:00'), at('2026-11-19 09:00').replace('EV-0002', 'EV-0003')), 'daily', 'daily before weekly');
+  assert.equal(it(at('2026-11-13 09:00', '  STAND-UP ')), 'weekly', 'titles match trimmed and in any case');
+  assert.equal(it(at('2026-11-13 09:00', 'Stand-up', '; status: cancelled')), 'weekly', 'a cancelled one counts');
+  assert.equal(it(at('2026-11-13 09:00', 'Stand-up 2')), '', 'another title');
+  assert.equal(it(at('2026-11-13 09:00').replace('jo@acme.com', 'sam@acme.com')), '', 'another organiser');
+  assert.equal(it(at('2026-11-13 09:00').replace('jo@acme.com', 'JO@acme.com ')), 'weekly', 'the address in any case');
+  const none = me.replace('; organiser-email: jo@acme.com', ''), both = [none, at('2026-11-13 09:00').replace('; organiser-email: jo@acme.com', '')];
+  assert.equal(C.repeatOf(evs(...both)[0], evs(...both)), '', 'no organiser recorded is a one-off');
+  assert.equal(C.repeatOf(evs(none, at('2026-11-13 09:00'))[0], evs(none, at('2026-11-13 09:00'))), '');
+  for (const t of ['FOCUS', 'Focus time', 'focus: the 8D', 'PREP T-0032', 'prep']) {
+    const ls = [mtg('EV-0001', t, '2026-11-20 09:00'), at('2026-11-13 09:00', t)];
+    assert.equal(C.repeatOf(evs(...ls)[0], evs(...ls)), '', t);
+  }
+  const ls = [mtg('EV-0001', 'Focused review', '2026-11-20 09:00'), at('2026-11-13 09:00', 'Focused review')];
+  assert.equal(C.repeatOf(evs(...ls)[0], evs(...ls)), 'weekly', 'only the reserved words');
+});
+
+test('the Inbox asks about prep two weeks before a one-off Meeting, from three working days before a weekly one, and never for a daily one', () => {
+  const asked = (lines, now, rels = []) => { const e = evs(...lines); return C.prepAsked(e[0], e, rels, now); };
+  const one = [mtg('EV-0001', 'Supplier review', '2026-11-20 15:00')];
+  assert.equal(asked(one, '2026-11-06 14:59'), false);
+  assert.equal(asked(one, '2026-11-06 15:00'), true, 'two weeks before, to the minute');
+  assert.equal(asked(one, '2026-11-20 14:59'), true);
+  assert.equal(asked(one, '2026-11-20 15:00'), false, 'once it has started');
+  const weekly = [mtg('EV-0001', 'Weekly', '2026-11-20 15:00'), mtg('EV-0002', 'Weekly', '2026-11-13 15:00')];
+  assert.equal(asked(weekly, '2026-11-16 15:00'), false, 'not on the Monday');
+  assert.equal(asked(weekly, '2026-11-17 14:59'), false);
+  assert.equal(asked(weekly, '2026-11-17 15:00'), true, 'Friday 15:00 from Tuesday 15:00');
+  const monday = [mtg('EV-0001', 'Weekly', '2026-11-23 10:00'), mtg('EV-0002', 'Weekly', '2026-11-30 10:00')];
+  assert.equal(asked(monday, '2026-11-18 09:59'), false);
+  assert.equal(asked(monday, '2026-11-18 10:00'), true, 'Monday 10:00 from the Wednesday before, across the weekend');
+  const daily = [mtg('EV-0001', 'Stand-up', '2026-11-20 09:00'), mtg('EV-0002', 'Stand-up', '2026-11-19 09:00')];
+  assert.equal(asked(daily, '2026-11-20 08:00'), false);
+  const allDay = ['- EV-0001 Audit {kind: meeting; start-date: 2026-11-20; organiser-email: jo@acme.com}'];
+  assert.deepEqual(['2026-11-05 23:59', '2026-11-06 00:00', '2026-11-19 23:59', '2026-11-20 00:00'].map(n => asked(allDay, n)), [false, true, true, false]);
+});
+
+test('the Inbox never asks about prep for a Focus block, a Personal Event, or a free, cancelled, declined, past, answered or prepared Meeting', () => {
+  const asked = (fields, rels = [], now = '2026-11-18 09:00') => {
+    const e = C.evParse(`- EV-0001 Supplier review {start-datetime: 2026-11-20 15:00; end-datetime: 2026-11-20 16:00; organiser-email: jo@acme.com; ${fields}}\n`).events;
+    return C.prepAsked(e[0], e, rels, now);
+  };
+  assert.equal(asked('kind: meeting'), true);
+  assert.equal(asked('kind: meeting; response: accepted'), true);
+  assert.equal(asked('kind: meeting; response: tentative'), true);
+  for (const f of ['kind: focus', 'kind: personal', 'kind: meeting; show-as: free', 'kind: meeting; status: cancelled', 'kind: meeting; response: declined', 'kind: meeting; prep: no', 'kind: meeting; prep: No'])
+    assert.equal(asked(f), false, f);
+  assert.equal(asked('kind: meeting', [], '2026-11-21 09:00'), false, 'past');
+  assert.equal(asked('kind: meeting', C.rParse('- T-0032 -> EV-0001 {kind: prepares}\n').rels), false, 'already prepared');
+  assert.equal(asked('kind: meeting', C.rParse('- EV-0001 ~ T-0032 {kind: related}\n- T-0032 -> EV-0002 {kind: prepares}\n').rels), true, 'only prepares, and only for this one');
+  const prepared = C.rParse('- T-0032 -> EV-0001 {kind: prepares}\n').rels;
+  const e = C.evParse('- EV-0001 Supplier review {kind: meeting; start-datetime: 2026-11-20 15:00; organiser-email: jo@acme.com}\n').events;
+  assert.equal(C.prepAsked(e[0], e, prepared, '2026-11-18 09:00', id => id === 'T-0033'), true, 'a prepares line whose Task no longer exists counts for nothing');
+  assert.equal(C.prepAsked(e[0], e, prepared, '2026-11-18 09:00', id => id === 'T-0032'), false, 'one whose Task exists still counts');
+});
+
+test('a PREP Focus block names the Task it books by ID, in any case, with any separator and anything after it', () => {
+  const cases = { 'PREP T-0032': 'T-0032', 'prep t-0032': 'T-0032', 'Prep: T0032': 'T-0032', 'PREP_T_32': 'T-0032', 'PREP - T-0032 slides for Jo': 'T-0032',
+    '  PREP T-0032': 'T-0032', 'PREP/T-12345': 'T-12345', 'PREP T-0032: deck': 'T-0032', 'PREP': '', 'PREP - KPI pack': '', 'PREP for the review': '', 'Prepare T-0032': '',
+    'Focus T-0032': '', 'Review T-0032': '', 'PREP T-': '', 'PREP T-0032x': '' };
+  for (const [title, id] of Object.entries(cases)) assert.equal(C.prepBlockId(title), id, title);
+});
+
+test('a prep duration reads and writes as ISO 8601, and the estimates are the five offered', () => {
+  assert.deepEqual(['PT30M', 'PT1H', 'PT2H', 'PT4H', 'PT7H30M', 'PT0M', 'P1D', 'PT90S'].map(C.durationMs), [30, 60, 120, 240, 450, 0, 1440, 1.5].map(m => m * 6e4));
+  for (const s of ['', '30m', 'PT', 'P', 'PT1.5H', 'T1H', null]) assert.equal(C.durationMs(s), null, String(s));
+  assert.deepEqual([30, 60, 90, 450, 0, 1830].map(m => C.durationOf(m * 6e4)), ['PT30M', 'PT1H', 'PT1H30M', 'PT7H30M', 'PT0M', 'PT30H30M']);
+  assert.deepEqual(C.PREP_ESTIMATES.map(e => [e.value, e.label]), [['PT30M', '30m'], ['PT1H', '1hr'], ['PT2H', '2hr'], ['PT4H', '4hr'], ['PT7H30M', '1 day']]);
+});
+
+test('a Prep task\'s booked time sums the PREP blocks that name it from its creation on, past and archived ones too, but not cancelled ones', () => {
+  const task = items('- [ ] T-0032 Prepare for review {received-datetime: 2026-11-10 12:00; prep-estimate-duration: PT4H}')[0];
+  const blocks = evs(
+    '- EV-0001 PREP T-0032 {kind: focus; start-datetime: 2026-11-11 09:00; end-datetime: 2026-11-11 10:30}',
+    '- EV-0002 prep t32 slides {kind: focus; start-datetime: 2026-11-12 14:00; end-datetime: 2026-11-12 15:00}',
+    '- EV-0003 PREP T-0032 {kind: focus; status: cancelled; start-datetime: 2026-11-13 09:00; end-datetime: 2026-11-13 12:00}',
+    '- EV-0004 PREP T-0032 {kind: focus; start-datetime: 2026-11-10 11:00; end-datetime: 2026-11-10 12:00}',
+    '- EV-0005 PREP T-0033 {kind: focus; start-datetime: 2026-11-11 09:00; end-datetime: 2026-11-11 10:00}',
+    '- EV-0006 PREP T-0032 with Jo {kind: meeting; start-datetime: 2026-11-11 13:00; end-datetime: 2026-11-11 14:00}',
+    '- EV-0007 PREP T-0032 {kind: focus; start-datetime: 2026-11-10 12:00; end-datetime: 2026-11-10 12:30}');
+  assert.equal(C.bookedOf(task, blocks), 'PT3H', 'from creation on (EV-0007 at the minute it was made), not cancelled, not another Task\'s, not a Meeting');
+  const archive = evs('- EV-0008 PREP T-0032 {kind: focus; start-datetime: 2026-11-11 16:00; end-datetime: 2026-11-11 16:30}');
+  assert.equal(C.bookedOf(task, blocks.concat(archive)), 'PT3H30M', 'one in the archive counts');
+  assert.equal(C.bookedOf(task, blocks.filter(b => b.id !== 'EV-0001')), 'PT1H30M', 'one deleted drops out');
+  assert.equal(C.bookedOf({ ...task, meta: { 'prep-estimate-duration': 'PT4H' } }, blocks), 'PT4H', 'a Task with no creation time counts every block');
+  assert.equal(C.bookedOf({ ...task, meta: { 'received-date': '2026-11-11' } }, blocks), 'PT2H30M', 'or from its day');
+  assert.equal(C.bookedOf(task, []), 'PT0M');
+  assert.equal(C.bookedOf(task, evs('- EV-0009 PREP T-0032 {kind: focus; start-date: 2026-11-16; end-date: 2026-11-17}')), 'PT15H', 'an all-day block books a day each day');
+  assert.equal(C.bookedOf(task, evs('- EV-0009 PREP T-0032 {kind: focus; start-date: 2026-11-13; end-date: 2026-11-16}')), 'PT15H', 'working days only: Friday and Monday, not the weekend');
+  assert.equal(C.bookedOf(task, evs('- EV-0009 PREP T-0032 {kind: focus; start-date: 2026-11-14; end-date: 2026-11-15}')), 'PT0M', 'a weekend books nothing');
+  assert.equal(C.bookedOf(task, evs('- EV-0009 PREP T-0032 {kind: focus; start-date: 2026-11-10}')), 'PT7H30M', 'an all-day block on the day the Task was made counts');
+  assert.equal(C.bookedOf(task, evs('- EV-0009 PREP T-0032 {kind: focus; start-date: 2026-11-09}')), 'PT0M', 'one the day before does not');
+});
+
+test('a Focus block books a Task only when that is asked for, and the line runs from the block', () => {
+  for (const [a, b] of [['EV-0010', 'T-0032'], ['T-0032', 'EV-0010']]) {
+    assert.deepEqual(C.relLine(a, b, 'books'), { line: '- EV-0010 -> T-0032 {kind: books}' });
+    assert.deepEqual(C.relLine(a, b, 'prepares'), { line: '- T-0032 -> EV-0010 {kind: prepares}' });
+    assert.deepEqual(C.relLine(a, b), { line: '- EV-0010 ~ T-0032 {kind: related}' });
+    assert.match(C.relLine(a, b, 'concerns').err, /related, prepares or books/);
+  }
+  for (const [a, b] of [['EV-0001', 'EV-0002'], ['T-0001', 'T-0002'], ['EV-0001', 'SYS-0001']]) assert.match(C.relLine(a, b, 'books').err, /books/, 'only an Event books, and only a Task');
+  assert.deepEqual(C.rParse('- EV-0010 -> T-0032 {kind: books}\n').rels.map(r => [r.a, r.op, r.b, r.type]), [['EV-0010', '->', 'T-0032', 'books']]);
+  assert.match(C.REL_HEAD.join('\n'), /\(concerns, owns, uses, prepares, books\)/);
+});
+
+test('mergeRefs moves the blocks that book a duplicate to the survivor, and keeps a booking over a related line', () => {
+  const to = lines => C.mergeRefs('rels', lines, 'T-0002', 'T-0001').lines;
+  assert.deepEqual(to(['- EV-0010 -> T-0002 {kind: books}']), ['- EV-0010 -> T-0001 {kind: books}']);
+  assert.deepEqual(to(['- EV-0010 ~ T-0001 {kind: related}', '- EV-0010 -> T-0002 {kind: books}']), ['- EV-0010 -> T-0001 {kind: books}']);
+  assert.deepEqual(to(['- EV-0010 -> T-0001 {kind: books}', '- EV-0010 ~ T-0002 {kind: related}']), ['- EV-0010 -> T-0001 {kind: books}']);
 });

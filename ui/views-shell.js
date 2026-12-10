@@ -95,11 +95,19 @@ function evBadges(ev, all) {
   return (m.response && m.response !== 'accepted' ? badge(D.model.cap(m.response)) : '') + (D.model.isMeeting(ev) && m['show-as'] === 'free' ? badge('Free') : '');
 }
 // An Event's row: no box to tick, as it is never done. On the Calendar View (o.calendar), one that is cancelled or declined is struck through.
+// a Prep task's booked time against its estimate: "1h of 2h booked"
+function bookedWords(d) { var w = D.model.durWords(d || ''); return w && w !== '0m' ? w : 'None'; }
+function prepBooked(p) { return p.done ? 'Done' : p.estimate && D.model.durWords(p.estimate) ? bookedWords(p.booked) + ' of ' + D.model.durWords(p.estimate) + ' booked' : 'No estimate yet'; }
+// On the Calendar View, a Meeting's Prep task and how much of it is booked
+function prepBadge(ev) {
+  var p = D.model.isMeeting(ev) ? D.model.prepOf(ev) : null;
+  return p ? badge('Prep ' + p.task.id + ' · ' + prepBooked(p), p.full || p.done ? 'ok' : 'info') : '';
+}
 function vEvRow(ev, o) {
   var id = ev.id, meta = projectsLine(ev, o), names = peopleOn(ev).filter(function (n) { return n !== o.hidePerson; }), sel = S.sel === id && S.panel;
   var off = o.calendar && (ev.meta.status === 'cancelled' || ev.meta.response === 'declined');
   if (names.length) meta.push(names.join(', '));
-  var badges = (S.fresh.has(id) ? badge('Updated', 'info') : '') + evBadges(ev, o.calendar) + agentBadges(id);
+  var badges = (S.fresh.has(id) ? badge('Updated', 'info') : '') + evBadges(ev, o.calendar) + (o.calendar ? prepBadge(ev) : '') + agentBadges(id);
   return '<div class="row' + (off ? ' off' : '') + (sel ? ' sel' : '') + (S.cur === id ? ' cur' : '') + '" data-k="r-' + id + '" data-row="' + id + '"><div class="lead"><span class="pip grey" aria-hidden="true"></span></div>' +
     '<div class="body"><button type="button" class="t" data-act="open" data-id="' + id + '"' + (sel ? ' aria-current="true"' : '') + '>' + typeIc(ev) + (o.timeFirst ? '<span class="tm">' + esc(D.model.evTimes(ev)) + '</span>' : '') + esc(ev.title) + '</button>' +
     (meta.length ? '<div class="meta">' + esc(meta.join(' · ')) + '</div>' : '') + (D.model.firstLine(ev) ? '<div class="sum">' + esc(D.model.clip(D.model.firstLine(ev), 140)) + '</div>' : '') + '</div>' +
@@ -154,6 +162,10 @@ var REASONS = ['Not actionable', 'Already handled', 'Duplicate', 'Not mine'];
 function doneBtn(i, cls) { return bt(i.meta.type === 'fyi' ? 'Acknowledge' : 'Done', 'done-now', { id: i.id, cls: cls, attrs: D.model.whereOf(i.id) === 'inbox' ? ' title="Accept and mark done"' : '' }); }
 var SNOOZE = [[1, '+1 day'], [3, '+3 days'], [7, '+1 week'], [28, '+4 weeks']];
 function vSnooze(id) { return '<div class="seg" data-k="seg-snooze" role="group" aria-label="Snooze ' + id + ' from today">' + SNOOZE.map(function (x) { return '<button type="button" data-act="snooze" data-id="' + id + '" data-v="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>'; }
+// the five estimates a Prep task can start with, each making it at once
+function vPrepEstimates(id, label) {
+  return '<div class="seg" data-k="seg-prep" role="group" aria-label="' + esc(label) + '">' + PREP_ESTIMATES.map(function (e) { return '<button type="button" data-act="prep-est" data-id="' + id + '" data-v="' + e.value + '">' + esc(e.label) + '</button>'; }).join('') + '</div>';
+}
 function vReasons(id) {
   if (S.dupFor === id) return '<div class="box" data-k="reasons-dup" style="margin-top:8px"><label class="h3" for="f-dupq" style="margin:0">Which item does ' + id + ' duplicate?</label>' +
     '<div class="hint">It is merged into the item you pick, which keeps its own ID and gains everything ' + id + ' holds.</div>' +
@@ -346,7 +358,7 @@ function page() { return S.ready && S.m ? vApp() : vGate(); }
 
 D.views = {
   page: page, esc: esc, badge: badge, slug: slug, dv: dv, bt: bt, lk: lk, opts: opts, pressed: pressed, ic: ic,
-  linkA: linkA, typeIc: typeIc, projectsLine: projectsLine, vRow: vRow, doneBtn: doneBtn, vSnooze: vSnooze, vReasons: vReasons, vSec: vSec, rowsOf: rowsOf,
+  linkA: linkA, typeIc: typeIc, projectsLine: projectsLine, vRow: vRow, doneBtn: doneBtn, vSnooze: vSnooze, vPrepEstimates: vPrepEstimates, prepBooked: prepBooked, bookedWords: bookedWords, vReasons: vReasons, vSec: vSec, rowsOf: rowsOf,
   navName: navName, viewFor: viewFor
 };
 })();

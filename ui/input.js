@@ -231,6 +231,17 @@ function ackMeeting(id, onCard) {
   D.ops.ackMeetings([id]);
   D.render.focusLater(!onCard ? '#panel-top' : next ? '.main [data-k="ack-' + next + '"] [data-act="cmt-ack"]' : '#page-title');
 }
+// A prep answer takes its question away, so the focus moves on to the next question, or else the nearest row, or else the title; one
+// given on the Meeting's panel stays in the panel.
+function prepAnswered(el, id, answer) {
+  var qs = D.model.prepQuestions().map(function (e) { return e.id; }), k = qs.indexOf(id), next = k < 0 ? null : qs[k + 1] || qs[k - 1];
+  var nb = rowIds().filter(function (r) { return r !== id; }), at = rowIds().indexOf(id), row = nb.length ? nb[Math.min(Math.max(at, 0), nb.length - 1)] : null;
+  var onPanel = !!(el.closest && el.closest('.panel'));
+  S.prepFor = null;
+  answer();
+  D.render.focusLater(onPanel ? '#panel-top' : next ? prepOpenSel(next) : row ? '.main [data-row="' + row + '"] .t' : '#page-title');
+}
+function prepOpenSel(id) { return '.main [data-k="prep-' + id + '"] [data-act="prep-open"]'; }
 function nextInbox(id) { var l = D.model.inboxList(), k = l.map(function (x) { return x.id; }).indexOf(id), rest = l.filter(function (x) { return x.id !== id; }); return rest.length ? rest[Math.min(Math.max(k, 0), rest.length - 1)].id : null; }
 function afterTriage(id, nextSel) {
   if (S.view === 'inbox') {
@@ -473,6 +484,10 @@ var ACT = {
   snooze: function (el) { D.ops.snoozeItem(did(el), +dvv(el)); },
   'snooze-open': function (el) { var id = did(el); S.snoozeFor = S.snoozeFor === id ? null : id; if (S.snoozeFor) D.render.focusLater('.main [data-row="' + id + '"] .reasons button'); else D.render.render(); },
   'snooze-cancel': function () { S.snoozeFor = null; D.render.render(); },
+  'prep-open': function (el) { var id = did(el); S.prepFor = S.prepFor === id ? null : id; if (S.prepFor) D.render.focusLater('.main [data-k="prep-' + id + '"] .reasons .seg button'); else D.render.render(); },
+  'prep-cancel': function () { var id = S.prepFor; S.prepFor = null; if (id) D.render.focusLater(prepOpenSel(id)); else D.render.render(); },
+  'prep-est': function (el) { var id = did(el), v = dvv(el); prepAnswered(el, id, function () { D.ops.prepRequired(id, v); }); },
+  'prep-no': function (el) { var id = did(el); prepAnswered(el, id, function () { D.ops.prepNo(id); }); },
   'dismiss-open': function (el) { var id = did(el), at = el.closest('.panel') ? 'panel' : 'row'; S.dupFor = null; if (S.dismissFor === id && S.dismissAt === at) { S.dismissFor = null; D.render.render(); return; } S.dismissFor = id; S.dismissAt = at; D.render.focusLater(at === 'panel' ? '.panel .reasons .chipbtn' : '.main [data-row="' + id + '"] .reasons .chipbtn'); },
   'dismiss-cancel': function () { S.dismissFor = null; S.dupFor = null; D.render.render(); },
   'dup-pick': function (el) { if (S.dupFor) mergeItems(dvv(el), S.dupFor); },
@@ -656,6 +671,7 @@ var CH = {
   'due-time': function (el) { var id = did(el), i = D.model.item(id); if (!i) return; var d = i.meta['due-date'] || ''; if (!D.model.isDay(d)) { if (!el.value) return; d = D.model.todayStr(); } D.ops.setItemDue(id, d, el.value); },
   urg: function (el) { D.ops.patch(did(el), { urgency: el.value }); },
   p: function (el) { D.ops.patch(did(el), { priority: el.value }); },
+  'prep-est': function (el) { D.ops.prepEstimate(did(el), el.value); },
   ty: function (el) { var p = { type: el.value }, i = D.model.item(did(el)); if (i && !D.model.isDay(dueOf(i.meta))) { if (el.value === 'fyi') p.urgency = 'fyi'; else if (i.meta.urgency === 'fyi') p.urgency = 'this week'; } D.ops.patch(did(el), p); },
   'waiting-on': function (el) { waitingOnFrom(el); },
   name: function (el) { addNamesFrom(el); },
@@ -869,6 +885,7 @@ function handleEsc(ev) {
     return;
   }
   if (S.dismissFor) { S.dismissFor = null; D.render.render(); return; }
+  if (S.prepFor) { var p = S.prepFor; S.prepFor = null; D.render.focusLater(prepOpenSel(p)); return; }
   if (S.confirm) { S.confirm = null; D.render.render(); return; }
   if (S.editAsk) { S.editAsk = null; D.render.render(); return; }
   if (S.adding) { S.adding = null; D.render.render(); return; }

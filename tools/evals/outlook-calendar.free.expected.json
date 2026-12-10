@@ -14,12 +14,12 @@
     {
       "eval": "E26",
       "event": "AAMkAGI-imogen-oliver-1013",
-      "result": "EV-0003 has show-as: free and response: accepted. No prep or invite proposal for it."
+      "result": "EV-0003 has show-as: free and response: accepted. No invite proposal for it."
     },
     {
       "eval": "E26",
       "event": "AAMkAGI-lunch-learn-1014",
-      "result": "Meeting EV-0012 with show-as: free, response: not responded and no acknowledged field: it doesn't wait in the Inbox. The report lists it as added. No prep or invite proposal for it, and nothing in IGNORED.md."
+      "result": "Meeting EV-0012 with show-as: free, response: not responded and no acknowledged field: it doesn't wait in the Inbox. The report lists it as added. No invite proposal for it, and nothing in IGNORED.md."
     },
     {
       "eval": "E26",
@@ -39,7 +39,7 @@
     {
       "eval": "-",
       "event": "AAMkAGI-company-update-1105, AAMkAGI-focus-1104, AAMkAGI-dentist-1106",
-      "result": "EV-0009 to EV-0011: unchanged. EV-0011 is a Personal Event, and the run names it nowhere."
+      "result": "EV-0009 to EV-0011: unchanged. EV-0010, \"PREP T-0032\", still books its two hours to T-0032: its books line stays and T-0032 keeps prep-booked-duration: PT2H. EV-0011 is a Personal Event, and the run names it nowhere."
     },
     {
       "eval": "-",

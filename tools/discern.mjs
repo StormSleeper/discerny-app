@@ -69,7 +69,8 @@ function loadCore() {
     'pSerItem', 'commentsOf', 'CHANGE_FIELDS', 'fieldChange', 'priorityPaused', 'dueOf', 'setDue', 'ignoredOf', 'ignoredLine', 'addHistory', 'parseToml', 'readSettings', 'SETTINGS_FILE',
     'INTERACTIONS_FILE', 'INTER_HEAD', 'PROPOSAL_INTERACTIONS', 'addInteractions', 'checkInteractions', 'creditById', 'creditByName', 'ITEM_PEOPLE', 'NO_PERSON', 'namesIn', 'peopleOn', 'contactsOf', 'addedNames', 'union', 'linkedEvents',
     'INTER_KINDS', 'interactionsOf', 'interactionScores', 'scoreExplanation', 'scoreable', 'priorityIds', 'priorityStatus', 'tenths', 'realDay',
-    'evParse', 'evSerItem', 'evNextId', 'evStart', 'evEnd', 'evLastDay', 'evKind', 'fmtEId', 'EV_KINDS', 'EV_STATUS', 'EV_RESPONSES', 'CALENDAR_FIELDS', 'CAL_HEAD', 'CAL_ARCHIVE_HEAD'];
+    'evParse', 'evSerItem', 'evNextId', 'evStart', 'evEnd', 'evLastDay', 'evKind', 'fmtEId', 'EV_KINDS', 'EV_STATUS', 'EV_RESPONSES', 'CALENDAR_FIELDS', 'CAL_HEAD', 'CAL_ARCHIVE_HEAD',
+    'receivedOf', 'rParse', 'REL_HEAD', 'isWorkday', 'workdaysFrom', 'repeatOf', 'prepAsked', 'prepBlockId', 'durationMs', 'durationOf', 'bookedOf', 'PREP_ESTIMATES', 'EV_ORDER', 'META_ORDER'];
   const ret = '{' + names.map(n => `${n}: typeof ${n} === 'undefined' ? undefined : ${n}`).join(', ') + '}';
   try { return new Function(`'use strict';\n${fs.readFileSync(p, 'utf8')}\n;return ${ret};`)(); }
   catch (e) { fail(`ui/core.js did not load: ${e.message}`); }
@@ -196,10 +197,9 @@ function nowDate() {
 }
 function iso(d) { return new Date(d).toISOString().replace(/\.\d{3}Z$/, 'Z'); }
 function parseDuration(s) {
-  const m = /^P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/.exec(String(s || '').trim());
-  if (!m) fail(`${s} is not an ISO 8601 duration such as PT2H or P1D`);
-  const [, w, d, h, mi, se] = m.map(x => +x || 0);
-  return (((w * 7 + d) * 24 + h) * 60 + mi) * 6e4 + se * 1e3;
+  const ms = C.durationMs(s);
+  if (ms === null) fail(`${s} is not an ISO 8601 duration such as PT2H or P1D`);
+  return ms;
 }
 const WINDOWS_ZONES = {
   'UTC': 'UTC', 'Coordinated Universal Time': 'UTC', 'GMT Standard Time': 'Europe/London',
@@ -1052,6 +1052,7 @@ CMD.propose = function () {
       const [a, b] = listOf(r.ids);
       if (!a || !b || listOf(r.ids).length !== 2) { e('ids must name the two ends, such as ["T-0007", "T-0032"]'); return; }
       [a, b].forEach(x => { if (!exists(x)) e(`${x} is not in the folder: add a new item first, then propose its Relationship with the ID add gave it`); });
+      if (r.kind === 'books') { e('books is written by the calendar Run, from a PREP block in the calendar, and never proposed: leave kind out, so the two are related'); return; }
       const rl = C.relLine(a, b, r.kind);
       if (rl.err) { e(rl.err + ([a, b].some(x => /^(T|EV)-/.test(x)) && [a, b].some(x => /^P-/.test(x)) ? ' Propose it with "change": "involved", "item" and "person".' : '')); return; }
       const kind = C.REL_RE.exec(rl.line)[4], ev = [a, b].find(x => evs.has(x));
@@ -1242,7 +1243,9 @@ CMD.events = function () {
   const keys = ev => C.getSub(ev, 'feed-key').map(s => s.v.trim()), calids = calidsOf;
   const here = cal.entries.map(e => e.ev), added = [], returned = new Set(), seen = new Set();
   let next = C.evNextId(C.evParse(read(CALENDAR_FILE)), C.evParse(read(CALENDAR_ARCHIVE)));
-  const res = { added: [], moved: [], cancelled: [], back: [], gone: [], to_read: [], changed: 0, unchanged: 0, excluded: 0, personal: { added: 0, changed: 0, gone: 0 } };
+  const res = { added: [], moved: [], cancelled: [], back: [], gone: [], to_read: [], changed: 0, unchanged: 0, excluded: 0, personal: { added: 0, changed: 0, gone: 0 },
+    booked: [], prep_due: [], prep_unmatched: [] };
+  const moves = []; // the Meetings that moved, { ev, from, to }, whose Prep tasks' due may follow
 
   const free = ev => ev.meta['show-as'] === 'free', isMeeting = ev => ev.meta.kind === 'meeting';
   // News from the calendar is a Comment, for the user to acknowledge on a Meeting that isn't free.
@@ -1281,6 +1284,10 @@ CMD.events = function () {
     // a row that says nothing of who is in it can't change an Event's kind
     const kindOf = x => x && !['organizer', 'is-organizer', 'attendees'].some(k => k in row) ? x.meta.kind : C.evKind({ ...row, subject: title }, own);
     const organises = row['is-organizer'] === true || (row['is-organizer'] !== false && own.includes(String(row.organizer || '').trim().toLowerCase()));
+    // The organiser's address, which the calendar owns: the user's own when they organise it, and none to write when the row doesn't say.
+    const organiser = row['is-organizer'] === true && own.length && !own.includes(String(row.organizer || '').trim().toLowerCase()) ? own[0]
+      : 'organizer' in row ? String(row.organizer || '').trim().toLowerCase() : null;
+    const setOrganiser = ev => { if (organiser !== null) setOrDrop(ev.meta, 'organiser-email', organiser); };
 
     // One in the archive comes back when it has moved to a later date; any other there is left as it is.
     if (!ev) {
@@ -1301,6 +1308,7 @@ CMD.events = function () {
         ev.meta.acknowledged = 'no';
       }
       if (row['show-as'] === 'free') ev.meta['show-as'] = 'free';
+      setOrganiser(ev);
       ev.meta.feed = name;
       settle(ev);
       ev.subs.push({ k: 'origin', v: kind === 'meeting' ? `Calendar "${title}" organised by ${row['organizer-name'] || (p && p.name) || row.organizer || (organises && u ? u.name : 'unknown')}` : 'Calendar' });
@@ -1324,6 +1332,7 @@ CMD.events = function () {
       addKeys(ev, key);
       if (kind === 'meeting') setOrDrop(x, 'response', organises ? 'accepted' : row.response || x.response); else delete x.response;
       if (row['show-as'] !== undefined) setOrDrop(x, 'show-as', row['show-as'] === 'free' ? 'free' : '');
+      setOrganiser(ev);
       const isNew = kind === 'meeting' && was.kind !== 'meeting';
       if (isNew) { x.acknowledged = 'no'; into = 'added'; }
       // One that came with a date alone, before any calendar held it, is only given its time.
@@ -1337,8 +1346,9 @@ CMD.events = function () {
         else { tell(ev, 'Back in your calendar.', undefined, isNew); into = into || 'back'; }
       }
       if (moved && !timed) {
-        C.CALENDAR_FIELDS.forEach(k => { if ((old[k] || '') !== (x[k] || '')) tell(ev, 'Moved in the calendar.', { changed: k, from: old[k] || '', to: x[k] || '' }, isNew); });
+        C.CALENDAR_FIELDS.filter(k => k.startsWith('start')).forEach(k => { if ((old[k] || '') !== (x[k] || '')) tell(ev, 'Moved in the calendar.', { changed: k, from: old[k] || '', to: x[k] || '' }, isNew); });
         into = into || 'moved';
+        if (kind === 'meeting') moves.push({ ev, from: was.start, to: start });
       }
       settle(ev);
     }
@@ -1373,8 +1383,70 @@ CMD.events = function () {
   }
   saveCalendar(cal, { add: added.flatMap(ev => C.evSerItem(ev).split('\n')) });
   if (returned.size) saveCalendar(arc, { drop: returned });
+  Object.assign(res, keepPrep([...here, ...arc.entries.filter(e => !returned.has(e)).map(e => e.ev)], seen, moves));
   out(res);
 };
+
+// A calendar Run keeps the Prep tasks in step, silently, with no Proposal and no Comment. A Prep task is an open Task in TASKS.md with a
+// prep-estimate-duration; a done one is left alone. Its prep-booked-duration is the time of the Focus blocks titled PREP then its ID, in both
+// calendar files, as C.bookedOf counts it, and each of those blocks books it with an `EV -> T {kind: books}` line, which the Run alone writes:
+// one for a block that no longer counts goes, and one the user deleted comes back. Its due follows its Meeting's move while it is still
+// the Meeting's old start. What this Run read of a PREP block that books nothing, as it names no open Task with an estimate, is reported.
+// Once a Prep task is done, it gets no new books line, and those it has stay while their blocks still name it.
+function keepPrep(evs, seen, moves) {
+  const res = { booked: [], prep_due: [], prep_unmatched: [] };
+  const t = read('TASKS.md'), eol = eolOf(t), lines = t.split(/\r?\n/), open = new Map(), done = new Set(C.parse(read('DONE.md')).items.map(it => it.id));
+  lines.forEach((l, at) => {
+    const it = /^- \[[ x]\] T-\d+ /.test(l) && C.parse(l).items[0];
+    if (it) { if (it.done) done.add(it.id); else open.set(it.id, { it, at }); }
+  });
+  const prepTask = id => { const o = open.get(id); return o && C.durationMs(o.it.meta['prep-estimate-duration']) !== null ? o.it : null; };
+  const changed = new Set();
+  // the Prep tasks that prepare a moved Meeting
+  const rels = C.rParse(read('RELATIONSHIPS.md')).rels;
+  moves.forEach(({ ev, from, to }) => rels.filter(r => r.type === 'prepares' && r.b === ev.id).forEach(r => {
+    const it = prepTask(r.a);
+    if (!it || C.dueOf(it.meta) !== from) return;
+    C.setDue(it.meta, to); changed.add(it.id);
+    res.prep_due.push({ id: it.id, event: ev.id, from, to });
+  }));
+  // the blocks, each with the Prep task it books
+  const want = new Map(), keepDone = new Map();
+  evs.forEach(ev => {
+    const id = C.prepBlockId(ev.title);
+    if (!id || ev.meta.kind !== 'focus' || ev.meta.status === 'cancelled') return;
+    const it = prepTask(id);
+    if (it) { if (C.evStart(ev) >= C.receivedOf(it.meta)) want.set(ev.id, id); return; }
+    if (done.has(id)) keepDone.set(ev.id, id);
+    if (seen.has(ev)) res.prep_unmatched.push({ event: ev.id, title: ev.title, why: done.has(id) ? 'done' : open.has(id) ? 'no estimate' : 'unknown' });
+  });
+  res.prep_unmatched.sort((a, b) => a.event.localeCompare(b.event));
+  open.forEach(({ it }) => {
+    if (!prepTask(it.id)) return;
+    const was = it.meta['prep-booked-duration'] || '', now = C.bookedOf(it, evs);
+    if (C.durationMs(was || 'PT0M') === C.durationMs(now)) return;
+    it.meta['prep-booked-duration'] = now; changed.add(it.id);
+    res.booked.push({ id: it.id, from: was || 'PT0M', to: now });
+  });
+  if (changed.size) {
+    changed.forEach(id => { const o = open.get(id); lines[o.at] = C.serItem({ ...o.it, subs: [] }); });
+    write('TASKS.md', lines.join(eol));
+  }
+  // RELATIONSHIPS.md: the books lines as they should be. A related line between a block and the Task it books gives way to the books line.
+  const rt = read('RELATIONSHIPS.md'), rl = rt ? rt.split(/\r?\n/) : [...C.REL_HEAD], had = new Set(), other = new Set();
+  const kept = rl.filter(l => {
+    const m = C.REL_RE.exec(l); if (!m) return true;
+    const kind = m[4].trim(), [ev, task] = /^EV-/.test(m[1]) ? [m[1], m[3]] : [m[3], m[1]];
+    if (kind === 'books') { if ((want.get(ev) || keepDone.get(ev)) !== task || had.has(ev)) return false; had.add(ev); return true; }
+    if (want.get(ev) === task) { if (kind === 'related') return false; other.add(ev); }
+    return true;
+  });
+  const add = [...want].filter(([ev]) => !had.has(ev) && !other.has(ev)).sort((a, b) => a[0].localeCompare(b[0])).map(([ev, task]) => C.relLine(ev, task, 'books').line);
+  if (kept.length === rl.length && !add.length) return res;
+  let end = kept.length; while (end > 0 && !kept[end - 1].trim()) end--;
+  write('RELATIONSHIPS.md', [...kept.slice(0, end), ...add, ...kept.slice(end)].join(rt ? eolOf(rt) : '\n') + (kept.length > end ? '' : rt ? eolOf(rt) : '\n'));
+  return res;
+}
 CMD.meetings = () => fail('discern meetings is now discern events <feed>, which takes every event the calendar gave, not only the Meetings');
 
 CMD.ignore = function () {
@@ -1504,7 +1576,7 @@ const OLD_SHAPES = {
   'ASK-AGENT-LOG.md': [/^- (actioned )?\d{4}-\d{2}-\d{2} \d{2}:\d{2} \| /, '- <ID> {requested-datetime: …; actioned-datetime: …}, with request: and result: sub-lines'],
 };
 CMD.check = function () {
-  const errors = [], warnings = [];
+  const errors = [], warnings = [], PREP_DURATIONS = ['prep-estimate-duration', 'prep-booked-duration'];
   const files = ['TASKS.md', 'INBOX.md', 'DONE.md', 'PEOPLE.md', 'PROJECTS.md', 'SYSTEMS.md', 'FEEDS.md', C.INTERACTIONS_FILE, CALENDAR_FILE, CALENDAR_ARCHIVE];
   files.forEach(f => { if (fs.existsSync(fp(f)) && !read(f).trim()) errors.push(`${f} is empty`); });
   const sets = { 'TASKS.md': C.parse(read('TASKS.md')), 'INBOX.md': C.parse(read('INBOX.md')), 'DONE.md': C.parse(read('DONE.md')) };
@@ -1523,6 +1595,11 @@ CMD.check = function () {
     oneOf(where, it.meta, 'status', ['waiting', 'in progress']);
     oneOf(where, it.meta, 'interaction', C.PROPOSAL_INTERACTIONS);
     if (it.meta['due-time'] && !it.meta['due-date']) warnings.push(`${where}: due-time goes only beside a due-date`);
+    // a Prep task's two durations; the Event's fields don't belong here
+    if (it.meta['organiser-email'] !== undefined) warnings.push(`${where}: organiser-email goes only on an Event`);
+    if (it.meta.prep !== undefined) warnings.push(`${where}: prep goes only on a Meeting`);
+    PREP_DURATIONS.forEach(k => { if (it.meta[k] !== undefined && C.durationMs(it.meta[k]) === null) errors.push(`${where}: ${k} "${it.meta[k]}" is not an ISO 8601 duration: write one such as PT30M, PT2H or PT7H30M`); });
+    if (it.meta['prep-booked-duration'] !== undefined && it.meta['prep-estimate-duration'] === undefined) warnings.push(`${where}: prep-booked-duration without a prep-estimate-duration: only a Prep task has time booked`);
     subLines(f, it.id, it);
     C.getSub(it, 'feed-key').forEach(s => { if (!/^[a-z][a-z0-9-]*\|./i.test(s.v.trim())) errors.push(`${where}: feed key "${s.v}" has no scheme`); });
   }));
@@ -1534,6 +1611,10 @@ CMD.check = function () {
     else events.set(ev.id, { f, kind: x.kind });
     [['kind', C.EV_KINDS], ['status', C.EV_STATUS]].forEach(([k, allowed]) => { if (!x[k]) errors.push(`${where} has no ${k}: give one of ${allowed.join(', ')}`); else oneOf(where, x, k, allowed); });
     oneOf(where, x, 'response', C.EV_RESPONSES); oneOf(where, x, 'show-as', ['free']); oneOf(where, x, 'acknowledged', ['no']);
+    // the organiser's address, never quoted, as it may be a Personal Event's; a No to prep, only on a Meeting; an Item's fields
+    if (x['organiser-email'] !== undefined && !EMAIL.test(x['organiser-email'])) warnings.push(`${where}: organiser-email is not an email address`);
+    if (x.prep !== undefined) { if (x.kind !== 'meeting') warnings.push(`${where}: prep goes only on a Meeting`); else oneOf(where, x, 'prep', ['no']); }
+    PREP_DURATIONS.forEach(k => { if (x[k] !== undefined) warnings.push(`${where}: ${k} goes only on an Item`); });
     const timed = x['start-datetime'] !== undefined;
     if (!C.evStart(ev)) errors.push(`${where} has no start-datetime or start-date`);
     else if (timed && x['start-date'] !== undefined) errors.push(`${where} has both start-datetime and start-date: an all-day event has only start-date`);
@@ -1603,7 +1684,15 @@ CMD.check = function () {
     const ev = [a, b].find(id => events.has(id)), r = ev && C.relLine(a, b, kind);
     if (!ev || a === b) return '';
     if (r.err) return r.err;
+    if (kind === 'books' && events.get(ev).kind !== 'focus') return `${ev} is not a Focus block, and only a Focus block books time.`;
     return kind === 'prepares' && events.get(ev).kind !== 'meeting' ? `${ev} is not a meeting, and only a meeting is prepared for.` : '';
+  };
+  // what is wrong with a books line, which the calendar Run writes: one at most from each Focus block, to an open or done task
+  const booking = new Set(), booksWrong = (a, way, b) => {
+    if (!(way === '->' && /^EV-/.test(a) && /^T-/.test(b))) return 'books goes from a Focus block to a task, EV-#### -> T-####';
+    if (seen[b] === 'INBOX.md') return `${b} is in INBOX.md: only a task in TASKS.md or DONE.md is booked`;
+    if (booking.has(a)) return `${a} books more than one task`;
+    booking.add(a); return '';
   };
   const rels = new Set();
   read('RELATIONSHIPS.md').replace(/\r/g, '').split('\n').forEach(l => {
@@ -1611,7 +1700,7 @@ CMD.check = function () {
     [m[1], m[3]].forEach(id => { if (!exists(id)) errors.push(`RELATIONSHIPS.md: ${id} does not exist (${l.trim()})`); });
     if (m[4] === 'involves') errors.push(`RELATIONSHIPS.md: "${l.trim()}" is a kind of an older Format, which is not read: run discern upgrade, or name the person in the Item's people-involved`);
     if (m[1] === m[3]) errors.push(`RELATIONSHIPS.md: self-link ${l.trim()}`);
-    const wrong = eventRel(m[1], m[3], m[4]) || (m[4] === 'prepares' && !(/^T-/.test(m[1]) && /^EV-/.test(m[3])) ? 'prepares goes from a task to a meeting, T-#### -> EV-####' : '');
+    const wrong = eventRel(m[1], m[3], m[4]) || (m[4] === 'prepares' && !(/^T-/.test(m[1]) && /^EV-/.test(m[3])) ? 'prepares goes from a task to a meeting, T-#### -> EV-####' : '') || (m[4] === 'books' ? booksWrong(m[1], m[2], m[3]) : '');
     if (wrong) errors.push(`RELATIONSHIPS.md: ${l.trim()}: ${wrong}`);
     // a pair has one at most, whatever its kind
     const k = [m[1], m[3]].sort().join('~');
@@ -1622,7 +1711,7 @@ CMD.check = function () {
     if (!c.type) warnings.push(`INBOX.md ${C.CHANGES_HEAD}: unrecognised line "${c.line.slice(0, 60)}"`);
     else if (c.type === 'relationship') {
       [c.a, c.b].forEach(id => { if (!exists(id)) warnings.push(`INBOX.md: the Relationship proposed in "${c.text}" names ${id}, which does not exist`); });
-      const wrong = eventRel(c.a, c.b, c.fields.kind);
+      const wrong = c.fields.kind === 'books' ? 'books is written by the calendar Run, never proposed' : eventRel(c.a, c.b, c.fields.kind);
       if (wrong) warnings.push(`INBOX.md: "${c.text}" can't be accepted: ${wrong}`);
     }
     else if (c.type === 'involved') {

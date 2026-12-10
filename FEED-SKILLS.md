@@ -41,7 +41,7 @@ A feed skill reads one feed (a mailbox, Teams chat, a calendar, an export) and p
 |---|---|---|
 | `mail` | `subject`, `when`, optional `meeting-date`; for an invitation or a reply to one, `invite` and its facts (`asks`, `new-time`, `invited`, `meeting-start`; the mail skill says what each means) | Normalised subject. Exact wins; otherwise containment when the shorter string has 15+ characters; several hits are `ambiguous`. Invitations and their replies are dropped, except a reply the user has to answer, which is `reply` |
 | `teams` | `chat`, `message`, `when` | Exact on chat and message. A whole-chat feed key (`teams\|<chat>\|*`) makes it `related` on an item, `ignored` in `IGNORED.md` |
-| `cal` | `subject`, `date` or `start` (`{dateTime, timeZone}`), and `suffix`, such as `prep` or `transcript-1`: it is for something about an event, and the events themselves go to `discern events` | Exact on local date, subject and suffix |
+| `cal` | `subject`, `date` or `start` (`{dateTime, timeZone}`), and `suffix`, such as `invite` or `transcript-1`: it is for something about an event, and the events themselves go to `discern events` | Exact on local date, subject and suffix |
 
 A feed key in `IGNORED.md` makes a candidate `ignored`, and one in `DISMISSED.md` makes it `dismissed`: the user dismissed that message, so its action is `drop`. Each result has `key`, `outcome`, `ids` (the items and Meetings it matched), `action`, and `refs` (feed keys) to write. `who` is the sender on an inbound candidate and the recipient on an ask, when they are in `PEOPLE.md` (`null` when not). An inbound `mail` or `teams` candidate from one of the user's own addresses comes back `from_user: true` with the action `drop`; a `cal` candidate never does, since the user organising an event doesn't make it theirs to ignore. `notice`, `to` and `newRef` appear where they apply, and a `reply` result has the `title`, `due-date` and `due-time` of its Task, whose `raised-by` is its `who`: due a day after the mail was received, a Saturday or Sunday moved to the Monday at the same time, and never after the Meeting starts. Every event in `CALENDAR.md` and `CALENDAR-ARCHIVE.md` carries a `cal` feed key of its date and title, so a message with its `meeting-date` finds the Meeting it is about. One whose Meeting is in the archive is `archived`. Focus blocks and Personal Events never match.
 
@@ -49,7 +49,7 @@ A feed key in `IGNORED.md` makes a candidate `ignored`, and one in `DISMISSED.md
 
 `CALENDAR.md` mirrors the calendar (`AGENTS.md`, "Event format"). Send every event the Run read to `discern events <feed>`. It works out which are Meetings, Focus blocks and Personal Events, adds the new ones that `exclude-subject` doesn't keep out, and keeps the time, title, status and response of those it has in step, so a second run changes nothing. `exclude-subject` keeps out new events only: one already in `CALENDAR.md` is kept in step like any other until it is archived.
 
-**Rows.** `event-id` is required. A full row also has `subject`, `start` and `end` (each `{dateTime, timeZone}`, as the calendar gives it), `all-day`, `show-as`, `cancelled`, `is-organizer`, `organizer` (address), `organizer-name`, `attendees` (a list of addresses), `web-link`, and `response` (`accepted`, `tentative`, `declined` or `not responded`) when the event has been read. A row of `event-id` alone, or with `response`, means the event was sent in full earlier in this Run.
+**Rows.** `event-id` is required. A full row also has `subject`, `start` and `end` (each `{dateTime, timeZone}`, as the calendar gives it), `all-day`, `show-as`, `cancelled`, `is-organizer`, `organizer` (address), `organizer-name`, `attendees` (a list of addresses), `web-link`, and `response` (`accepted`, `tentative`, `declined` or `not responded`) when the event has been read. A row of `event-id` alone, or with `response`, means the event was sent in full earlier in this Run. `organizer`, lower-cased, becomes the Event's `organiser-email`, or the user's own address when `is-organizer` is true; it is how the UI tells a repeating Meeting from a one-off, so send both on every full row.
 
 **The last call.** An event of this feed that starts in the window and wasn't sent has gone from the calendar, but the helper can only tell when it knows the whole window was read. So send the full rows first, at most 20 to a call. When every page of the window was read, end with one call that has `--whole-window` and a bare `{"event-id"}` row for each event sent before it, however many there are. Leave `--whole-window` out of the Run when any page is unread, or when that call would pass 30,000 characters.
 
@@ -64,6 +64,9 @@ A feed key in `IGNORED.md` makes a candidate `ignored`, and one in `DISMISSED.md
 | `back` | Cancelled events that are on again | "Back in your calendar." |
 | `to_read` | Meetings in the next 3 days whose response was never read, soonest first, then those last read as `not responded`. Read them, within the read budget, and send each one's `response` | |
 | `personal` | Counts only, of Personal Events added, changed and gone | Nothing |
+| `booked` | Prep tasks whose booked time changed, `{id, from, to}`. A Focus block titled `PREP` then a task ID (`PREP T-0032 slides`, any case and separator) books its length to that task, if it is open, has a `prep-estimate-duration` and was received by the block's start; the Run writes the task's `prep-booked-duration` and a `books` Relationship from the block | The booked time on the task and its Meeting |
+| `prep_due` | Prep tasks whose due date followed their Meeting's move, `{id, event, from, to}`: only one still due at the old start | The new due date |
+| `prep_unmatched` | PREP blocks sent this Run that book nothing, `{event, title, why}`: `unknown` (no open task has that ID), `done` or `no estimate` | Nothing, until the block or the task is fixed |
 
 The Comments are by `calendar`, and only a Meeting's wait in the Inbox. A new Meeting that the user declined doesn't wait there, but news that it has moved or been cancelled does. Nothing about a Meeting that is `show-as: free` ever waits: `discern comment --to-acknowledge` and `discern change` write the Comment on it with nothing to acknowledge, so it counts for no one, and one that turns free no longer has anything waiting.
 
@@ -82,7 +85,7 @@ The Comments are by `calendar`, and only a Meeting's wait in the Inbox. A new Me
 - **FYI**: copied or informed, nothing asked: `type: fyi`, `urgency: fyi`, `priority: low`; `type: process` for a lasting how-to.
 - **Waiting for**: the user asked and nobody replied. "Waiting: <what> from <person>", `status: waiting`, `waiting-on` and `people-involved` that person, `urgency: soon` if over 5 days old or it had a due date, else `later` (this replaces the urgency rule below); `priority: medium` or `low`. The UI's Waiting on view shows how long it has waited, so the description needn't say. An action someone else agreed to in a meeting is written the same way.
 - **Commitment**: the user promised something. The promised next action, `priority: medium`, `due-date` if they gave a date. A promise to attend or hold a meeting is a task too: only the calendar makes a Meeting.
-- **Derived**: made from a schedule ("Prepare for …", "Respond to invite: …"); `derived: true`; `due-date` and `due-time` are the start; prep `priority: medium`, invite replies `priority: low`.
+- **Derived**: made from a schedule ("Respond to invite: …"); `derived: true`; `due-date` and `due-time` are the start; `priority: low`. Whether a Meeting needs prep is never a feed skill's to decide: the UI asks the user, who makes the Prep task there.
 - **Noise**: newsletters, and notices or automated messages that ask nothing of the user: `discern ignore` with a reason, at the grain the skill names (a thread, an event; some skills log none). `discern ignore` takes `[{"feed-key", "reason"}]`, plus `"container": true` for a whole chat or thread.
 - **Out of scope**: personal, religious or social messages (a horizon feed keeps every event: see above). Never named in a report, a file or anything else you tell the user, including notes on what you filtered: count it under "out of scope" only; may be ignored with the reason "personal". Exclude rules are the user's to add.
 - **Unsure** whether it's noise: capture it. A wrong ignore is invisible; a wrong proposal costs the user one Dismiss.
@@ -105,13 +108,13 @@ The Comments are by `calendar`, and only a Meeting's wait in the Inbox. A new Me
 | Inbound mail, a Teams message or mention, a reply to an invite | `message` |
 | A sent-mail ask, a Teams ask, the user's own commitment | `reply` |
 | A transcript's action item | `linked` |
-| A prep item, or a "Respond to invite" item | `none` |
+| A "Respond to invite" item | `none` |
 
 An event from a calendar isn't a draft and counts for nothing: `discern events` writes nothing in the Interaction log.
 
 `discern propose <feed>` takes change Proposals, which it writes under `## Changes` in `INBOX.md` (the format is in `AGENTS.md`). Each has `change`, `why` (one line: what the feed showed), and `received-datetime` (ISO with Z) or, from a horizon feed, `event-date` (`YYYY-MM-DD`), plus:
 
-- `"change": "relationship"`: `ids`, its two ends (items, events or records), and optionally `kind`, which the helper checks against the kinds the ends allow. A Task and a Meeting are `related` unless you give `"kind": "prepares"`, for a Task that gets the user ready for it. Both must exist, so propose a new item's Relationships after `discern add` has given it its ID.
+- `"change": "relationship"`: `ids`, its two ends (items, events or records), and optionally `kind`, which the helper checks against the kinds the ends allow. A Task and a Meeting are `related` unless you give `"kind": "prepares"`, for a Task that gets the user ready for it. `books` is the calendar Run's alone, so the helper refuses it here. Both must exist, so propose a new item's Relationships after `discern add` has given it its ID.
 - `"change": "involved"`: `item`, an open or inbox item or a Meeting in `CALENDAR.md`, and `person`, the P-id of someone in `PEOPLE.md` it seems to concern, for the user to judge. When the feed plainly shows they've joined, add them with `discern change` instead.
 - `"change": "person"`: `name`, `email`, and optionally `company`, `title` and `items` (the open or inbox items and Meetings they are on; an Add fills in an item's empty `raised-by`).
 - `"change": "email"`: `email` and `person`, the P-id of someone in `PEOPLE.md`.
@@ -183,7 +186,7 @@ Every field is named this way, and so is every key in the helper's JSON input. T
 New: T-#### <title> (<who>, <urgency>) · …
 Fields changed: T-#### due-date 2026-10-30 → 2026-11-06 · P-#### title <old> → <new>
 Comments: T-####, T-####
-Calendar: added EV-#### <title> (<d Mon HH:MM>) · EV-#### moved to <d Mon HH:MM> · EV-#### cancelled · EV-#### no longer in the calendar · EV-#### back on · overlap: <meeting> and <meeting>
+Calendar: added EV-#### <title> (<d Mon HH:MM>) · EV-#### moved to <d Mon HH:MM> · EV-#### cancelled · EV-#### no longer in the calendar · EV-#### back on · overlap: <meeting> and <meeting> · T-#### prep booked 1h → 2h · T-#### due moved with EV-#### to <d Mon HH:MM> · EV-#### <title> books nothing: <why>
 Relationships proposed in the inbox: T-#### ~ T-#### · T-#### prepares EV-#### · T-#### concerns SYS-####
 People proposed in the inbox: <name> (<address>) as a new person · <address> for <name>
 Settings proposed: <name> as a Priority person, in the inbox · <another setting to change, and why>

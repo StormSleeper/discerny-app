@@ -86,7 +86,7 @@ When you point the user at an item, event or record, give its ID, or `View/ID` i
 ## Item format (TASKS.md, INBOX.md, DONE.md)
 
 ```
-- [ ] T-0012 Title text {type: task; raised-by: Person Name, Other Name; people-involved: Person Name; waiting-on: Person Name; projects: PRJ-0001; tags: tag one, tag two; urgency: today|this week|soon|later|fyi; priority: high|medium|low; due-date: YYYY-MM-DD; due-time: HH:MM; status: waiting|in progress; dependencies: T-0003; received-datetime: YYYY-MM-DD HH:MM; interaction: message|reply|linked|none}
+- [ ] T-0012 Title text {type: task; raised-by: Person Name, Other Name; people-involved: Person Name; waiting-on: Person Name; projects: PRJ-0001; tags: tag one, tag two; urgency: today|this week|soon|later|fyi; priority: high|medium|low; due-date: YYYY-MM-DD; due-time: HH:MM; prep-estimate-duration: PT2H; prep-booked-duration: PT1H; status: waiting|in progress; dependencies: T-0003; received-datetime: YYYY-MM-DD HH:MM; interaction: message|reply|linked|none}
   - origin: where it came from
   - description: what the item is
     further lines of it, indented 4 spaces
@@ -104,10 +104,11 @@ When you point the user at an item, event or record, give its ID, or `View/ID` i
 - Every name in those three must match a name in `PEOPLE.md` exactly. If no record matches, leave the name out, or put `Unassigned` in a required `waiting-on`, and name the person in the description.
 - `urgency`: today, this week, soon, later or fyi. `priority`: high, medium or low.
 - `due-date`: `YYYY-MM-DD`. `due-time`: `HH:MM`, beside a `due-date`, when a time is known.
+- `prep-estimate-duration` and `prep-booked-duration`: ISO 8601 durations, on a **Prep task**: a task that `prepares` a Meeting and has an estimate of the time it needs (`PT30M`, `PT1H`, `PT2H`, `PT4H`, or `PT7H30M` for a day). It is booked once its booked time reaches the estimate. The estimate is the user's: they set it in the UI, and you set or change it only when they ask you to. The booked time is the calendar run's: the length of the Focus blocks titled `PREP` then the task's ID (`PREP T-0032 slides`), from its `received-datetime` on, each joined to it by `books` (see "Relationships"). Never write the booked time yourself.
 - `status`: optional. `waiting` means the user is waiting on someone else, named in `waiting-on`; `in progress` means started. No status means to do.
 - `dependencies`: optional, comma-separated IDs of this item's **dependencies**: the items that must be done before this one can start. The reverse, the items that depend on this one, is worked out by the UI and never stored. A dependency that is done or gone counts as resolved; leave the field in place unless asked.
 - `projects`: optional, comma-separated `PRJ-####` IDs. `tags`: optional, comma-separated free-text tags; the tag list is whatever the data uses.
-- `received-datetime`: when the item reached the user (message timestamp; `received-date: YYYY-MM-DD` in its place if only the date is known). For an item a skill derives rather than receives, such as a prep item for a meeting, the time it was derived. Set it on every item a feed skill creates.
+- `received-datetime`: when the item reached the user (message timestamp; `received-date: YYYY-MM-DD` in its place if only the date is known). For an item a skill derives rather than receives, such as a reply owed to an invite, the time it was derived. Set it on every item a feed skill creates.
 - `interaction`: on an item a feed skill proposes, what it counts as in the Interaction log when the user accepts it: `message`, `reply`, `linked` or `none`. `discern add` requires it, and it stays on the item. An item without it counts for nothing when accepted. See "Interactions".
 - `raised-by-proposed`: on a proposal with `interaction: none`, the `raised-by` the skill wrote (`-` if it wrote none), from when the user changes `raised-by` in the inbox until they change it back. It stays on the item. The UI writes it: never write it yourself.
 - `feed-key`: the item's **feed key**, a hidden key that ties it to the feed thread, message or event it came from, so the same thing is never proposed twice: a scheme, then keys joined by `|`. The UI never shows or edits it, and renaming the item does not affect it. An item may carry several. A feed key ending in `|*` stands for a whole chat or thread: on an item it means "related", never "already seen" (the older bare form `teams|chat-prefix` means the same). `FEED-SKILLS.md` lists the schemes and how they match.
@@ -119,7 +120,7 @@ When you point the user at an item, event or record, give its ID, or `View/ID` i
 ## Event format (CALENDAR.md, CALENDAR-ARCHIVE.md)
 
 ```
-- EV-0001 Title text {kind: meeting|focus|personal; start-datetime: YYYY-MM-DD HH:MM; end-datetime: YYYY-MM-DD HH:MM; status: scheduled|cancelled; response: accepted|tentative|not responded|declined; show-as: free; people-involved: Person Name, Other Name; projects: PRJ-0001; acknowledged: no; feed: outlook-calendar}
+- EV-0001 Title text {kind: meeting|focus|personal; start-datetime: YYYY-MM-DD HH:MM; end-datetime: YYYY-MM-DD HH:MM; status: scheduled|cancelled; response: accepted|tentative|not responded|declined; show-as: free; people-involved: Person Name, Other Name; organiser-email: name@example.com; projects: PRJ-0001; acknowledged: no; prep: no; feed: outlook-calendar}
   - origin: Calendar "Subject" organised by Person Name
   - description: what the event is
   - link: [Outlook event](https://…)
@@ -131,10 +132,12 @@ When you point the user at an item, event or record, give its ID, or `View/ID` i
 
 Events mirror the user's calendar. `discern events`, which a calendar's feed skill runs, adds each one and keeps it in step. Nothing else makes one, so when the user asks you for a meeting, they need to make it in their calendar.
 
-- **The calendar's:** the title, `kind`, the times, `status`, `response`, `show-as` and `feed`. Never change them.
+- **The calendar's:** the title, `kind`, the times, `status`, `response`, `show-as`, `organiser-email` and `feed`. Never change them.
 - **The user's:** the Description, Comments, `link:` lines, `people-involved`, `projects`, relationships and agent requests. Change these as you would on an item. An event has no sub-tasks, `tags`, `urgency`, `priority` or `dependencies`: what a Meeting needs done is a task that `prepares` it or is `related` to it (see "Relationships").
 - `kind`: `meeting` when anyone else is in it, whatever it is about; else `focus` when its title starts with FOCUS, FOCUS TIME or PREP; else `personal`. **A Personal Event is private**: don't name it in a report, a log, a draft or an item. In the conversation, name one only when the user asks about it.
 - An all-day event has `start-date` and, when it lasts longer than a day, `end-date`, its last day, in place of the two `-datetime` fields.
+- `organiser-email`: the organiser's address, lower case, which each run writes. A Meeting repeats when another Event has the same title and organiser, and none of their titles starts FOCUS, FOCUS TIME or PREP: daily if one falls a working day (Monday to Friday) before or after it, else weekly if one falls 7 days before or after it. Without an `organiser-email` it counts as a one-off.
+- `prep: no`, on a Meeting, is the user's answer that it needs no prep. The UI asks in its Inbox, under "Prepare for these meetings?", whether a Meeting needs prep: two weeks before it, a weekly repeat only from 3 working days before it, a daily repeat never. It never asks about a Meeting that is free, cancelled, declined, started, answered `prep: no` or already prepared by a task. Prep required makes the Prep task at once, with its estimate and its `prepares` Relationship; No writes `prep: no`. Nothing else asks this: never propose a task to prepare for a Meeting from the calendar alone.
 - `response`, on a Meeting, is left out until a run has read it. `show-as: free` marks one that takes none of the user's time, so nothing about it waits in the Inbox.
 - `acknowledged: no` marks a Meeting the user hasn't seen yet. It waits in the UI's Inbox under "New in your calendar", as does one that has moved or been cancelled, even one the user declined, until the user acknowledges it. The user decides nothing there, and acknowledging isn't an Interaction.
 - An event is never done. `discern commit` moves it to `CALENDAR-ARCHIVE.md` once it ended more than 30 days ago, where it is kept as it was: no command changes it there.
@@ -203,20 +206,21 @@ Every item, event and record has at most one Description and any number of Comme
 
 ## Relationships (RELATIONSHIPS.md)
 
-A relationship is a stored connection between two items, events or records, of one kind: related, prepares, concerns, owns or uses. One line per relationship, stored once and shown on both:
+A relationship is a stored connection between two items, events or records, of one kind: related, prepares, books, concerns, owns or uses. One line per relationship, stored once and shown on both:
 
 ```
 - T-0007 ~ T-0032 {kind: related}
 - EV-#### ~ T-#### {kind: related}
 - EV-#### ~ EV-#### {kind: related}
 - T-#### -> EV-#### {kind: prepares}
+- EV-#### -> T-#### {kind: books}
 - T-#### -> SYS-#### {kind: concerns}
 - EV-#### -> SYS-#### {kind: concerns}
 - P-#### -> SYS-#### {kind: owns}
 - PRJ-#### -> SYS-#### {kind: uses}
 ```
 
-Both IDs must exist; one line for each pair, whatever its kind; nothing related to itself. `prepares` joins a task to the Meeting it gets the user ready for; any other tie between an item and an event is `related`. `dependencies` stays on the item and is not a relationship. Neither are the people on an item or event, who go in its `raised-by`, `people-involved` and `waiting-on`, nor its `projects`. A `link:` line holds a URL, not a relationship.
+Both IDs must exist; one line for each pair, whatever its kind; nothing related to itself. `prepares` joins a task to the Meeting it gets the user ready for. `books` joins a Focus block titled `PREP T-####` to the Prep task whose time it books: the calendar run writes these lines, and writes them again if they are removed, so never write, propose or remove one. Any other tie between an item and an event is `related`. `dependencies` stays on the item and is not a relationship. Neither are the people on an item or event, who go in its `raised-by`, `people-involved` and `waiting-on`, nor its `projects`. A `link:` line holds a URL, not a relationship.
 
 ## Changes in the inbox (INBOX.md)
 

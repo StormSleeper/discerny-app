@@ -40,7 +40,7 @@ var S = {
   cf: Object.assign({ kind: '', prj: '' }, lsJson('discerny-calendar', {})), calOld: false,
   qa: '', qaType: null, qaMore: false, qaUrg: '', qaDesc: '', palette: false, palQ: '', palI: 0, dialog: null,
   composer: {}, introOn: {}, subDraft: '', cmtDraft: '', cmtEdit: null, cmtEditText: '', tagDraft: '', waitFor: null, newPrj: '', linkQ: '', linkMode: 'related', linkKind: 'All', linkDone: false, sysQ: '', suggestOn: {},
-  dismissFor: null, dupFor: null, dupQ: '', mergeFor: null, mergeQ: '', snoozeFor: null, confirm: null, editAsk: null, editAskText: '', adding: null, addName: '', addGrp: '', addType: '',
+  dismissFor: null, dupFor: null, dupQ: '', mergeFor: null, mergeQ: '', snoozeFor: null, prepFor: null, confirm: null, editAsk: null, editAskText: '', adding: null, addName: '', addGrp: '', addType: '',
   linkLabel: '', linkUrl: '', toasts: [], doneLimit: 60, copied: null, width: 0,
   gate: { mode: 'pick', msg: '' }, side: lsGet('discerny-side', 'auto'), theme: lsGet('discerny-theme', 'system')
 };
@@ -104,7 +104,7 @@ var MONL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'Aug
 function isDay(s) { return /^\d{4}-\d{2}-\d{2}/.test(String(s || '')); }
 function pd(s) { var p = String(s).slice(0, 10).split('-').map(Number); return new Date(p[0], p[1] - 1, p[2]); }
 function addDays(s, n) { var d = pd(s); d.setDate(d.getDate() + n); return ymd(d); }
-function addWorkdays(s, n) { var d = s, k = 0; while (k < n) { d = addDays(d, 1); var w = pd(d).getDay(); if (w !== 0 && w !== 6) k++; } return d; }
+function addWorkdays(s, n) { return workdaysFrom(s, n); }
 function dd(s) { return Math.round((pd(s) - pd(todayStr())) / 86400000); }
 function timeOf(s) { s = String(s || ''); return /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(s) ? s.slice(11, 16) : ''; }
 function yearTail(d) { return d.getFullYear() !== new Date().getFullYear() ? ' ' + d.getFullYear() : ''; }
@@ -230,7 +230,7 @@ function srcKind(i) {
   if (/^Email/.test(s)) return 'email';
   if (/^Teams/.test(s)) return 'Teams chat';
   if (/^Calendar/.test(s)) return 'a calendar invite';
-  if (/^Added/.test(s)) return 'added by you';
+  if (/^Added/.test(s)) return 'you';
   return 'a feed';
 }
 function reEsc(s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
@@ -342,7 +342,7 @@ function personOpenCount(p) {
   return Object.keys(ids).length;
 }
 var ST_TONE = { active: 'ok', live: 'ok', 'on hold': 'warn', delayed: 'warn', 'in build': 'info', done: '', retired: '' };
-var REL_WORDS = { concerns: ['Concerns', 'Concerned by'], owns: ['Owns', 'Owned by'], uses: ['Uses', 'Used by'], prepares: ['Prepares for', 'Prepared by'] };
+var REL_WORDS = { concerns: ['Concerns', 'Concerned by'], owns: ['Owns', 'Owned by'], uses: ['Uses', 'Used by'], prepares: ['Prepares for', 'Prepared by'], books: ['Books time for', 'Time booked by'] };
 function relWord(r) { if (r.type === 'related') return 'Related'; var m = REL_WORDS[r.type]; return m ? m[r.from ? 0 : 1] : r.type; }
 function unknownWhos() {
   var known = {}, out = {}, hid = lsJson('discerny-hide-who', []);
@@ -538,7 +538,7 @@ function reviewSteps() {
 function inboxChanges() { return changesOf(S.m.inbox.post).filter(function (c) { return c.type; }); }
 function onInboxItem(c) { return c.type === 'involved' ? whereOf(c.item) === 'inbox' : c.type === 'relationship' && (whereOf(c.a) === 'inbox' || whereOf(c.b) === 'inbox'); }
 function changeCards() { return inboxChanges().filter(function (c) { return !onInboxItem(c); }); }
-function inboxCount() { return S.m.inbox.items.length + changeCards().length + newEvents().length + ackItems().length; }
+function inboxCount() { return S.m.inbox.items.length + changeCards().length + newEvents().length + ackItems().length + prepQuestions().length; }
 // the Items and Records with Comments to acknowledge: news a Skill added, waiting in the Inbox under New comments until the User acknowledges it
 function ackItems() { return allItems().concat(S.m.people.people, entsOf('PRJ'), entsOf('SYS')).filter(function (x) { return commentsOf(x).some(toAck); }); }
 /* Events */
@@ -612,6 +612,46 @@ function prjMeetings(id) { var ids = entDesc(id); return meetingsOn(function (e)
 // the Meetings waiting in the Inbox, the earliest first: one that is new, or that has Comments to acknowledge, or both, waits once
 function newEvents() {
   return allEvents().filter(function (e) { return isMeeting(e) && (e.meta.acknowledged === 'no' || commentsOf(e).some(toAck)); }).sort(evBefore);
+}
+/* Prep. The Inbox asks whether a Meeting needs prep from the calendar and the clock alone, so nothing has to run for it to be asked;
+   only a No is stored, as prep: no on the Meeting. */
+// the Meetings to ask about now, the earliest first
+function prepQuestions() {
+  var now = nowStamp(), evs = allEvents(), rels = S.m.rels.rels;
+  var isTask = function (id) { return !!item(id); };
+  return evs.filter(function (e) { return prepAsked(e, evs, rels, now, isTask); }).sort(evBefore);
+}
+// A Meeting's Prep task -> {task, estimate, booked, full, done}, or null when no Task prepares for it. Of several, one with an estimate
+// comes first, then an open one. booked is what the calendar Run last wrote; full once it reaches the estimate; done once the Task is.
+function prepOf(ev) {
+  var rank = { open: 0, inbox: 1, done: 2 }, est = function (i) { return durationMs(i.meta['prep-estimate-duration']) != null ? 0 : 1; };
+  var ts = relsOf(ev.id).filter(function (r) { return r.type === 'prepares' && !r.from && kindOf(r.other) === 'T'; }).map(function (r) { return item(r.other); }).filter(Boolean);
+  ts.sort(function (a, b) { return est(a) - est(b) || rank[whereOf(a.id)] - rank[whereOf(b.id)] || (a.id < b.id ? -1 : 1); });
+  if (!ts.length) return null;
+  var t = ts[0], e = t.meta['prep-estimate-duration'] || '', b = t.meta['prep-booked-duration'] || '', em = durationMs(e);
+  return { task: t, estimate: e, booked: b, full: em != null && (durationMs(b) || 0) >= em, done: whereOf(t.id) === 'done' };
+}
+// a duration in words: "1h 30m", "30m", "0m"; '' for one that can't be read
+function durWords(iso) {
+  var ms = durationMs(iso);
+  if (ms == null) return '';
+  var mi = Math.round(ms / 6e4), h = Math.floor(mi / 60);
+  mi -= h * 60;
+  return [h ? h + 'h' : '', mi || !h ? mi + 'm' : ''].filter(Boolean).join(' ');
+}
+// What in a Meeting's title the feeds' prep-signals match, as a hint on its question ('' for nothing). A pattern that isn't a regular
+// expression matches nothing.
+function prepHint(ev) {
+  var hit = '';
+  S.m.feeds.some(function (f) {
+    return (f.prepSignals || []).some(function (p) {
+      var m = null;
+      try { m = new RegExp(p, 'i').exec(ev.title); } catch (e) { /* not a regular expression */ }
+      if (m && m[0]) hit = m[0];
+      return !!hit;
+    });
+  });
+  return hit;
 }
 // Only an Event the calendar never held can be deleted here. Any other is the calendar's: it goes when it's deleted there.
 function canDelete(ev) { return !!ev && !ev.meta.feed; }
@@ -757,7 +797,7 @@ D.model = {
   textOf: textOf, suggestions: suggestions,
   cleanTitle: cleanTitle, cleanName: cleanName, parseQuick: parseQuick, TYPE_WORD: TYPE_WORD, QA_TYPES: QA_TYPES,
   counts: counts, reviewState: reviewState, reviewSteps: reviewSteps,
-  changeCards: changeCards, inboxCount: inboxCount, ackItems: ackItems, EV_WORD: EV_WORD, isMeeting: isMeeting, evSpan: evSpan, evAway: evAway, evBefore: evBefore, comingMeetings: comingMeetings, evDay: evDay, evTimes: evTimes, calendarEvents: calendarEvents, calendarDays: calendarDays, dayLabel: dayLabel, sortByDay: sortByDay, meetingsOn: meetingsOn, prjMeetings: prjMeetings, newEvents: newEvents, canDelete: canDelete, wasTask: wasTask, fromCalendar: fromCalendar, undosOf: undosOf,
+  changeCards: changeCards, inboxCount: inboxCount, ackItems: ackItems, EV_WORD: EV_WORD, isMeeting: isMeeting, evSpan: evSpan, evAway: evAway, evBefore: evBefore, comingMeetings: comingMeetings, evDay: evDay, evTimes: evTimes, calendarEvents: calendarEvents, calendarDays: calendarDays, dayLabel: dayLabel, sortByDay: sortByDay, meetingsOn: meetingsOn, prjMeetings: prjMeetings, newEvents: newEvents, prepQuestions: prepQuestions, prepOf: prepOf, durWords: durWords, prepHint: prepHint, canDelete: canDelete, wasTask: wasTask, fromCalendar: fromCalendar, undosOf: undosOf,
   changesOn: changesOn, changeByLine: changeByLine, relOf: relOf, CHANGE_WORD: CHANGE_WORD, changeVal: changeVal,
   canSnooze: canSnooze, prjName: prjName, cur: cur, recOf: recOf, commentAt: commentAt, personOf: personOf,
   entSnapshot: entSnapshot,

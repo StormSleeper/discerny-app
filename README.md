@@ -21,7 +21,7 @@ How the GTD steps map onto Discerny:
 | GTD step | In Discerny |
 |---|---|
 | Capture | Feed skills read your mail, chat or other feeds and propose new items into `INBOX.md` |
-| Clarify | You clarify each proposal in the UI's inbox: correct a new item if need be, then accept or dismiss it; answer Yes or No to a proposed relationship, person, email address or Priority person; acknowledge new meetings and the news a skill added, or undo a change it made to a Due date, status or person |
+| Clarify | You clarify each proposal in the UI's inbox: correct a new item if need be, then accept or dismiss it; answer Yes or No to a proposed relationship, person, email address or Priority person; acknowledge new meetings and the news a skill added; say whether an upcoming meeting needs prep, which makes a prep task with your estimate; or undo a change it made to a Due date, status or person |
 | Organise | Items carry a type, urgency, person, project and tags; people, projects and systems have their own records, with relationships between them |
 | Reflect | Weekly review page |
 | Engage | Today, Next actions, Waiting for and Upcoming views, a Calendar view of your meetings, focus blocks and personal events, and an All items page that groups, sorts, filters and searches everything open |
@@ -40,7 +40,7 @@ Discerny comes with ready-made skills for Claude in `.claude/skills/` (a hidden 
 |---|---|
 | `discern-outlook-mail` | New Outlook mail, and sent mail still waiting for a reply or recording a promise, into your inbox |
 | `discern-teams` | Teams messages that mention or are addressed to you, files shared with you, your own commitments and unanswered asks, and watched channels |
-| `discern-outlook-calendar` | Your calendar, mirrored in `CALENDAR.md` and kept in step: meetings, focus blocks and personal events; prep tasks and unanswered invites into your inbox; overlaps; optionally action items from transcripts. New, moved and cancelled meetings wait in your inbox until you've seen them, and personal events are never named in a report |
+| `discern-outlook-calendar` | Your calendar, mirrored in `CALENDAR.md` and kept in step: meetings, focus blocks and personal events; time in focus blocks titled `PREP T-####` booked to that prep task; unanswered invites into your inbox; overlaps; optionally action items from transcripts. New, moved and cancelled meetings wait in your inbox until you've seen them, and personal events are never named in a report |
 | `discern-refresh` | A refresh: runs every feed skill that has a block in `FEEDS.md`, one after another |
 | `discern-ask-agent` | Works through the agent requests you leave in the UI |
 | `discern-upgrade` | Upgrades a data folder in an older Format, showing you each change before making it |

@@ -39,7 +39,7 @@ function vCards() {
   var card = function (k, v, vcls, s, act, a) { return '<button type="button" class="card" data-act="' + act + '"' + D.views.dv(act === 'open' ? 'id' : 'v', a) + '><span class="k">' + D.views.esc(k) + '</span><span class="v' + (vcls ? ' ' + vcls : '') + '">' + D.views.esc(v) + '</span><span class="s">' + D.views.esc(s) + '</span></button>'; };
   return '<div class="cards" data-k="cards">' +
     card('Meetings', (left || 'None') + (over ? ' left' : '') + ' today', '', nextM ? 'Next: ' + D.model.dayLabel(nextM) + ', ' + D.model.clip(nextM.title, 60) : onM ? 'Now: ' + D.model.clip(onM.title, 60) : 'Nothing scheduled', onM ? 'open' : 'go', onM ? onM.id : 'upcoming') +
-    card('Inbox', inbox ? inbox + ' waiting' : 'Clear', inbox ? 'accent' : '', 'From your feed skills', 'go', 'inbox') +
+    card('Inbox', inbox ? inbox + ' waiting' : 'Clear', inbox ? 'accent' : '', 'To clarify or answer', 'go', 'inbox') +
     card('Waiting for', waiting.length + ' open', '', waiting.length ? 'Oldest: ' + (D.model.waitingOn(waiting[0]) || 'someone') + ', ' + D.model.plural(D.model.age(waiting[0]), 'day') : 'Nobody', 'go', 'waiting') +
     card('Agent', D.model.plural(asks, 'request') + ' queued', 'claude', drafts ? D.model.plural(drafts, 'draft') + ' ready to review' : 'No drafts waiting', 'go', 'claude') +
     '</div>';
@@ -163,14 +163,26 @@ function vItemChanges(id) {
       D.views.bt('Yes', inv ? 'involved-yes' : 'chg-yes', { v: c.line, cls: 'sm' }) + D.views.bt('No', 'chg-no', { v: c.line, cls: 'sm' }) + (c.why ? '<span class="why">' + D.views.esc(c.why) + '</span>' : '') + '</div>';
   }).join('');
 }
+// a Meeting the Inbox asks about: does it need prep? Prep required opens the estimates, No is for good. A row, so the arrow keys reach it.
+function vPrepQuestion(ev) {
+  var id = ev.id, open = S.prepFor === id, hint = D.model.prepHint(ev), title = D.model.clip(ev.title, 60), sel = S.sel === id && S.panel;
+  return '<div class="row chg' + (sel ? ' sel' : '') + (S.cur === id ? ' cur' : '') + '" data-k="prep-' + id + '" data-row="' + id + '"><div class="lead"><span class="pip" aria-hidden="true"></span></div><div class="body">' +
+    '<button type="button" class="t" data-act="open" data-id="' + id + '"' + (sel ? ' aria-current="true"' : '') + '>' + D.views.typeIc(ev) + D.views.esc(ev.title) + '</button>' +
+    '<div class="meta">' + D.views.esc([D.model.evSpan(ev)].concat(D.views.projectsLine(ev, {}), peopleOn(ev).join(', ') || []).join(' · ')) + '</div>' +
+    (hint ? '<div class="why">Mentions “' + D.views.esc(hint) + '”</div>' : '') +
+    (open ? '<div class="reasons"><span class="hint">How long will it take?</span>' + D.views.vPrepEstimates(id, 'Prep estimate for ' + title) + D.views.lk('Cancel', 'prep-cancel') + '</div>' : '') +
+    '</div><div class="right">' + D.views.bt('Prep required…', 'prep-open', { id: id, cls: 'primary sm', attrs: ' aria-expanded="' + open + '" aria-label="Prep required for ' + D.views.esc(title) + '…"' }) +
+    D.views.bt('No', 'prep-no', { id: id, cls: 'sm', attrs: ' aria-label="No prep needed for ' + D.views.esc(title) + '"' }) + '<span class="id">' + id + '</span></div></div>';
+}
 function viewInbox() {
-  var l = D.model.inboxList(), cs = D.model.changeCards(), evs = D.model.newEvents(), ak = D.model.ackItems(), r = D.model.lastRefresh();
-  var body = D.views.vSec('triage', 'To clarify', D.views.rowsOf(l), { hint: 'oldest first', empty: cs.length || ak.length || evs.length ? 'No new items to clarify.' : 'Inbox zero. Nothing is waiting to be clarified.' });
+  var l = D.model.inboxList(), cs = D.model.changeCards(), evs = D.model.newEvents(), ak = D.model.ackItems(), pq = D.model.prepQuestions(), r = D.model.lastRefresh();
+  var body = D.views.vSec('triage', 'To clarify', D.views.rowsOf(l), { hint: 'oldest first', empty: cs.length || ak.length || evs.length || pq.length ? 'No new items to clarify.' : 'Inbox zero. Nothing is waiting to be clarified.' });
   if (evs.length) body += D.views.vSec('calnew', 'New in your calendar', evs.map(vAckEntry), { hint: 'new, moved and cancelled meetings', link: evs.length > 1 ? D.views.bt('Acknowledge all', 'ev-ack-all', { cls: 'sm' }) : '' });
+  if (pq.length) body += D.views.vSec('prep', 'Prepare for these meetings?', pq.map(vPrepQuestion), { hint: 'Prep required makes a task to book time for' });
   if (ak.length) body += D.views.vSec('acks', 'New comments', ak.map(vAckEntry), { hint: 'news on items you track' });
   if (cs.length) body += D.views.vSec('changes', 'Changes', cs.map(vChange), { hint: 'relationships, people involved, new people and Priority people' });
   return {
-    title: 'Inbox', sub: D.model.plural(l.length + cs.length, 'proposal') + (evs.length ? ' · ' + D.model.plural(evs.length, 'meeting') + ' to acknowledge' : '') + (ak.length ? ' · ' + D.model.plural(ak.length, 'item') + ' with new comments' : '') + (r ? ' · last run ' + r : ''),
+    title: 'Inbox', sub: D.model.plural(l.length + cs.length, 'proposal') + (evs.length ? ' · ' + D.model.plural(evs.length, 'meeting') + ' to acknowledge' : '') + (ak.length ? ' · ' + D.model.plural(ak.length, 'item') + ' with new comments' : '') + (pq.length ? ' · ' + D.model.plural(pq.length, 'meeting') + ' to decide prep for' : '') + (r ? ' · last run ' + r : ''),
     body: '<div class="list">' + body + '</div>'
   };
 }

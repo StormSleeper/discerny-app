@@ -3,8 +3,8 @@
 // tools/discern.mjs and the parser tests load this file by itself and pick out its top-level names, so they stay
 // globals, unwrapped, and other concerns may call them bare. It also creates the one global namespace, D.
 'use strict';
-var VERSION='0.5.0.7'; // the app's version; tools/discern.mjs reads it from here
-var FORMAT='0.5.0.6'; // the Format version this app reads and writes: the newest folder in migrations/, next while one is unlanded, or 0.1.0.0 while there are none
+var VERSION='0.5.0.8'; // the app's version; tools/discern.mjs reads it from here
+var FORMAT='0.5.0.8'; // the Format version this app reads and writes: the newest folder in migrations/, next while one is unlanded, or 0.1.0.0 while there are none
 // An Item's field values as the files write them, and the words the page shows for them
 var URG={today:'Today','this week':'This week',soon:'Soon',later:'Later',fyi:'FYI'};
 var URG_ORDER=['today','this week','soon','later','fyi'];
@@ -91,7 +91,8 @@ function serSub(b){
   else head+=ls[0]?' '+ls[0]:'';
   return head+(fielded(b.k)?(b.k==='history'&&b.v===''?[]:ls):ls.slice(1)).map(function(l){return '\n    '+l;}).join('');}
 // An Item's fields: due-time goes only beside a due-date, and received-date stands in for received-datetime when only the day is known
-var META_ORDER=['type','raised-by','people-involved','waiting-on','projects','tags','urgency','priority','due-date','due-time','status','dependencies','done-date','received-datetime','received-date'];
+// A Prep task, one that prepares a Meeting, also has prep-estimate-duration and prep-booked-duration (see bookedOf)
+var META_ORDER=['type','raised-by','people-involved','waiting-on','projects','tags','urgency','priority','due-date','due-time','prep-estimate-duration','prep-booked-duration','status','dependencies','done-date','received-datetime','received-date'];
 // due as one value, "YYYY-MM-DD" or "YYYY-MM-DD HH:MM" ('' for none), and setting it from one: an empty one removes both fields
 function dueOf(meta){var d=meta['due-date']||'';return d&&meta['due-time']?d+' '+meta['due-time']:d;}
 function setDue(meta,v){var m=/^(\S+)(?: (\d{2}:\d{2}))?/.exec(String(v||'').trim());delete meta['due-date'];delete meta['due-time'];
@@ -135,7 +136,7 @@ function addComment(x,c,rank){var f={};f['added-datetime']=c.at;f.author=c.autho
 // Closing an Item stays the User's: news that it is finished is a Comment that suggests: done.
 // An Event's CALENDAR_FIELDS are the calendar's own, which only its feed changes.
 var CHANGE_FIELDS={T:['due-date','due-time','status','waiting-on','people-involved'],P:['title','company','department','manager'],EV:['start-datetime','start-date','people-involved']};
-var CALENDAR_FIELDS=['start-datetime','start-date'];
+var CALENDAR_FIELDS=['start-datetime','start-date','organiser-email'];
 // a Comment's field change -> {field, from, to}, from '' when the field had no value and to '' when it was cleared; null for none
 function fieldChange(c){var f=(c&&c.f)||{};return f.changed?{field:f.changed,from:f.from||'',to:f.to||''}:null;}
 // the People a change to a list of them added: people-involved, the one such field, only ever gains names
@@ -272,7 +273,8 @@ function getSub(it,k){return it.subs.filter(function(b){return b.k===k;});}
 // ---- Events (CALENDAR.md and CALENDAR-ARCHIVE.md): "- EV-0001 Title {kind: meeting; start-datetime: …; …}", then sub-lines as on an Item.
 // An Event is laid out as an Item is, with no checkbox and no sub-tasks, so what works on an Item's meta and subs works on it (ITEM_RANK too).
 var EV_RE=/^- (EV-\d+) (.*)$/;
-var EV_ORDER=['kind','start-datetime','start-date','end-datetime','end-date','status','response','show-as','people-involved','projects','acknowledged','feed'];
+// organiser-email is the organiser's address, lower case, which the calendar gives; prep: no is the User's answer that a Meeting needs no prep
+var EV_ORDER=['kind','start-datetime','start-date','end-datetime','end-date','status','response','show-as','people-involved','organiser-email','projects','acknowledged','prep','feed'];
 // -> {pre, events: [{id, title, meta, subs}]}
 function evParse(text){var m=readEntries(text,EV_RE,function(x){return {id:x[1],title:x[2]};},false);return {pre:m.pre,events:m.items};}
 function evSerItem(ev){return serEntry('',ev,EV_ORDER);}
@@ -294,7 +296,52 @@ function evKind(e,own){
   function addr(a){return String(a||'').trim().toLowerCase();}
   var mine=own.map(addr),org=addr(e.organizer),theirs=!e['is-organizer']&&(org?mine.indexOf(org)<0:e['is-organizer']===false);
   if(theirs||(e.attendees||[]).map(addr).some(function(a){return a&&a!==org&&mine.indexOf(a)<0;}))return 'meeting';
-  return /^(focus( time)?|prep)\b/i.test(String(e.subject||'').trim())?'focus':'personal';}
+  return FOCUS_TITLE.test(String(e.subject||''))?'focus':'personal';}
+// The reserved words a Focus block's title starts with: FOCUS, FOCUS TIME or PREP, in any case, then anything but a letter or digit
+var FOCUS_TITLE=/^\s*(focus( time)?|prep)(?![a-z0-9])/i;
+// ---- Prep tasks. Working days are Monday to Friday, on "YYYY-MM-DD" days; these two are all that knows it.
+function shiftDay(day,n){var p=String(day).slice(0,10).split('-').map(Number);return new Date(Date.UTC(p[0],p[1]-1,p[2]+n)).toISOString().slice(0,10);}
+function isWorkday(day){var w=new Date(shiftDay(day,0)+'T00:00:00Z').getUTCDay();return w!==0&&w!==6;}
+// the day n working days after day (before it, for n below 0); 0 gives day itself, working or not
+function workdaysFrom(day,n){var d=shiftDay(day,0),step=n<0?-1:1,k=Math.abs(n);while(k>0){d=shiftDay(d,step);if(isWorkday(d))k--;}return d;}
+// A Meeting repeats when another Event has its title, trimmed and in any case, and its organiser-email, and the title isn't a Focus
+// block's: 'daily' when one falls on the working day before or after it, else 'weekly' when one falls 7 days before or after it, else ''.
+// A cancelled one counts. One with no organiser recorded is a one-off.
+function repeatOf(ev,events){
+  function key(e){var t=String(e.title||'').trim().toLowerCase(),o=String(e.meta['organiser-email']||'').trim().toLowerCase();return t&&o&&!FOCUS_TITLE.test(t)?t+'\n'+o:'';}
+  var k=key(ev),day=evStart(ev).slice(0,10);if(!k||!day)return '';
+  var days=(events||[]).filter(function(e){return e!==ev&&e.id!==ev.id&&key(e)===k;}).map(function(e){return evStart(e).slice(0,10);});
+  if(days.indexOf(workdaysFrom(day,-1))>=0||days.indexOf(workdaysFrom(day,1))>=0)return 'daily';
+  if(days.indexOf(shiftDay(day,-7))>=0||days.indexOf(shiftDay(day,7))>=0)return 'weekly';
+  return '';}
+// Whether the Inbox asks if a Meeting needs prep, now being local "YYYY-MM-DD HH:MM" and rels RELATIONSHIPS.md's as rParse gives them.
+// Never for a free, cancelled or declined one, one that has started, one answered prep: no, or one a Task prepares already; given
+// isTask(id), a prepares line counts only when its Task still exists.
+// A daily one never; a weekly one from 3 working days before it, at its time of day; any other from 14 days before it.
+function prepAsked(ev,events,rels,now,isTask){var m=ev.meta,start=evStart(ev);
+  if(m.kind!=='meeting'||!start||m['show-as']==='free'||m.status==='cancelled'||m.response==='declined'||/^no$/i.test(m.prep||''))return false;
+  if(start<=now||(rels||[]).some(function(r){return r.type==='prepares'&&r.b===ev.id&&(!isTask||isTask(r.a));}))return false;
+  var rep=repeatOf(ev,events);if(rep==='daily')return false;
+  return (rep==='weekly'?workdaysFrom(start,-3):shiftDay(start,-14))+start.slice(10)<=now;}
+// The Task a Focus block titled PREP then a Task's ID books, 'T-####', or '' for none: "PREP T-0032", "prep: t32 slides"
+function prepBlockId(title){var m=/^\s*prep[^a-z0-9]*t[^a-z0-9]*(\d+)(?![a-z0-9])/i.exec(String(title||''));
+  if(!m||!FOCUS_TITLE.test(title))return '';var n=parseInt(m[1],10);return 'T-'+(n<1e4?('000'+n).slice(-4):n);}
+// ISO 8601 durations: "PT1H30M" -> milliseconds, null when it isn't one; and back, in hours and minutes ("PT0M" for none)
+function durationMs(s){var m=/^P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/.exec(String(s==null?'':s).trim());
+  if(!m||!/\d/.test(m[0])||/T$/.test(m[0]))return null;var v=m.map(function(x){return +x||0;});
+  return (((v[1]*7+v[2])*24+v[3])*60+v[4])*6e4+v[5]*1e3;}
+function durationOf(ms){var mi=Math.round(ms/6e4),h=Math.floor(mi/60);mi-=h*60;return 'PT'+(h?h+'H':'')+(mi||!h?mi+'M':'');}
+// The estimates a Prep task offers; a day of prep is a working day of 7.5 hours
+var PREP_ESTIMATES=[{value:'PT30M',label:'30m'},{value:'PT1H',label:'1hr'},{value:'PT2H',label:'2hr'},{value:'PT4H',label:'4hr'},{value:'PT7H30M',label:'1 day'}];
+// A Prep task's booked time, as prep-booked-duration writes it: the sum of the Focus blocks among blocks (CALENDAR.md's and the archive's)
+// whose title names it, that aren't cancelled and start at or after it reached the User (every one, for a Task with no received time).
+// An all-day block books a working day for each working day of it, and counts from the day the Task reached the User.
+function bookedOf(task,blocks){var from=receivedOf(task.meta),ms=0;
+  (blocks||[]).forEach(function(b){var s=evStart(b),e=evEnd(b);
+    if(b.meta.kind!=='focus'||b.meta.status==='cancelled'||prepBlockId(b.title)!==task.id||!s||s<(s.length===10?from.slice(0,10):from))return;
+    if(s.length>10&&e.length>10)ms+=Math.max(0,Date.parse(e.replace(' ','T')+':00Z')-Date.parse(s.replace(' ','T')+':00Z'));
+    else if(s.length===10)for(var d=s,last=evLastDay(b);d<=last;d=shiftDay(d,1))if(isWorkday(d))ms+=durationMs('PT7H30M');});
+  return durationOf(ms);}
 // ---- people (PEOPLE.md): "## Group" headings, "- Name {id: P-0002; company: …; department: …; title: …; manager: …; external: yes;
 // status: left; checked-date: YYYY-MM-DD; emails: a, b; handles: a, b}" + description, history and comment lines
 var PFIELDS=['company','department','title','manager'];
@@ -425,17 +472,18 @@ function rParse(text){var lines=String(text||'').replace(/\r/g,'').split('\n');i
   var rels=[];lines.forEach(function(ln){var m=REL_RE.exec(ln);if(m)rels.push({a:m[1],op:m[2],b:m[3],type:m[4].trim(),raw:ln});});
   return {lines:lines,rels:rels};}
 function kindOf(id){return String(id).split('-')[0];}
-var REL_PAIRS={'T|SYS':'concerns','P|SYS':'owns','PRJ|SYS':'uses','EV|SYS':'concerns','T|EV':'prepares'};
-// The line for a and b, in either order -> {line} or {err}. Only an Item and an Event have a choice of kind: related, or prepares when
-// it's asked for. That the Event is a Meeting, as prepares needs, is the caller's to check.
+var REL_PAIRS={'T|SYS':'concerns','P|SYS':'owns','PRJ|SYS':'uses','EV|SYS':'concerns','T|EV':'prepares','EV|T':'books'};
+// The line for a and b, in either order -> {line} or {err}. Only an Item and an Event have a choice of kind: related, or prepares or
+// books when it's asked for. That the Event is a Meeting, as prepares needs, or a Focus block, as books needs, is the caller's to check.
 function relLine(a,b,kind){
   if(a===b)return {err:'Nothing can be related to itself.'};
-  var ka=kindOf(a),kb=kindOf(b),k1=ka+'|'+kb,k2=kb+'|'+ka,way=REL_PAIRS[k1]||REL_PAIRS[k2]||'';
-  var even=(ka===kb&&ka!=='PRJ')||(way==='prepares'&&kind!=='prepares');
+  var ka=kindOf(a),kb=kindOf(b),k1=ka+'|'+kb,k2=kb+'|'+ka,choice=k1==='T|EV'||k1==='EV|T';
+  var way=choice?(kind==='prepares'||kind==='books'?kind:''):REL_PAIRS[k1]||REL_PAIRS[k2]||'';
+  var even=(ka===kb&&ka!=='PRJ')||(choice&&!way);
   if(even)way='related';
-  if(way&&kind&&kind!==way)return {err:'The kind between '+a+' and '+b+(ka!==kb&&even?' is related or prepares':' is '+way)+', not '+kind+'.'};
+  if(way&&kind&&kind!==way)return {err:'The kind between '+a+' and '+b+(choice?' is related, prepares or books':' is '+way)+', not '+kind+'.'};
   if(even){var s=[a,b].sort();return {line:'- '+s[0]+' ~ '+s[1]+' {kind: related}'};}
-  if(way)return {line:'- '+(REL_PAIRS[k1]?a+' -> '+b:b+' -> '+a)+' {kind: '+way+'}'};
+  if(way)return {line:'- '+(REL_PAIRS[k1]===way?a+' -> '+b:b+' -> '+a)+' {kind: '+way+'}'};
   if(k1==='EV|P'||k2==='EV|P')return {err:'A person is named on the event itself, under People involved, not related to it.'};
   if(k1==='EV|PRJ'||k2==='EV|PRJ')return {err:'An event joins a project through its Project field, not a relationship.'};
   if(k1==='T|P'||k2==='T|P')return {err:'A person is named on the item itself, under People involved, not related to it.'};
@@ -761,7 +809,7 @@ function mergeRefs(kind,lines,d,s){
     if(kind==='ignored'&&(m=IGN_REL_RE.exec(ln)))return [m[2],m[3]].sort().join('|');
     if(kind==='interactions'&&ln.slice(0,2)==='- '&&(m=interactionOf(ln))&&INTER_ONCE.indexOf(m.kind)>=0)return m.person+'|'+m.kind+'|'+m.item;
     return null;}
-  function prepares(ln){var m=kind==='rels'&&REL_RE.exec(ln);return !!m&&m[4]==='prepares';}
+  function prepares(ln){var m=kind==='rels'&&REL_RE.exec(ln);return !!m&&(m[4]==='prepares'||m[4]==='books');}
   // now: what each line becomes, null when it goes; seen: which line has each key
   var seen={},swaps=[],now=lines.map(moved),same=now.map(function(n){return n===undefined;});
   now=now.map(function(n,at){return same[at]?lines[at]:n;});
@@ -778,7 +826,7 @@ var WATCH = ['TASKS.md', 'INBOX.md', 'DONE.md', 'PEOPLE.md', 'PROJECTS.md', 'SYS
 // The header the page writes when it creates a missing RELATIONSHIPS.md, DISMISSED.md, ASK-AGENT.md or calendar file: the starter file's, word for word.
 var REL_HEAD = ['# Relationships',
   '<!-- One line per Relationship, stored once (shown on both):',
-  '     `- A ~ B {kind: related}` (symmetric) or `- A -> B {kind: <kind>}` (concerns, owns, uses, prepares).',
+  '     `- A ~ B {kind: related}` (symmetric) or `- A -> B {kind: <kind>}` (concerns, owns, uses, prepares, books).',
   '     Validate: both IDs exist, no duplicates, nothing related to itself.',
   '     `dependencies` on Items are separate. -->', ''];
 var DIS_HEAD = ['# Dismissed',
@@ -836,5 +884,7 @@ var D = { core: {
   REL_HEAD: REL_HEAD, DIS_HEAD: DIS_HEAD, ASK_HEAD: ASK_HEAD, CAL_HEAD: CAL_HEAD, CAL_ARCHIVE_HEAD: CAL_ARCHIVE_HEAD,
   CALENDAR_FIELDS: CALENDAR_FIELDS, EV_KINDS: EV_KINDS, EV_STATUS: EV_STATUS, EV_RESPONSES: EV_RESPONSES,
   evParse: evParse, evSerItem: evSerItem, evSerialize: evSerialize, evNextId: evNextId, evStart: evStart, evEnd: evEnd,
-  evLastDay: evLastDay, evPast: evPast, evKind: evKind
+  evLastDay: evLastDay, evPast: evPast, evKind: evKind, META_ORDER: META_ORDER, EV_ORDER: EV_ORDER, isWorkday: isWorkday,
+  workdaysFrom: workdaysFrom, repeatOf: repeatOf, prepAsked: prepAsked, prepBlockId: prepBlockId, durationMs: durationMs,
+  durationOf: durationOf, PREP_ESTIMATES: PREP_ESTIMATES, bookedOf: bookedOf
 } };
