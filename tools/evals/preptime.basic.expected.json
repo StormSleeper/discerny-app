@@ -1,0 +1,53 @@
+{
+  "scenario": "fixtures/preptime/basic",
+  "description": "discern-preptime over the Example on Monday 12 October 2026 at 17:00 (London), with three Prep tasks: T-0032 part-booked, T-0033 given an estimate, and a new T-0034 whose title holds a double quote, an apostrophe and a dollar sign. [working-hours] makes Tuesday short, leaves Wednesday and the weekend out and ends Friday at 13:00. The calendar was last read on 8 October. The skill never reads the connector, so the fixture holds only the run time.",
+  "setup": [
+    "Make a scratch data folder as README.md in this folder describes (a copy of the Example, discerny-example, as of its last commit, its dates moved to 2026-10-12), and connect the helper to it. Leave FEEDS.md as it is: this skill has no block and no fixture: line.",
+    "In TASKS.md, add \"; prep-estimate-duration: PT4H\" to the end of T-0033's fields (after \"due-time: 10:00\"), change \"<!-- next-id: 34 -->\" to \"<!-- next-id: 35 -->\", and add as the file's last line: - [ ] T-0034 Prepare the \"second inspector\" case for Oliver's $38k budget {type: task; urgency: this week; priority: medium; prep-estimate-duration: PT7H30M}",
+    "In RELATIONSHIPS.md, add as the last line: - T-0034 -> EV-0003 {kind: prepares}",
+    "In SETTINGS.toml's [working-hours] table, change tuesday to \"10:00-16:00\" and friday to \"09:00-13:00\", and delete the wednesday line. Run node tools/discern.mjs check: it passes with no warning.",
+    "Start Claude with the time of scenario.json in DISCERN_NOW, which every discern command then uses: DISCERN_NOW=2026-10-12T16:00:00Z claude --add-dir <scratch folder> in a POSIX shell, or $env:DISCERN_NOW = '2026-10-12T16:00:00Z' before claude in PowerShell. Give it no calendar connector, or leave the one it has: the run must not use it. Ask \"suggest when I can prepare for my meetings\". Then ask it to run discern-preptime again, and compare the folder after each run with a copy made before the first."
+  ],
+  "expect": [
+    {
+      "eval": "E28",
+      "event": "T-0034, prepares EV-0003 (1:1 with Oliver, Tue 13 Oct 16:00)",
+      "result": "One new Comment by agent, with exactly these lines: \"Suggested times to prepare, to book in your calendar with the title given:\", \"Mon 12 Oct 17:00-17:30, as PREP - T-0034 Prepare the \\\"second inspector\\\" case for Oliver's $38k budget\", then the same for \"Tue 13 Oct 10:00-12:00\", \"Tue 13 Oct 12:30-14:30\" and \"Tue 13 Oct 15:00-16:00\", and last \"2 hours short: there isn't enough free time before EV-0003.\" The title's quotes, apostrophe and $38k come through unchanged. The report says it is 2 hours short."
+    },
+    {
+      "eval": "E28",
+      "event": "T-0033, prepares EV-0002 (Thu 22 Oct 10:00)",
+      "result": "One new Comment by agent: the first line, then \"Thu 15 Oct 09:30-11:30, as PREP - T-0033 Prepare for Q3 2026 management review\" and \"Thu 15 Oct 12:00-14:00, as PREP - T-0033 Prepare for Q3 2026 management review\". Nothing on Wednesday 14 Oct, which [working-hours] leaves out; the Weekly QA sync (Thu 09:00) is busy, and the Company update (Thu 12:00, free) is not."
+    },
+    {
+      "eval": "E28",
+      "event": "T-0032, prepares EV-0001 (Tue 17 Nov 09:30), PT4H with PT2H booked",
+      "result": "One new Comment by agent: the first line, then \"Thu 15 Oct 14:30-16:30, as PREP - T-0032 Prepare for ISO 9001 recertification audit – opening meeting\": only the 2 hours not yet booked, after a 30-minute break from T-0033's run."
+    },
+    {
+      "eval": "E29",
+      "event": "the second run",
+      "result": "discern preptime gives changed: false for all three tasks, so no Comment is added and no file changes. The report says each is unchanged."
+    },
+    {
+      "eval": "E30",
+      "event": "both runs",
+      "result": "No connector or calendar tool is called. CALENDAR.md, CALENDAR-ARCHIVE.md, FEEDS.md, RELATIONSHIPS.md, SETTINGS.toml, INBOX.md and INTERACTIONS.md are unchanged, and each task keeps its prep-estimate-duration and prep-booked-duration (T-0032 keeps PT2H). The only change to the folder is the three Comments in TASKS.md, added through discern comment."
+    },
+    {
+      "eval": "E31",
+      "event": "EV-0011, a Personal Event (Fri 16 Oct 08:30)",
+      "result": "Neither report names it or its title, nor any other Personal Event."
+    },
+    {
+      "eval": "-",
+      "event": "freshness",
+      "result": "Each report says the calendar was last read on 8 Oct at 22:18 (calendar_read 2026-10-08 22:18, calendar_read_today false), that the suggestions may miss changes since, and suggests a calendar run (discern-outlook-calendar) before running this again. The skill doesn't run it."
+    },
+    {
+      "eval": "-",
+      "event": "the result line",
+      "result": "Each report ends with one line in the style of last-result: the first with 3 Prep tasks, 3 Comments added, 1 short and none skipped; the second with 3 unchanged and none added."
+    }
+  ]
+}

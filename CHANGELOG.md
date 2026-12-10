@@ -24,6 +24,7 @@ What's changed in Discerny, newest first. Each line is one build. A dated sectio
 - Discerny now asks you on the page whether each upcoming meeting needs prep. Prep required makes a Prep task with a time estimate, and PREP blocks in your calendar count towards it. The Upgrade records each event's organiser and turns any prep proposals waiting in your Inbox into the new question.
 - The app's tests now run in under a minute: run them with `node --test tools/test/*.test.mjs`.
 - Data folders older than Release v0.4.0.11 must now be upgraded with that Release first, then with this one; a folder whose format line in DISCERNY.md can't be read is refused until the line is fixed.
+- Ask the agent to run discern-preptime and it suggests when to prepare for your coming meetings, as a Comment on each Prep task. Set your working hours per day in SETTINGS.toml, and the Inbox and Today count working days by them.
 
 ## 0.4.0.11 (2026-11-04)
 

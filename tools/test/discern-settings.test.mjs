@@ -48,6 +48,30 @@ test('check passes lists of the User\'s own types, and rejects one it can\'t rea
   }
 });
 
+test('check passes working hours given as one range a day, and rejects an invalid range, naming the line and the day', () => {
+  for (const text of ['[working-hours]\nmonday = "09:00-17:30"\nfriday = "09:00-16:00"\n', '[working-hours]\nsaturday = \'00:00-24:00\' # weekend shift\n']) {
+    const c = run(withSettings(folder(), text), ['check']);
+    assert.equal(c.code, 0, `${text}: ${c.out}`);
+    assert.deepEqual(settingProblems(c.json.warnings), []);
+  }
+  for (const value of ['"17:30-09:00"', '"9-5"', '"09:00-12:00, 13:00-17:30"', '9']) {
+    const c = run(withSettings(folder(), '# mine\n[working-hours]\nmonday = "09:00-17:30"\nfriday = ' + value + '\n'), ['check']);
+    assert.equal(c.code, 1, `${value}: ${c.out}`);
+    const said = settingProblems(c.json.errors);
+    assert.equal(said.length, 1, c.out);
+    assert.match(said[0], /^SETTINGS\.toml line 4: friday must be a range of hours in quotes/, said[0]);
+  }
+  const bare = run(withSettings(folder(), '# mine\n[working-hours]\nmonday = "09:00-17:30"\nfriday = 09:00-16:00\n'), ['check']);
+  assert.equal(bare.code, 1, bare.out);
+  assert.deepEqual(settingProblems(bare.json.errors), ['SETTINGS.toml line 4: friday is missing its quotes: write friday = "09:00-16:00". Until it has them, it uses the default, 09:00-17:30']);
+  const none = run(withSettings(folder(), '[working-hours]\n'), ['check']);
+  assert.equal(none.code, 1, none.out);
+  assert.deepEqual(settingProblems(none.json.errors), ['SETTINGS.toml line 1: [working-hours] names no working day, so it uses the default, Monday to Friday 09:00-17:30']);
+  const odd = run(withSettings(folder(), '[working-hours]\nmonday = "09:00-17:30"\nlunch = "12:00-13:00"\n'), ['check']);
+  assert.equal(odd.code, 0, odd.out);
+  assert.match(settingProblems(odd.json.warnings)[0], /^SETTINGS\.toml line 3: \[working-hours\] lunch is not a setting/);
+});
+
 test('check passes a weight of 0 and the ends of high-percent\'s range', () => {
   for (const text of ['[weights]\nmessage = 0\n', '[score]\nhigh-percent = 1\n', '[score]\nhigh-percent = 99\n']) {
     const c = run(withSettings(folder(), text), ['check']);
@@ -100,6 +124,9 @@ test('new creates SETTINGS.toml with every setting spelled out at its default, a
     for (const [k, v] of Object.entries(keys)) assert.match(body, new RegExp(`^${k} = ${v}\\b`, 'm'), `[${table}] ${k}`);
   }
   assert.match(text, /^\[lists\].*\r?\nproject-types = "".*\r?\nsystem-types = ""/m);
+  const hours = text.split(/^\[working-hours\]/m)[1].split(/^\[/m)[0];
+  for (const day of ['monday', 'tuesday', 'wednesday', 'thursday', 'friday']) assert.match(hours, new RegExp(`^${day} = "09:00-17:30"`, 'm'), day);
+  assert.doesNotMatch(hours, /^(saturday|sunday) =/m, 'the weekend is left out, so it is no working day');
   const c = runApp(a, ['check']);
   assert.equal(c.code, 0, c.out);
   assert.deepEqual(settingProblems(c.json.warnings), []);
@@ -140,6 +167,20 @@ test('nothing in the page writes SETTINGS.toml: it is not among the files the pa
   assert.doesNotMatch(watch, /SETTINGS\.toml/, 'a change waits for the next reload, so the page does not watch it');
   for (const f of ['discerny.html', ...fs.readdirSync(path.join(REPO, 'ui')).map(n => path.join('ui', n))])
     assert.doesNotMatch(fs.readFileSync(path.join(REPO, f), 'utf8'), /writeText\(\s*SETTINGS_FILE/, f);
+});
+
+test('the page and the helper get working hours only from the core\'s readSettings and workingHours, never from a reader of their own', () => {
+  const helper = fs.readFileSync(CLI, 'utf8');
+  assert.doesNotMatch(helper, /working-hours/, 'the helper never reads the table itself');
+  assert.match(helper, /C\.workingHours\(settings\(\)\.values\)/);
+  assert.match(helper, /function settings\(\) \{ return C\.readSettings\(read\(C\.SETTINGS_FILE\)\); \}/);
+  for (const c of helper.matchAll(/C\.(isWorkday|workdaysFrom|repeatOf|prepAsked|bookedOf)\(([^)]*)\)/g)) assert.ok(c[2].split(',').length >= { isWorkday: 2, workdaysFrom: 3, repeatOf: 3, prepAsked: 6, bookedOf: 3 }[c[1]], `the helper passes working hours to ${c[0]}`);
+  for (const f of fs.readdirSync(path.join(REPO, 'ui')).filter(n => n.endsWith('.js') && n !== 'core.js')) {
+    const s = fs.readFileSync(path.join(REPO, 'ui', f), 'utf8');
+    assert.doesNotMatch(s, /working-hours/, `${f} never reads the table itself`);
+    for (const c of s.matchAll(/\b(isWorkday|workdaysFrom|repeatOf|prepAsked|bookedOf)\(([^)]*)\)/g)) assert.ok(c[2].split(',').length >= { isWorkday: 2, workdaysFrom: 3, repeatOf: 3, prepAsked: 6, bookedOf: 3 }[c[1]], `${f} passes working hours to ${c[0]}`);
+  }
+  assert.match(fs.readFileSync(path.join(REPO, 'ui', 'model.js'), 'utf8'), /workingHours\(SET\.values\)/, 'the page reads them from the settings it loaded');
 });
 
 test('the Example has SETTINGS.toml, with check passing and no warning about it', () => {

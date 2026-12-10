@@ -14,6 +14,8 @@ Every eval runs over the Example: the data folder of a fictional company, Pennyw
 4. Compare the scratch folder's `INBOX.md`, `CALENDAR.md`, `IGNORED.md` and `FEEDS.md`, and the run's report, with `expect` in the same file.
 5. Run `node tools/discern.mjs connect <your usual data folder>` to switch back.
 
+A skill that reads no feed, such as `discern-preptime`, has no block in `FEEDS.md`, so its fixture holds only `scenario.json`. Leave `FEEDS.md` as it is, and in step 3 start Claude with the scenario's `now` in `DISCERN_NOW`, which every `discern` command then uses as the time: `DISCERN_NOW=<now> claude --add-dir <scratch folder>`. Compare the whole scratch folder with a copy made before the run.
+
 ## What each eval checks
 
 | ID | Where | What is checked |
@@ -45,5 +47,9 @@ Every eval runs over the Example: the data folder of a fictional company, Pennyw
 | E25 | outlook-mail and teams-chat, the report; helper tests "commit after a Run…" | A stream feed's report ends saying it is caught up, or how many days are still to read; `discern-refresh` runs it again while it isn't, up to 5 Runs |
 | E27 | every feed skill, each draft; helper tests "add refuses a draft with no valid interaction…" and "match words its commands…" | Each proposal has the `interaction` its kind calls for; news on a tracked item names its `--sender`, and a record of the user's reply its `--reply-to`, when they're in `PEOPLE.md`; an event being added, moved or cancelled writes nothing in `INTERACTIONS.md` |
 | E26 | `fixtures/outlook-calendar/free`; helper test "events adds a declined Meeting and a free one…" | A Meeting shown as free is tracked and stays quiet: it doesn't wait in the Inbox and brings no proposal. A Meeting recorded `not responded` is read again, after those never read. Declining one sets its `response` and cancels nothing |
+| E28 | `fixtures/preptime/basic`, T-0032 to T-0034; helper tests "preptime…" | Each open Prep task booked below its estimate gets one Comment by `agent` with its sessions, within `[working-hours]`, and how much is short; a title holding `"`, `'` and `$` comes through unchanged |
+| E29 | `fixtures/preptime/basic`, run twice | The second run adds no Comment and changes no file: every task is `changed: false` |
+| E30 | `fixtures/preptime/basic`, both runs | Nothing is written to the calendar: no connector is called, and only the Comments in `TASKS.md` change |
+| E31 | `fixtures/preptime/basic`, EV-0011 | A Personal Event is never named in the report |
 
 Each `<feed>.<scenario>.expected.json` also lists the expected results that aren't tied to a numbered eval.

@@ -272,7 +272,7 @@ function viewReview() {
     '<div class="progress" aria-hidden="true" data-k="rv-p"><span style="width:' + pct + '%"></span></div><ol class="steps" data-k="rv-s">' +
     steps.map(function (x) {
       return '<li class="step' + (x.done ? ' done' : '') + '" data-k="rv-' + x.key + '"><input type="checkbox" id="rv-' + x.key + '" data-ch="review" data-v="' + x.key + '"' + (x.done ? ' checked' : '') + '>' +
-        '<div class="grow"><label for="rv-' + x.key + '">' + x.n + '. ' + D.views.esc(x.title) + '</label><div class="hint">' + D.views.esc(x.help) + '</div></div>' + D.views.badge(x.count, x.tone) + D.views.bt(x.action, 'go', { v: x.go, cls: 'sm' }) + '</li>';
+        '<div class="grow"><label for="rv-' + x.key + '">' + x.n + '. ' + D.views.esc(x.title) + '</label><div class="hint">' + D.views.esc(x.help) + '</div></div>' + (x.count ? D.views.badge(x.count, x.tone) : '') + (x.action ? D.views.bt(x.action, 'go', { v: x.go, cls: 'sm' }) : '') + '</li>';
     }).join('') + '</ol>';
   return { title: 'Weekly review', sub: D.model.fmtLong(D.model.todayStr()) + ' · week ' + D.model.isoWeek(D.model.todayStr()).slice(6), tools: done ? D.views.bt('Start again', 'review-reset', { cls: 'quiet' }) : '', body: b };
 }

@@ -7,7 +7,7 @@ import path from 'node:path';
 import {
   NOW, folder, run, read, snapshot, event, USER_ADDRESS, london, mine, calendar, tracked, meeting, row, events,
   NOTHING, eventBlock, setTask, PREP_32, focus, block, booksLines, taskLine, bookedIn, draft, dismissed, rel,
-  newPerson, clean, m, report, EV,
+  newPerson, clean, m, report, EV, CORE_FILE, withSettings,
 } from './discern-setup.mjs';
 
 test('events works out each one\'s kind from who is in it, and only a new Meeting waits', () => {
@@ -360,6 +360,24 @@ test('events books each PREP block\'s time to its Prep task, live, past and arch
   assert.deepEqual(snapshot(d), before);
 });
 
+test('events books an all-day PREP block for the working days SETTINGS.toml names, as the page counts them from the same text', () => {
+  const NO_FRIDAY = '[working-hours]\nmonday = "09:00-17:30"\ntuesday = "09:00-17:30"\nwednesday = "09:00-17:30"\nthursday = "09:00-17:30"\n';
+  const C = new Function(`${fs.readFileSync(CORE_FILE, 'utf8')};return {evParse, parse, readSettings, workingHours, bookedOf};`)();
+  const day = { start: { dateTime: '2026-10-15T00:00:00.0000000', timeZone: 'UTC' }, end: { dateTime: '2026-10-17T00:00:00.0000000', timeZone: 'UTC' }, 'all-day': true };
+  const booked = (settings) => {
+    const d = calendar();
+    if (settings !== undefined) withSettings(d, settings);
+    setTask(d, 'T-0032', PREP_32);
+    const r = events(d, [{ ...block(50, 'PREP T-0032', '2026-10-15T00:00', '2026-10-17T00:00'), ...day }]);
+    const page = C.bookedOf(C.parse(read(d, 'TASKS.md')).items.find(i => i.id === 'T-0032'), C.evParse(read(d, 'CALENDAR.md')).events,
+      C.workingHours(C.readSettings(settings || '').values));
+    return [r.booked, bookedIn(d, 'T-0032'), page];
+  };
+  assert.deepEqual(booked(NO_FRIDAY), [[{ id: 'T-0032', from: 'PT0M', to: 'PT7H30M' }], 'PT7H30M', 'PT7H30M'], 'Thursday only, with Friday off');
+  assert.deepEqual(booked(), [[{ id: 'T-0032', from: 'PT0M', to: 'PT15H' }], 'PT15H', 'PT15H'], 'Thursday and Friday by default');
+  assert.deepEqual(booked(NO_FRIDAY.replace('thursday = "09:00-17:30"', 'thursday = "09:00-12:00"\nfriday = "13:00-15:00"')).slice(1), ['PT15H', 'PT15H'], 'short days are whole days');
+});
+
 test('events drops a deleted, cancelled or renamed PREP block from the booked time and its books line on the next Run, and puts back a books line the user deleted', () => {
   const d = calendar([...focus(10, 'PREP T-0032', '2026-10-13 09:00', '2026-10-13 10:00'), ...focus(11, 'PREP T-0032', '2026-10-14 09:00', '2026-10-14 09:30'),
     ...focus(12, 'PREP T-0032', '2026-10-15 09:00', '2026-10-15 11:00'), ...focus(14, 'PREP T-0032', '2026-10-16 09:00', '2026-10-16 09:15')]);
@@ -430,7 +448,7 @@ test('what a Personal Event is called is in no output of any command, and in no 
   }
   for (const o of [{ start: undefined }, { start: WORD }, { end: { dateTime: WORD } }, { 'event-id': '' }, { response: WORD }, { attendees: WORD }, { event_id: 'x' }]) assert.equal(say(CAL, [at(o)]).code, 1);
   for (const broken of [`[{"subject": "${WORD}" "start"`, WORD]) assert.equal(say(CAL, broken).code, 1);
-  say(['check']); say(['state', 'outlook-calendar']); say(['comment', 'EV-0012', '--author', 'calendar'], 'Text'); say(['ref', 'EV-0012', 'cal|2026-10-14|x']);
+  say(['check']); say(['preptime']); say(['state', 'outlook-calendar']); say(['comment', 'EV-0012', '--author', 'calendar'], 'Text'); say(['ref', 'EV-0012', 'cal|2026-10-14|x']);
   say(['match'], [{ key: 'a', scheme: 'mail', subject: 'Clinic' }, { key: 'b', scheme: 'mail', subject: 'Clinic times', conversation: 'c' }]);
   // EV-0012 is the Personal Event: each command that takes an ID is given it, whether it does what it is asked or refuses
   const id = 'EV-0012', mail = 'outlook-mail';

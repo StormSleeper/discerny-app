@@ -50,7 +50,7 @@ This file is the contract for any agent that reads or edits a Discerny data fold
 | `REFRESH-LOG.md` | Reports of feed-skill runs, newest last (created on the first run) | append only; read when asked |
 | `drafts/` | Messages you drafted for the user (`<ID>-<slug>.md`). Never sent | when asked |
 | `INTERACTIONS.md` | The log of Interactions, the events the user has let through the inbox, and their decisions about Priority people. See "Interactions" | never to edit; `discern interaction` adds to it |
-| `SETTINGS.toml` | The user's settings for this folder: the Priority pause, how the Interaction score counts, and the user's own project and system types. See "Settings" | when the user asks about a setting; the helper reads it for you |
+| `SETTINGS.toml` | The user's settings for this folder: the Priority pause, how the Interaction score counts, the user's own project and system types, and their working hours. See "Settings" | when the user asks about a setting; the helper reads it for you |
 | `DISCERNY.md` | What the folder is, and its Format version as `<!-- format: <version> -->`. No file, or no comment, means a folder older than any Format this app can Upgrade; a comment that isn't in that form can't be read, and only the user puts it right (see "Start here"). `discern check` reports it. Only an Upgrade or the user changes it; never edit it | never; run `discern check` |
 
 ### In the app folder
@@ -58,7 +58,7 @@ This file is the contract for any agent that reads or edits a Discerny data fold
 | File | Holds | Agent reads |
 |---|---|---|
 | `FEED-SKILLS.md` | The protocol every feed skill follows | when running or writing a feed skill |
-| `tools/discern.mjs` | The helper: `connect` and `new` for the data folder, `serve` to open the UI in a browser, `upgrade` for one in an older Format (0.4.0.2 or later), `interaction` to record an Interaction, `score --report` to see what's driving Interaction scores, and the IDs, times, feed key matching and writes feed skills need | run it; never read it |
+| `tools/discern.mjs` | The helper: `connect` and `new` for the data folder, `serve` to open the UI in a browser, `upgrade` for one in an older Format (0.4.0.2 or later), `interaction` to record an Interaction, `score --report` to see what's driving Interaction scores, `preptime` to find time to prepare for coming Meetings, and the IDs, times, feed key matching and writes feed skills need | run it; never read it |
 | `migrations/` | One folder per Format change since 0.4.0.2, which `discern upgrade` runs. Its `README.md` says how to write one | when an Upgrade stops at a Migration's `INSTRUCTIONS.md`, or when changing the Format |
 | `tools/evals/` | Recorded connector responses and expected results for testing the skills | only when testing a skill |
 | `.claude/skills/` | The `discern-*` skills for Claude | when running one |
@@ -136,7 +136,7 @@ Events mirror the user's calendar. `discern events`, which a calendar's feed ski
 - **The user's:** the Description, Comments, `link:` lines, `people-involved`, `projects`, relationships and agent requests. Change these as you would on an item. An event has no sub-tasks, `tags`, `urgency`, `priority` or `dependencies`: what a Meeting needs done is a task that `prepares` it or is `related` to it (see "Relationships").
 - `kind`: `meeting` when anyone else is in it, whatever it is about; else `focus` when its title starts with FOCUS, FOCUS TIME or PREP; else `personal`. **A Personal Event is private**: don't name it in a report, a log, a draft or an item. In the conversation, name one only when the user asks about it.
 - An all-day event has `start-date` and, when it lasts longer than a day, `end-date`, its last day, in place of the two `-datetime` fields.
-- `organiser-email`: the organiser's address, lower case, which each run writes. A Meeting repeats when another Event has the same title and organiser, and none of their titles starts FOCUS, FOCUS TIME or PREP: daily if one falls a working day (Monday to Friday) before or after it, else weekly if one falls 7 days before or after it. Without an `organiser-email` it counts as a one-off.
+- `organiser-email`: the organiser's address, lower case, which each run writes. A Meeting repeats when another Event has the same title and organiser, and none of their titles starts FOCUS, FOCUS TIME or PREP: daily if one falls a working day (see `[working-hours]` in "Settings") before or after it, and fewer than 7 days from it, else weekly if one falls 7 days before or after it. Without an `organiser-email` it counts as a one-off.
 - `prep: no`, on a Meeting, is the user's answer that it needs no prep. The UI asks in its Inbox, under "Prepare for these meetings?", whether a Meeting needs prep: two weeks before it, a weekly repeat only from 3 working days before it, a daily repeat never. It never asks about a Meeting that is free, cancelled, declined, started, answered `prep: no` or already prepared by a task. Prep required makes the Prep task at once, with its estimate and its `prepares` Relationship; No writes `prep: no`. Nothing else asks this: never propose a task to prepare for a Meeting from the calendar alone.
 - `response`, on a Meeting, is left out until a run has read it. `show-as: free` marks one that takes none of the user's time, so nothing about it waits in the Inbox.
 - `acknowledged: no` marks a Meeting the user hasn't seen yet. It waits in the UI's Inbox under "New in your calendar", as does one that has moved or been cancelled, even one the user declined, until the user acknowledges it. The user decides nothing there, and acknowledging isn't an Interaction.
@@ -337,7 +337,7 @@ It takes a name, address, handle or P-ID, writes today's date, and refuses someo
 
 ## Settings (SETTINGS.toml)
 
-`SETTINGS.toml` holds the settings for how this data folder is read, in the same subset of TOML as `config.toml`: comments, `[table]` headings and `key = value`. It has no decimals, so every value is a whole number, except in `[lists]`, where each is a string in quotes. It belongs to the data folder, so every computer that opens the folder uses the same settings. `config.toml` says which folder this app is connected to, and belongs to the app folder.
+`SETTINGS.toml` holds the settings for how this data folder is read, in the same subset of TOML as `config.toml`: comments, `[table]` headings and `key = value`. It has no decimals, so every value is a whole number, except in `[lists]` and `[working-hours]`, where each is a string in quotes. It belongs to the data folder, so every computer that opens the folder uses the same settings. `config.toml` says which folder this app is connected to, and belongs to the app folder.
 
 ```toml
 [priority]
@@ -358,6 +358,13 @@ done = 1
 [lists]               # the user's own types, such as "programme, study"
 project-types = ""
 system-types = ""
+
+[working-hours]       # one range a day; a day left out is not a working day
+monday = "09:00-17:30"
+tuesday = "09:00-17:30"
+wednesday = "09:00-17:30"
+thursday = "09:00-17:30"
+friday = "09:00-17:30"
 ```
 
 - The values above are the built-in defaults. A missing file or key uses the default, with no notice and no `discern check` error.
@@ -365,8 +372,11 @@ system-types = ""
 - `discern check` warns about a key it doesn't know.
 - `pause-days` sets the Priority pause. `half-life-days` and `[weights]` set how the Interaction score counts (see "Interactions"). `high-percent` and `min-people` set the two review filters on the UI's People page. Scored people are those with at least one Interaction, leaving out the user and anyone marked as left. "High score, not Priority" is the top `high-percent` of them who aren't Priority people. "Priority, low score" is the Priority people below their median, including anyone with no Interactions and never the user's manager. With fewer than `min-people` scored people, both say there isn't enough history yet.
 - `[lists]` adds the user's own types to the built-in ones for projects and systems, and never replaces them. Each is one string of names with commas between, and a name can't contain `;`, `{` or `}`. The UI offers them wherever it offers a type. Item types and every status are fixed, because the UI depends on them. Taking a name out leaves the records that use it as they are.
+- `[working-hours]` says which days are the user's working days, and the hours of each: one range a day, `"HH:MM-HH:MM"`, ending after it starts and by `24:00`, keyed `monday` to `sunday`. With no table, the working days are Monday to Friday, 09:00-17:30; with the table, only the days it names are. A working day means one of these days wherever this file says so: when a Meeting repeats, when the UI asks about prep, what an all-day `PREP` block books (`PT7H30M` a working day), and Today's "Coming up". `discern preptime` suggests sessions only within these hours. Lunch is a calendar block, not a setting. An invalid range uses that day's default (Monday to Friday 09:00-17:30, the weekend off), and a table left with no working day uses the whole default; `discern check` reports either.
 - The UI never writes this file, and reads it when it opens the folder, so a change applies on the next reload. The helper reads it on every command.
 - It's the user's to edit. Change it only when they ask you to, and never to get past a `discern check` error they haven't seen.
+
+**Agents:** when the user asks when they can prepare for their coming Meetings, run the `discern-preptime` skill. It reads only the files, `discern preptime` finds the sessions, and it adds them as a Comment on each Prep task; it never books them or writes to the calendar.
 
 **Agents:** when the user asks about scoring, such as why someone scores as they do or whether the weights suit them, run `discern score --report`, and with `--exclude-inferred` to work the scores out without the events an Upgrade inferred. It prints JSON and changes no file: each kind's share of all scores, the highest-scoring people with their breakdowns, the breakdowns logged with `yes` and `promote` decisions against those logged with `no` and `demote`, and the settings it used, with any invalid one as `discern check` would report it. `start` decisions and those with no breakdown are left out of the comparison, and it says how many. Use it to suggest changes to `SETTINGS.toml`, and change that file only when the user asks. When the report says there are too few decisions to compare, tell them that rather than drawing a conclusion. The report stays on the user's machine, so never send it anywhere or copy it into a draft.
 

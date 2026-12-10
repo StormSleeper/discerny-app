@@ -1,7 +1,7 @@
 # Discerny's settings for this data folder. They're yours to edit by hand, and Discerny never writes this file.
 # A change applies the next time you reload the page. A setting that's missing or invalid uses its default,
 # which is what's written here, and discern check reports an invalid one.
-# Every value is a whole number, except in [lists].
+# Every value is a whole number, except in [lists] and [working-hours].
 
 [priority]
 pause-days = 28       # days someone isn't proposed as a Priority person after a No or a Demote; restarts on each
@@ -21,3 +21,10 @@ done = 1              # a second event on an Item already counted
 [lists]               # your own types, added to the built-in ones: names in quotes with commas between, such as "programme, study"
 project-types = ""    # as well as project, workstream, pod and deliverable
 system-types = ""     # as well as platform, pipeline, registry, application, instrument and other
+
+[working-hours]       # one range a day, in quotes; a day left out is not a working day. Lunch is a block in your calendar, not a setting
+monday = "09:00-17:30"
+tuesday = "09:00-17:30"
+wednesday = "09:00-17:30"
+thursday = "09:00-17:30"
+friday = "09:00-17:30"

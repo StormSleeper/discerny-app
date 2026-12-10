@@ -3,7 +3,7 @@
 // tools/discern.mjs and the parser tests load this file by itself and pick out its top-level names, so they stay
 // globals, unwrapped, and other concerns may call them bare. It also creates the one global namespace, D.
 'use strict';
-var VERSION='0.5.0.10'; // the app's version; tools/discern.mjs reads it from here
+var VERSION='0.5.0.11'; // the app's version; tools/discern.mjs reads it from here
 var FORMAT='0.5.0.8'; // the Format version this app reads and writes: the newest folder in migrations/, next while one is unlanded, or 0.1.0.0 while there are none
 var OLDEST_FORMAT='0.4.0.2'; // the oldest Format an Upgrade can start from: an older folder is upgraded with Release v0.4.0.11 first
 // An Item's field values as the files write them, and the words the page shows for them
@@ -217,11 +217,22 @@ function parseToml(text,file,onError){
     try{oneLine(ln,i);}
     catch(e){if(!onError)throw e;onError({line:i+1,key:e.key,message:e.message});}});
   return {top:top,tables:tables,firstTable:firstTable,lines:lines,eol:eol};}
-// SETTINGS.toml in the data folder, which only the User edits, and what each setting may be: [default, lowest, highest], or 'list' for
-// a string of names with commas between, none by default
+// SETTINGS.toml in the data folder, which only the User edits, and what each setting may be: [default, lowest, highest], 'list' for
+// a string of names with commas between, none by default, or 'range' for one day's working hours, "HH:MM-HH:MM"
 var SETTINGS_FILE='SETTINGS.toml';
 var SETTING_RULES={priority:{'pause-days':[28,1]},score:{'half-life-days':[30,1],'high-percent':[20,1,99],'min-people':[10,1]},weights:{message:[2,0],comment:[2,0],linked:[2,0],reply:[1,0],done:[1,0]},
-  lists:{'project-types':'list','system-types':'list'}};
+  lists:{'project-types':'list','system-types':'list'},
+  'working-hours':{monday:'range',tuesday:'range',wednesday:'range',thursday:'range',friday:'range',saturday:'range',sunday:'range'}};
+// [working-hours]: Sunday first, as Date.getDay() counts. With no table, Monday to Friday 09:00-17:30; with one, only the days it names
+var WEEKDAYS=['sunday','monday','tuesday','wednesday','thursday','friday','saturday'];
+var OFFICE_HOURS='09:00-17:30';
+function defaultHours(day){return day==='saturday'||day==='sunday'?null:OFFICE_HOURS;}
+// "HH:MM-HH:MM" -> {start,end}, or null unless it's one range that ends after it starts, by 24:00
+function hoursOf(v){var m=typeof v==='string'&&/^(\d{2}):(\d{2})-(\d{2}):(\d{2})$/.exec(v);if(!m||m[2]>'59'||m[4]>'59')return null;
+  var s=m[1]*60+ +m[2],e=m[3]*60+ +m[4];return s<e&&e<=1440?{start:m[1]+':'+m[2],end:m[3]+':'+m[4]}:null;}
+// values as readSettings gives them -> the working hours of each day, Sunday first, each {start, end} or null for a day off
+function workingHours(values){var t=values&&values['working-hours'];
+  return WEEKDAYS.map(function(d){var v=t&&Object.prototype.hasOwnProperty.call(t,d)?t[d]:defaultHours(d);return v?hoursOf(v):null;});}
 // the names in a list setting, each once whatever its capitals, or null for a value a Record's {type: …} can't hold
 function listNames(v){if(typeof v!=='string'||/[;{}]/.test(v)||ol(v)!==v)return null;
   var seen=Object.create(null);return csv(v).filter(function(n){var k=n.toLowerCase();return seen[k]?false:(seen[k]=true);});}
@@ -230,11 +241,17 @@ function settingRule(table,key){var has=Object.prototype.hasOwnProperty,t=has.ca
 // nothing to report. An invalid value is the default and an error, a key it doesn't know is a warning, and no line stops the others being read.
 function readSettings(text){
   var values={},errors=[],warnings=[],table='',unknownAt={};
-  Object.keys(SETTING_RULES).forEach(function(t){values[t]={};Object.keys(SETTING_RULES[t]).forEach(function(k){values[t][k]=SETTING_RULES[t][k]==='list'?[]:SETTING_RULES[t][k][0];});});
+  Object.keys(SETTING_RULES).forEach(function(t){values[t]={};Object.keys(SETTING_RULES[t]).forEach(function(k){var r=SETTING_RULES[t][k];values[t][k]=r==='list'?[]:r==='range'?defaultHours(k):r[0];});});
+  var named={};// the days [working-hours] names, valid or not: a day it leaves out is a day off
+  var notDays=[];// the keys in [working-hours] that aren't day names, such as Monday or mon
   function at(line){return SETTINGS_FILE+' line '+line+': ';}
-  function unknown(line,t,k){if(unknownAt[line])return;unknownAt[line]=1;warnings.push({line:line,message:at(line)+(t?'['+t+'] ':'')+k+' is not a setting Discerny knows, so it does nothing'});}
+  function unknown(line,t,k){if(unknownAt[line])return;unknownAt[line]=1;if(t==='working-hours')notDays.push(k);warnings.push({line:line,message:at(line)+(t?'['+t+'] ':'')+k+' is not a setting Discerny knows, so it does nothing'});}
   function refuse(line,k,r,shown){
     if(r==='list'){errors.push({line:line,message:at(line)+k+' must be names in quotes with commas between, such as "one, two", and none of ; { }, not '+ol(shown)+', so it adds none'});return;}
+    // a good range with no quotes, such as monday = 09:00-17:30
+    if(r==='range'&&hoursOf(shown)){named[k]=true;errors.push({line:line,message:at(line)+k+' is missing its quotes: write '+k+' = "'+shown+'". Until it has them, it uses the default, '+(defaultHours(k)||'not a working day')});return;}
+    if(r==='range'){named[k]=true;errors.push({line:line,message:at(line)+k+' must be a range of hours in quotes, such as "'+OFFICE_HOURS+'", that ends after it starts and by 24:00, not '+ol(shown)+
+      ', so it uses the default, '+(defaultHours(k)||'not a working day')});return;}
     var want=r[2]!==undefined?'a whole number from '+r[1]+' to '+r[2]:'a whole number of at least '+r[1];
     errors.push({line:line,message:at(line)+k+' must be '+want+', not '+shown+', so it uses the default, '+r[0]});}
   // the table each line falls under, for an error raised before the line is stored
@@ -249,10 +266,18 @@ function readSettings(text){
     if(!r){unknown(line,t,k);return;}
     var v=e.value;
     if(r==='list'){var names=listNames(v);if(names)values[t][k]=names;else refuse(line,k,r,typeof v==='string'?'"'+v+'"':String(v));return;}
+    if(r==='range'){if(hoursOf(v)){named[k]=true;values[t][k]=v;}else refuse(line,k,r,typeof v==='string'?'"'+v+'"':String(v));return;}
     if(typeof v!=='number'||v<r[1]||(r[2]!==undefined&&v>r[2])){refuse(line,k,r,typeof v==='string'?'"'+v+'"':String(v));return;}
     values[t][k]=v;});}
   look('',cfg.top);
   Object.keys(cfg.tables).forEach(function(t){look(t,cfg.tables[t]);});
+  if(cfg.tables['working-hours']){
+    var wh=values['working-hours'];WEEKDAYS.forEach(function(d){if(!named[d])wh[d]=null;});
+    if(WEEKDAYS.every(function(d){return !wh[d];})){
+      WEEKDAYS.forEach(function(d){wh[d]=defaultHours(d);});
+      var head=under.indexOf('working-hours')+1;
+      errors.push({line:head,message:at(head)+'[working-hours] names no working day, so it uses the default, Monday to Friday '+OFFICE_HOURS+
+        (notDays.length?'. Name the days in full in lower case, monday to sunday, not as '+notDays.join(', '):'')});}}
   errors.sort(function(a,b){return a.line-b.line;});
   warnings.sort(function(a,b){return a.line-b.line;});
   return {values:values,errors:errors,warnings:warnings};}
@@ -300,30 +325,35 @@ function evKind(e,own){
   return FOCUS_TITLE.test(String(e.subject||''))?'focus':'personal';}
 // The reserved words a Focus block's title starts with: FOCUS, FOCUS TIME or PREP, in any case, then anything but a letter or digit
 var FOCUS_TITLE=/^\s*(focus( time)?|prep)(?![a-z0-9])/i;
-// ---- Prep tasks. Working days are Monday to Friday, on "YYYY-MM-DD" days; these two are all that knows it.
+// ---- Prep tasks. Working days, on "YYYY-MM-DD" days, are those with working hours: hours as workingHours gives them, from [working-hours]
+// in SETTINGS.toml. Every function below that counts working days takes hours last, and with none it is Monday to Friday.
 function shiftDay(day,n){var p=String(day).slice(0,10).split('-').map(Number);return new Date(Date.UTC(p[0],p[1]-1,p[2]+n)).toISOString().slice(0,10);}
-function isWorkday(day){var w=new Date(shiftDay(day,0)+'T00:00:00Z').getUTCDay();return w!==0&&w!==6;}
+// hours, or the default when it isn't seven days or names no working day, so a count of working days always ends
+function hoursOrDefault(hours){return Array.isArray(hours)&&hours.length===7&&hours.some(Boolean)?hours:workingHours();}
+function isWorkday(day,hours){return !!hoursOrDefault(hours)[new Date(shiftDay(day,0)+'T00:00:00Z').getUTCDay()];}
 // the day n working days after day (before it, for n below 0); 0 gives day itself, working or not
-function workdaysFrom(day,n){var d=shiftDay(day,0),step=n<0?-1:1,k=Math.abs(n);while(k>0){d=shiftDay(d,step);if(isWorkday(d))k--;}return d;}
+function workdaysFrom(day,n,hours){var h=hoursOrDefault(hours),d=shiftDay(day,0),step=n<0?-1:1,k=Math.abs(n);while(k>0){d=shiftDay(d,step);if(isWorkday(d,h))k--;}return d;}
 // A Meeting repeats when another Event has its title, trimmed and in any case, and its organiser-email, and the title isn't a Focus
-// block's: 'daily' when one falls on the working day before or after it, else 'weekly' when one falls 7 days before or after it, else ''.
+// block's: 'daily' when one falls on the working day before or after it, that day being fewer than 7 days away, else 'weekly' when one
+// falls 7 days before or after it, else ''. With one working day a week, the working day next to it is a week away, so that is weekly.
 // A cancelled one counts. One with no organiser recorded is a one-off.
-function repeatOf(ev,events){
+function repeatOf(ev,events,hours){
   function key(e){var t=String(e.title||'').trim().toLowerCase(),o=String(e.meta['organiser-email']||'').trim().toLowerCase();return t&&o&&!FOCUS_TITLE.test(t)?t+'\n'+o:'';}
   var k=key(ev),day=evStart(ev).slice(0,10);if(!k||!day)return '';
   var days=(events||[]).filter(function(e){return e!==ev&&e.id!==ev.id&&key(e)===k;}).map(function(e){return evStart(e).slice(0,10);});
-  if(days.indexOf(workdaysFrom(day,-1))>=0||days.indexOf(workdaysFrom(day,1))>=0)return 'daily';
+  var near=[workdaysFrom(day,-1,hours),workdaysFrom(day,1,hours)].filter(function(d){return Math.abs(Date.parse(d)-Date.parse(day))<7*864e5;});
+  if(near.some(function(d){return days.indexOf(d)>=0;}))return 'daily';
   if(days.indexOf(shiftDay(day,-7))>=0||days.indexOf(shiftDay(day,7))>=0)return 'weekly';
   return '';}
 // Whether the Inbox asks if a Meeting needs prep, now being local "YYYY-MM-DD HH:MM" and rels RELATIONSHIPS.md's as rParse gives them.
 // Never for a free, cancelled or declined one, one that has started, one answered prep: no, or one a Task prepares already; given
 // isTask(id), a prepares line counts only when its Task still exists.
 // A daily one never; a weekly one from 3 working days before it, at its time of day; any other from 14 days before it.
-function prepAsked(ev,events,rels,now,isTask){var m=ev.meta,start=evStart(ev);
+function prepAsked(ev,events,rels,now,isTask,hours){var m=ev.meta,start=evStart(ev);
   if(m.kind!=='meeting'||!start||m['show-as']==='free'||m.status==='cancelled'||m.response==='declined'||/^no$/i.test(m.prep||''))return false;
   if(start<=now||(rels||[]).some(function(r){return r.type==='prepares'&&r.b===ev.id&&(!isTask||isTask(r.a));}))return false;
-  var rep=repeatOf(ev,events);if(rep==='daily')return false;
-  return (rep==='weekly'?workdaysFrom(start,-3):shiftDay(start,-14))+start.slice(10)<=now;}
+  var rep=repeatOf(ev,events,hours);if(rep==='daily')return false;
+  return (rep==='weekly'?workdaysFrom(start,-3,hours):shiftDay(start,-14))+start.slice(10)<=now;}
 // The Task a Focus block titled PREP then a Task's ID books, 'T-####', or '' for none: "PREP T-0032", "prep: t32 slides"
 function prepBlockId(title){var m=/^\s*prep[^a-z0-9]*t[^a-z0-9]*(\d+)(?![a-z0-9])/i.exec(String(title||''));
   if(!m||!FOCUS_TITLE.test(title))return '';var n=parseInt(m[1],10);return 'T-'+(n<1e4?('000'+n).slice(-4):n);}
@@ -336,12 +366,13 @@ function durationOf(ms){var mi=Math.round(ms/6e4),h=Math.floor(mi/60);mi-=h*60;r
 var PREP_ESTIMATES=[{value:'PT30M',label:'30m'},{value:'PT1H',label:'1hr'},{value:'PT2H',label:'2hr'},{value:'PT4H',label:'4hr'},{value:'PT7H30M',label:'1 day'}];
 // A Prep task's booked time, as prep-booked-duration writes it: the sum of the Focus blocks among blocks (CALENDAR.md's and the archive's)
 // whose title names it, that aren't cancelled and start at or after it reached the User (every one, for a Task with no received time).
-// An all-day block books a working day for each working day of it, and counts from the day the Task reached the User.
-function bookedOf(task,blocks){var from=receivedOf(task.meta),ms=0;
+// An all-day block books a day of prep, 7.5 hours, for each working day of it, whatever that day's hours, and counts from the day the
+// Task reached the User.
+function bookedOf(task,blocks,hours){var from=receivedOf(task.meta),ms=0;
   (blocks||[]).forEach(function(b){var s=evStart(b),e=evEnd(b);
     if(b.meta.kind!=='focus'||b.meta.status==='cancelled'||prepBlockId(b.title)!==task.id||!s||s<(s.length===10?from.slice(0,10):from))return;
     if(s.length>10&&e.length>10)ms+=Math.max(0,Date.parse(e.replace(' ','T')+':00Z')-Date.parse(s.replace(' ','T')+':00Z'));
-    else if(s.length===10)for(var d=s,last=evLastDay(b);d<=last;d=shiftDay(d,1))if(isWorkday(d))ms+=durationMs('PT7H30M');});
+    else if(s.length===10)for(var d=s,last=evLastDay(b);d<=last;d=shiftDay(d,1))if(isWorkday(d,hours))ms+=durationMs('PT7H30M');});
   return durationOf(ms);}
 // ---- people (PEOPLE.md): "## Group" headings, "- Name {id: P-0002; company: …; department: …; title: …; manager: …; external: yes;
 // status: left; checked-date: YYYY-MM-DD; emails: a, b; handles: a, b}" + description, history and comment lines
@@ -869,7 +900,7 @@ var D = { core: {
   commentsOf: commentsOf, toAck: toAck, addComment: addComment, CHANGE_FIELDS: CHANGE_FIELDS,
   fieldChange: fieldChange, changeUndo: changeUndo, serialize: serialize, changesOf: changesOf,
   changeKey: changeKey, priorityPaused: priorityPaused, parseToml: parseToml, SETTINGS_FILE: SETTINGS_FILE,
-  readSettings: readSettings, ignoredOf: ignoredOf, ignoredLine: ignoredLine, nextId: nextId,
+  readSettings: readSettings, workingHours: workingHours, ignoredOf: ignoredOf, ignoredLine: ignoredLine, nextId: nextId,
   setNextId: setNextId, fmtId: fmtId, getSub: getSub, PFIELDS: PFIELDS, PLABEL: PLABEL, USER_ID: USER_ID,
   pParse: pParse, pSerItem: pSerItem, pSerialize: pSerialize, histSub: histSub, addHistory: addHistory,
   pNextId: pNextId, pSetNextId: pSetNextId, ensurePIds: ensurePIds, depList: depList, NOTE_RE: NOTE_RE,

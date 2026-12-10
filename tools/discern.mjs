@@ -6,8 +6,9 @@
 //   node tools/discern.mjs <command> [args] [--dir <folder>] [--now <ISO time>]
 //   node tools/discern.mjs --version   prints the app's version (VERSION in ui/core.js)
 //
-// Commands: connect, new, state, match, who, local, add, propose, events, ignore, comment, change, interaction, score, ref, commit, log, check, upgrade, serve.
-// FEED-SKILLS.md describes the commands feed skills use; AGENTS.md describes connect, new, serve, upgrade, interaction and score.
+// Commands: connect, new, state, match, who, local, add, propose, events, preptime, ignore, comment, change, interaction, score, ref, commit, log, check, upgrade, serve.
+// FEED-SKILLS.md describes the commands feed skills use; AGENTS.md describes connect, new, serve, upgrade, interaction, score and preptime,
+// which the discern-preptime skill runs.
 // Input for match, add, propose, events, ignore, local (several values) and log comes in --input or on stdin (JSON, or text for log); output is JSON on stdout.
 // Exit codes: 0 done, 1 invalid input (the message says what to fix), 2 the user must decide.
 // Every command but connect, new, check, upgrade and --version refuses a data folder in another Format, with exit 2.
@@ -68,7 +69,7 @@ function loadCore() {
     'INTERACTIONS_FILE', 'INTER_HEAD', 'PROPOSAL_INTERACTIONS', 'addInteractions', 'checkInteractions', 'creditById', 'creditByName', 'ITEM_PEOPLE', 'NO_PERSON', 'namesIn', 'peopleOn', 'contactsOf', 'addedNames', 'union', 'linkedEvents',
     'INTER_KINDS', 'interactionsOf', 'interactionScores', 'scoreExplanation', 'scoreable', 'priorityIds', 'priorityStatus', 'tenths', 'realDay',
     'evParse', 'evSerItem', 'evNextId', 'evStart', 'evEnd', 'evLastDay', 'evKind', 'fmtEId', 'EV_KINDS', 'EV_STATUS', 'EV_RESPONSES', 'CALENDAR_FIELDS', 'CAL_HEAD', 'CAL_ARCHIVE_HEAD',
-    'receivedOf', 'rParse', 'REL_HEAD', 'isWorkday', 'workdaysFrom', 'repeatOf', 'prepAsked', 'prepBlockId', 'durationMs', 'durationOf', 'bookedOf', 'PREP_ESTIMATES', 'EV_ORDER', 'META_ORDER'];
+    'receivedOf', 'rParse', 'REL_HEAD', 'isWorkday', 'workdaysFrom', 'repeatOf', 'prepAsked', 'prepBlockId', 'durationMs', 'durationOf', 'bookedOf', 'PREP_ESTIMATES', 'workingHours', 'EV_ORDER', 'META_ORDER'];
   const ret = '{' + names.map(n => `${n}: typeof ${n} === 'undefined' ? undefined : ${n}`).join(', ') + '}';
   try { return new Function(`'use strict';\n${fs.readFileSync(p, 'utf8')}\n;return ${ret};`)(); }
   catch (e) { fail(`ui/core.js did not load: ${e.message}`); }
@@ -1427,9 +1428,10 @@ function keepPrep(evs, seen, moves) {
     if (seen.has(ev)) res.prep_unmatched.push({ event: ev.id, title: ev.title, why: done.has(id) ? 'done' : open.has(id) ? 'no estimate' : 'unknown' });
   });
   res.prep_unmatched.sort((a, b) => a.event.localeCompare(b.event));
+  const hours = C.workingHours(settings().values);
   open.forEach(({ it }) => {
     if (!prepTask(it.id)) return;
-    const was = it.meta['prep-booked-duration'] || '', now = C.bookedOf(it, evs);
+    const was = it.meta['prep-booked-duration'] || '', now = C.bookedOf(it, evs, hours);
     if (C.durationMs(was || 'PT0M') === C.durationMs(now)) return;
     it.meta['prep-booked-duration'] = now; changed.add(it.id);
     res.booked.push({ id: it.id, from: was || 'PT0M', to: now });
@@ -1454,6 +1456,128 @@ function keepPrep(evs, seen, moves) {
   return res;
 }
 CMD.meetings = () => fail('discern meetings is now discern events <feed>, which takes every event the calendar gave, not only the Meetings');
+
+// ---------------------------------------------------------------- discern preptime
+// Finds when the user could prepare for each coming Meeting, and writes nothing. A Prep task is offered sessions while its booked time is
+// below its estimate and it prepares a Meeting in CALENDAR.md that starts after now and is neither cancelled nor declined. A session is 30
+// minutes, starting on the hour or half hour, from now until its Meeting starts: within the working hours of a working day, or in a Focus
+// block with nothing busy alongside, whatever the hour. Busy is every Event that isn't free, cancelled or declined, a Personal Event
+// included: an all-day one all day, and a PREP block always, as its time is some Task's already. The Meetings choose in turn, earliest first,
+// each taking its earliest sessions. A run of prep, the sessions and the PREP blocks in the calendar with less than a session between them,
+// whichever tasks they are for, is never longer than RUN_MAX, so a session never adds to a run that long already.
+// Each task comes with the Comment that suggests its sessions, for the caller to quote for its own shell, and changed: false when the newest
+// suggestion by agent on the Task says the same already, so a second run adds a Comment only where the suggestion has moved.
+// Personal Events are private: what this prints names Tasks and Meetings by ID alone. calendar_read says when a calendar feed last ran,
+// in local time, and calendar_read_today whether that was today, since the slots are only as good as CALENDAR.md.
+const SESSION = 30 * 6e4, RUN_MAX = 2 * HOUR;
+const PREP_TITLE = /^\s*prep(?![a-z0-9])/i;
+CMD.preptime = function () {
+  const now = nowDate().getTime(), tz = timezone(), hours = C.workingHours(settings().values);
+  const at = wall => wallToInstant(wall, tz).getTime(), nextDay = day => new Date(Date.parse(day) + DAY).toISOString().slice(0, 10);
+  const evs = C.evParse(read(CALENDAR_FILE)).events.filter(ev => C.realDay(C.evStart(ev).slice(0, 10)));
+  // when an Event is, [start, end) in ms: an all-day one from the midnight its first day starts to the one its last day ends, and one with
+  // no end time a session long
+  const span = ev => {
+    const s = C.evStart(ev), e = C.evEnd(ev);
+    if (s.length === 10) return [at(s + ' 00:00'), at(nextDay(C.evLastDay(ev)) + ' 00:00')];
+    const a = at(s);
+    return [a, Math.max(a + SESSION, e.length > 10 ? at(e) : 0)];
+  };
+  const overlaps = (p, q) => p[0] < q[1] && q[0] < p[1];
+  const counts = ev => ev.meta.status !== 'cancelled' && ev.meta['show-as'] !== 'free' && ev.meta.response !== 'declined';
+  const plainFocus = ev => ev.meta.kind === 'focus' && !PREP_TITLE.test(ev.title);
+  const busy = evs.filter(ev => counts(ev) && !plainFocus(ev)).map(span);
+  const prepBlocks = evs.filter(ev => counts(ev) && ev.meta.kind === 'focus' && PREP_TITLE.test(ev.title)).map(span);
+  // a timed Focus block is offered with nothing busy alongside, and is busy itself otherwise; an all-day one is neither
+  const offered = [];
+  evs.filter(ev => counts(ev) && plainFocus(ev) && C.evStart(ev).length > 10).forEach(ev => {
+    const s = span(ev);
+    (busy.some(b => overlaps(b, s)) ? busy : offered).push(s);
+  });
+
+  // the Prep tasks, each with the Meeting it prepares for
+  const byId = new Map(evs.map(ev => [ev.id, ev])), rels = C.rParse(read('RELATIONSHIPS.md')).rels;
+  const wanted = [], skipped = [];
+  C.parse(read('TASKS.md')).items.filter(it => !it.done).forEach(it => {
+    const estimate = C.durationMs(it.meta['prep-estimate-duration']);
+    if (estimate === null) return;
+    const meetings = rels.filter(r => r.type === 'prepares' && r.a === it.id).map(r => byId.get(r.b)).filter(ev => ev && ev.meta.kind === 'meeting')
+      .map(ev => ({ ev, start: span(ev)[0] })).sort((p, q) => p.start - q.start);
+    const coming = meetings.find(m => m.ev.meta.status !== 'cancelled' && m.ev.meta.response !== 'declined' && m.start > now), m = coming || meetings[0];
+    const need = Math.ceil((estimate - (C.durationMs(it.meta['prep-booked-duration'] || 'PT0M') || 0)) / SESSION) * SESSION;
+    const skip = why => skipped.push({ id: it.id, ...(m ? { meeting: m.ev.id } : {}), why });
+    if (!m) return skip('no meeting');
+    if (need <= 0) return skip('booked');
+    if (!coming) return skip(m.ev.meta.status === 'cancelled' ? 'meeting cancelled' : m.ev.meta.response === 'declined' ? 'meeting declined' : 'meeting started');
+    wanted.push({ it, id: it.id, meeting: m.ev.id, before: m.start, need });
+  });
+  wanted.sort((p, q) => p.before - q.before || p.id.localeCompare(q.id));
+  skipped.sort((p, q) => p.id.localeCompare(q.id));
+
+  // the open time: each working day's hours, from today to the last Meeting's day, and the Focus blocks offered
+  const open = offered.slice(), last = wanted.length ? local(new Date(Math.max(...wanted.map(w => w.before))), tz).slice(0, 10) : '';
+  for (let day = local(new Date(now), tz).slice(0, 10); last && day <= last; day = nextDay(day)) {
+    if (!C.isWorkday(day, hours)) continue;
+    const h = hours[new Date(day + 'T00:00:00Z').getUTCDay()];
+    open.push([at(`${day} ${h.start}`), h.end === '24:00' ? at(nextDay(day) + ' 00:00') : at(`${day} ${h.end}`)]);
+  }
+  open.sort((p, q) => p[0] - q[0]);
+  const merged = [];
+  open.forEach(o => { const top = merged[merged.length - 1]; if (top && o[0] <= top[1]) top[1] = Math.max(top[1], o[1]); else merged.push(o.slice()); });
+  // the sessions in it, from now on, that nothing busy overlaps
+  const sessions = [];
+  merged.forEach(([a, b]) => {
+    const from = Math.max(a, now), wall = local(new Date(from), tz);
+    let g = at(wall.slice(0, 14) + (wall.slice(14) < '30' ? '00' : '30'));
+    while (g < from) g += SESSION;
+    for (; g + SESSION <= b; g += SESSION) if (!busy.some(x => overlaps(x, [g, g + SESSION]))) sessions.push(g);
+  });
+  sessions.sort((p, q) => p - q);
+
+  const taken = new Set();
+  // how long the run of prep would be with a session at g: from the start of the first part to the end of the last
+  const runWith = g => {
+    const parts = prepBlocks.concat([...taken].map(x => [x, x + SESSION]));
+    let a = g, b = g + SESSION, grew = true;
+    while (grew) { grew = false; for (const p of parts) if (p[0] < b + SESSION && p[1] > a - SESSION && (p[0] < a || p[1] > b)) { a = Math.min(a, p[0]); b = Math.max(b, p[1]); grew = true; } }
+    return b - a;
+  };
+  const wall = ms => local(new Date(ms), tz);
+  const tasks = wanted.map(w => {
+    const got = [];
+    for (const g of sessions) {
+      if (got.length * SESSION >= w.need || g + SESSION > w.before) break;
+      if (taken.has(g) || runWith(g) > RUN_MAX) continue;
+      taken.add(g); got.push(g);
+    }
+    const missing = w.need - got.length * SESSION, comment = prepComment(w.it, w.meeting, got.map(g => [wall(g), wall(g + SESSION)]), missing);
+    return { id: w.id, meeting: w.meeting, need: C.durationOf(w.need), sessions: got.map(g => ({ start: wall(g), end: wall(g + SESSION) })), missing: C.durationOf(missing),
+      comment, changed: lastSuggestion(w.it) !== comment };
+  });
+  // how fresh the calendar is: the newest last-run-utc of a horizon feed, local, or null for never read
+  const S = feeds(), runs = Object.values(S.blocks).filter(b => b.name !== 'defaults' && isHorizon(b)).map(b => Date.parse(val(b, 'last-run-utc'))).filter(Number.isFinite);
+  const calendarRead = runs.length ? local(new Date(Math.max(...runs)), tz) : null;
+  out({ tasks, skipped, calendar_read: calendarRead, calendar_read_today: !!calendarRead && calendarRead.slice(0, 10) === local(new Date(now), tz).slice(0, 10) });
+};
+// The Comment suggesting a Prep task's sessions: PREP_FIRST, then a line for each run of its own sessions back to back, with the title the
+// calendar Run reads as booking it, and how much is missing, if any. sessions are [start, end], local "YYYY-MM-DD HH:MM", in time order.
+const PREP_FIRST = 'Suggested times to prepare, to book in your calendar with the title given:';
+const WEEKDAY = 'Sun Mon Tue Wed Thu Fri Sat'.split(' ');
+function prepComment(it, meeting, sessions, missing) {
+  const runs = [];
+  sessions.forEach(([s, e]) => { const top = runs[runs.length - 1]; if (top && top[1] === s) top[1] = e; else runs.push([s, e]); });
+  const day = s => `${WEEKDAY[new Date(s.slice(0, 10) + 'T00:00:00Z').getUTCDay()]} ${dMon(s)}`;
+  const span = ms => { const h = Math.floor(ms / HOUR), m = Math.round(ms % HOUR / 6e4), unit = (n, w) => n ? `${n} ${w}${n > 1 ? 's' : ''}` : '';
+    return [unit(h, 'hour'), unit(m, 'minute')].filter(Boolean).join(' '); };
+  return [PREP_FIRST, ...runs.map(([s, e]) => `${day(s)} ${s.slice(11)}-${e.slice(11)}, as PREP - ${it.id} ${it.title.trim()}`),
+    ...(missing > 0 ? [`${span(missing)} short: there isn't enough free time before ${meeting}.`] : [])].join('\n');
+}
+// the text of the newest suggestion by agent on an Item, lines as the Comment's text has them, or null for none
+function lastSuggestion(it) {
+  const text = c => String(c.v || '').replace(/\r\n?/g, '\n').split('\n').map(l => l.trimEnd()).join('\n').trim();
+  const mine = C.commentsOf(it).filter(c => (c.f || {}).author === 'agent' && text(c).split('\n')[0] === PREP_FIRST);
+  return mine.length ? text(mine[mine.length - 1]) : null;
+}
 
 CMD.ignore = function () {
   const rows = stdinJson(), tz = timezone(), date = local(nowDate(), tz).slice(0, 10);
@@ -1935,7 +2059,7 @@ if (cmd === '--version' || cmd === 'version') {
   process.exit(0);
 }
 if (!cmd || !CMD[cmd]) {
-  process.stdout.write('usage: node tools/discern.mjs <connect|new|state|match|who|local|add|propose|events|ignore|comment|change|interaction|score|ref|commit|log|check|upgrade|serve> [args] [--dir <folder>] [--now <ISO>]\nSee FEED-SKILLS.md for the commands feed skills use, and AGENTS.md for connect, new, serve, upgrade, interaction and score.\n');
+  process.stdout.write('usage: node tools/discern.mjs <connect|new|state|match|who|local|add|propose|events|preptime|ignore|comment|change|interaction|score|ref|commit|log|check|upgrade|serve> [args] [--dir <folder>] [--now <ISO>]\nSee FEED-SKILLS.md for the commands feed skills use, and AGENTS.md for connect, new, serve, upgrade, interaction and score.\n');
   process.exit(cmd ? 1 : 0);
 }
 // serve starts with no usable folder when it can switch to one, so the page can offer Change folder.

@@ -15,7 +15,7 @@ function loadCore() {
     'serItem', 'canMerge', 'mergeItem', 'mergeRefs', 'fieldChange', 'changeUndo', 'priorityPaused', 'dueOf', 'setDue', 'receivedOf',
     'aParse', 'aLine', 'logParse', 'rParse', 'relLine', 'ignoredOf', 'ignoredLine', 'addHistory', 'parseToml', 'readSettings',
     'INTER_HEAD', 'interactionsOf', 'checkInteractions', 'addInteractions', 'dropInteractions', 'removeInteractions', 'restoreInteractions', 'interactionScore', 'interactionScores', 'scoreExplanation', 'scoreable', 'reviewLists', 'decisionLine', 'creditByName', 'creditById', 'acceptEvents', 'raisedByUser', 'peopleOn', 'contactsOf', 'ackEvents', 'doneEvents', 'linkedEvents',
-    'META_ORDER', 'EV_ORDER', 'isWorkday', 'workdaysFrom', 'repeatOf', 'prepAsked', 'prepBlockId', 'durationMs', 'durationOf', 'bookedOf', 'PREP_ESTIMATES'];
+    'META_ORDER', 'EV_ORDER', 'isWorkday', 'workdaysFrom', 'repeatOf', 'prepAsked', 'prepBlockId', 'durationMs', 'durationOf', 'bookedOf', 'PREP_ESTIMATES', 'workingHours'];
   const ret = '{' + names.map(n => `${n}: typeof ${n} === 'undefined' ? undefined : ${n}`).join(', ') + '}';
   return new Function(`'use strict';\n${fs.readFileSync(path.join(REPO, 'ui', 'core.js'), 'utf8')}\n;return ${ret};`)();
 }
@@ -739,7 +739,8 @@ test('the Agent log reads each entry\'s ID, its times, the request and the resul
 });
 
 // ---------------------------------------------------------------- SETTINGS.toml and the parser it shares with config.toml
-const DEFAULTS = { priority: { 'pause-days': 28 }, score: { 'half-life-days': 30, 'high-percent': 20, 'min-people': 10 }, weights: { message: 2, comment: 2, linked: 2, reply: 1, done: 1 }, lists: { 'project-types': [], 'system-types': [] } };
+const DEFAULTS = { priority: { 'pause-days': 28 }, score: { 'half-life-days': 30, 'high-percent': 20, 'min-people': 10 }, weights: { message: 2, comment: 2, linked: 2, reply: 1, done: 1 }, lists: { 'project-types': [], 'system-types': [] },
+  'working-hours': { monday: '09:00-17:30', tuesday: '09:00-17:30', wednesday: '09:00-17:30', thursday: '09:00-17:30', friday: '09:00-17:30', saturday: null, sunday: null } };
 
 test('the TOML parser in the core reads its subset: comments, tables, strings, whole numbers and booleans', () => {
   const t = C.parseToml(`# a comment\r\ntop = 'C:\\x' # after\r\n\r\n[one]\r\nn = -1_000\r\nyes = true\r\ns = "a\\tb"\r\n`, 'any.toml');
@@ -774,7 +775,7 @@ test('readSettings: no file, an empty one, or a missing key gives the built-in d
 
 test('readSettings: every setting can be changed, and a weight may be 0', () => {
   const s = C.readSettings('[priority]\npause-days = 14\n[score]\nhalf-life-days = 7\nhigh-percent = 99\nmin-people = 1\n[weights]\nmessage = 0\ncomment = 3\nlinked = 4\nreply = 5\ndone = 6\n[lists]\nproject-types = "programme"\nsystem-types = "database"\n');
-  assert.deepEqual(s.values, { priority: { 'pause-days': 14 }, score: { 'half-life-days': 7, 'high-percent': 99, 'min-people': 1 }, weights: { message: 0, comment: 3, linked: 4, reply: 5, done: 6 }, lists: { 'project-types': ['programme'], 'system-types': ['database'] } });
+  assert.deepEqual(s.values, { priority: { 'pause-days': 14 }, score: { 'half-life-days': 7, 'high-percent': 99, 'min-people': 1 }, weights: { message: 0, comment: 3, linked: 4, reply: 5, done: 6 }, lists: { 'project-types': ['programme'], 'system-types': ['database'] }, 'working-hours': DEFAULTS['working-hours'] });
   assert.deepEqual(s.errors, []);
 });
 
@@ -830,6 +831,76 @@ test('readSettings: a key it doesn\'t know is a warning naming the line, whereve
   assert.match(s.warnings[1].message, /^SETTINGS\.toml line 3: .*pause-dayz/);
   assert.equal(s.values.weights.done, 4);
   assert.deepEqual(s.values.priority, DEFAULTS.priority);
+});
+
+// working hours, Sunday first as Date.getDay() counts, each {start, end} or null for a day off
+const OFFICE = { start: '09:00', end: '17:30' };
+const MON_FRI = [null, OFFICE, OFFICE, OFFICE, OFFICE, OFFICE, null];
+
+test('workingHours: no [working-hours] table is Monday to Friday, 09:00-17:30', () => {
+  for (const text of ['', '[priority]\npause-days = 14\n']) {
+    const s = C.readSettings(text);
+    assert.deepEqual(s.values['working-hours'], DEFAULTS['working-hours']);
+    assert.deepEqual(C.workingHours(s.values), MON_FRI);
+  }
+  assert.deepEqual(C.workingHours({}), MON_FRI, 'values with no working hours at all');
+  assert.deepEqual(C.workingHours(undefined), MON_FRI);
+});
+
+test('workingHours: with the table there, only the days it names are working days, each with its own range', () => {
+  const s = C.readSettings('[working-hours]\nmonday = "09:00-17:30"\nfriday = \'08:15-16:00\' # short Friday\nsaturday = "00:00-24:00"\n');
+  assert.deepEqual([s.errors, s.warnings], [[], []]);
+  assert.deepEqual(s.values['working-hours'], { monday: '09:00-17:30', tuesday: null, wednesday: null, thursday: null, friday: '08:15-16:00', saturday: '00:00-24:00', sunday: null });
+  assert.deepEqual(C.workingHours(s.values), [null, OFFICE, null, null, null, { start: '08:15', end: '16:00' }, { start: '00:00', end: '24:00' }]);
+});
+
+test('workingHours: an invalid range uses that day\'s default, names its line and day, and leaves the other days alone', () => {
+  for (const value of ['"9-5"', '"17:30-09:00"', '"09:00-09:00"', '"25:00-26:00"', '"09:00-24:30"', '"09:60-17:00"', '9', 'true', '"09:00-12:00, 13:00-17:30"', '"9:00-17:30"', '""']) {
+    const s = C.readSettings('# mine\n[working-hours]\nmonday = "10:00-16:00"\nfriday = ' + value + ' # why\n');
+    assert.deepEqual(C.workingHours(s.values), [null, { start: '10:00', end: '16:00' }, null, null, null, OFFICE, null], value);
+    assert.deepEqual(s.errors.map(e => e.line), [4], value);
+    assert.match(s.errors[0].message, /^SETTINGS\.toml line 4: friday must be a range of hours in quotes, such as "09:00-17:30", .*, so it uses the default, 09:00-17:30$/, value);
+    assert.ok(s.errors[0].message.includes(value.replace(/'/g, '"')), s.errors[0].message);
+    assert.doesNotMatch(s.errors[0].message, /\n/);
+  }
+  const weekend = C.readSettings('[working-hours]\nmonday = "09:00-17:30"\nsunday = "noon"\n');
+  assert.deepEqual(C.workingHours(weekend.values), [null, OFFICE, null, null, null, null, null]);
+  assert.match(weekend.errors[0].message, /^SETTINGS\.toml line 3: sunday must be .*, so it uses the default, not a working day$/);
+});
+
+test('workingHours: a range with no quotes says only that its quotes are missing', () => {
+  for (const [value, line] of [['09:00-17:30', 'friday = 09:00-17:30 # why'], ['10:00-16:00', 'friday = 10:00-16:00']]) {
+    const s = C.readSettings('# mine\n[working-hours]\nmonday = "10:00-16:00"\n' + line + '\n');
+    assert.deepEqual(C.workingHours(s.values), [null, { start: '10:00', end: '16:00' }, null, null, null, OFFICE, null], value);
+    assert.deepEqual(s.errors.map(e => e.message), [`SETTINGS.toml line 4: friday is missing its quotes: write friday = "${value}". Until it has them, it uses the default, 09:00-17:30`], value);
+  }
+});
+
+test('workingHours: a key that is not a day is a warning, and changes no day', () => {
+  const s = C.readSettings('[working-hours]\nmonday = "09:00-17:30"\nlunch = "12:00-13:00"\n');
+  assert.deepEqual(s.errors, []);
+  assert.deepEqual(s.warnings.map(w => w.line), [3]);
+  assert.match(s.warnings[0].message, /^SETTINGS\.toml line 3: \[working-hours\] lunch is not a setting/);
+  assert.deepEqual(C.workingHours(s.values), [null, OFFICE, null, null, null, null, null]);
+});
+
+test('workingHours: a table that leaves no working day uses the whole default, and says so on the table\'s line', () => {
+  for (const [text, lines] of [['# mine\n[working-hours]\n', [2]], ['# mine\n[working-hours]\n# none yet\n', [2]], ['# mine\n[working-hours]\nsaturday = "x"\n', [2, 3]], ]) {
+    const s = C.readSettings(text);
+    assert.deepEqual(C.workingHours(s.values), MON_FRI, text);
+    assert.deepEqual(s.values['working-hours'], DEFAULTS['working-hours'], text);
+    assert.deepEqual(s.errors.map(e => e.line), lines, text);
+    assert.match(s.errors.find(e => e.line === lines[0]).message, new RegExp(`^SETTINGS\\.toml line ${lines[0]}: \\[working-hours\\] names no working day, so it uses the default, Monday to Friday 09:00-17:30$`), text);
+  }
+});
+
+test('workingHours: a table that names its days other than in full and in lower case says how to name them', () => {
+  const s = C.readSettings('[working-hours]\nMonday = "09:00-17:30"\nmon = "09:00-17:30"\nTuesday = 9\n');
+  assert.deepEqual(C.workingHours(s.values), MON_FRI);
+  assert.deepEqual(s.errors.map(e => e.message), ['SETTINGS.toml line 1: [working-hours] names no working day, so it uses the default, Monday to Friday 09:00-17:30. Name the days in full in lower case, monday to sunday, not as Monday, mon, Tuesday']);
+  assert.deepEqual(s.warnings.map(w => w.line), [2, 3, 4]);
+  const holiday = C.readSettings('[working-hours]\nholiday = "09:00-17:30"\n');
+  assert.deepEqual(holiday.errors.map(e => e.message), ['SETTINGS.toml line 1: [working-hours] names no working day, so it uses the default, Monday to Friday 09:00-17:30. Name the days in full in lower case, monday to sunday, not as holiday']);
 });
 
 test('priorityPaused uses the days it is given, and 28 when given none', () => {
@@ -1468,6 +1539,59 @@ test('a Prep task\'s booked time sums the PREP blocks that name it from its crea
   assert.equal(C.bookedOf(task, evs('- EV-0009 PREP T-0032 {kind: focus; start-date: 2026-11-14; end-date: 2026-11-15}')), 'PT0M', 'a weekend books nothing');
   assert.equal(C.bookedOf(task, evs('- EV-0009 PREP T-0032 {kind: focus; start-date: 2026-11-10}')), 'PT7H30M', 'an all-day block on the day the Task was made counts');
   assert.equal(C.bookedOf(task, evs('- EV-0009 PREP T-0032 {kind: focus; start-date: 2026-11-09}')), 'PT0M', 'one the day before does not');
+});
+
+// [working-hours] in SETTINGS.toml says which days are working days, for the page and the helper alike
+const hoursIn = text => C.workingHours(C.readSettings(text).values);
+const MON_THU = hoursIn('[working-hours]\nmonday = "09:00-17:30"\ntuesday = "09:00-17:30"\nwednesday = "09:00-17:30"\nthursday = "09:00-17:30"\n');
+const MON_SAT = hoursIn('[working-hours]\nmonday = "09:00-17:30"\ntuesday = "09:00-17:30"\nwednesday = "09:00-17:30"\nthursday = "09:00-17:30"\nfriday = "09:00-17:30"\nsaturday = "10:00-13:00"\n');
+
+test('working days are the days [working-hours] names, and a step of them skips the others either way', () => {
+  const days = ['2026-11-19', '2026-11-20', '2026-11-21', '2026-11-22', '2026-11-23'];
+  assert.deepEqual(days.map(d => C.isWorkday(d, MON_THU)), [true, false, false, false, true], 'no Friday');
+  assert.deepEqual(days.map(d => C.isWorkday(d, MON_SAT)), [true, true, true, false, true], 'Saturday too');
+  assert.deepEqual(days.map(d => C.isWorkday(d, hoursIn(''))), [true, true, false, false, true], 'no table is Monday to Friday');
+  assert.equal(C.workdaysFrom('2026-11-19', 1, MON_THU), '2026-11-23', 'Thursday to Monday');
+  assert.equal(C.workdaysFrom('2026-11-23', -1, MON_THU), '2026-11-19');
+  assert.equal(C.workdaysFrom('2026-11-23', -3, MON_THU), '2026-11-17');
+  assert.equal(C.workdaysFrom('2026-11-20', 1, MON_SAT), '2026-11-21', 'Friday to Saturday');
+  assert.equal(C.workdaysFrom('2026-11-21', 1, MON_SAT), '2026-11-23');
+  assert.equal(C.workdaysFrom('2026-11-20', 1, [null, null, null, null, null, null, null]), '2026-11-23', 'no working day at all is the default, so it never loops');
+});
+
+test('a Meeting repeats daily across days off that [working-hours] leaves out', () => {
+  const pair = (a, b, hours) => { const e = evs(mtg('EV-0001', 'Stand-up', a), mtg('EV-0002', 'Stand-up', b)); return C.repeatOf(e[0], e, hours); };
+  assert.equal(pair('2026-11-19 09:00', '2026-11-23 09:00', MON_THU), 'daily', 'Thursday and Monday, with no Friday');
+  assert.equal(pair('2026-11-19 09:00', '2026-11-23 09:00'), '', 'four days apart by default');
+  assert.equal(pair('2026-11-20 09:00', '2026-11-21 09:00', MON_SAT), 'daily', 'Friday and Saturday');
+  assert.equal(pair('2026-11-20 09:00', '2026-11-21 09:00'), '', 'Saturday is no working day by default');
+  const SAT = hoursIn('[working-hours]\nsaturday = "09:00-17:30"\n');
+  assert.equal(pair('2026-11-21 09:00', '2026-11-28 09:00', SAT), 'weekly', 'one working day a week: the next is 7 days away, so weekly, not daily');
+  const sats = evs(mtg('EV-0001', 'Stand-up', '2026-11-21 09:00'), mtg('EV-0002', 'Stand-up', '2026-11-28 09:00'));
+  assert.equal(C.prepAsked(sats[1], sats, [], '2026-11-22 09:00', undefined, SAT), true, 'so the Inbox asks about its prep');
+});
+
+test('the Inbox asks about a weekly Meeting from three of the setting\'s working days before it', () => {
+  const e = evs(mtg('EV-0001', 'Weekly', '2026-11-23 10:00'), mtg('EV-0002', 'Weekly', '2026-11-30 10:00'));
+  const asked = (now, hours) => C.prepAsked(e[0], e, [], now, undefined, hours);
+  assert.deepEqual(['2026-11-17 09:59', '2026-11-17 10:00'].map(n => asked(n, MON_THU)), [false, true], 'Monday 10:00 from Tuesday 10:00, with no Friday');
+  assert.deepEqual(['2026-11-17 10:00', '2026-11-18 10:00'].map(n => asked(n)), [false, true], 'from Wednesday by default');
+  assert.deepEqual(['2026-11-19 09:59', '2026-11-19 10:00'].map(n => asked(n, MON_SAT)), [false, true], 'from Thursday, with Saturday');
+  const daily = evs(mtg('EV-0001', 'Stand-up', '2026-11-23 09:00'), mtg('EV-0002', 'Stand-up', '2026-11-19 09:00'));
+  assert.equal(C.prepAsked(daily[0], daily, [], '2026-11-20 09:00', undefined, MON_THU), false, 'daily by the setting, so never asked');
+  assert.equal(C.prepAsked(daily[0], daily, [], '2026-11-20 09:00'), true, 'a one-off by default, asked two weeks before');
+});
+
+test('an all-day PREP block books a day of prep for each of the setting\'s working days, whatever that day\'s hours', () => {
+  const task = items('- [ ] T-0032 Prepare for review {received-datetime: 2026-11-10 12:00; prep-estimate-duration: PT4H}')[0];
+  const fri = evs('- EV-0009 PREP T-0032 {kind: focus; start-date: 2026-11-13; end-date: 2026-11-16}');
+  assert.equal(C.bookedOf(task, fri), 'PT15H', 'Friday and Monday by default');
+  assert.equal(C.bookedOf(task, fri, MON_THU), 'PT7H30M', 'Monday only, with no Friday');
+  assert.equal(C.bookedOf(task, fri, MON_SAT), 'PT22H30M', 'Friday, Saturday and Monday, the short Saturday a whole day');
+  const short = hoursIn('[working-hours]\nmonday = "09:00-17:30"\nfriday = "09:00-12:00"\n');
+  assert.equal(C.bookedOf(task, fri, short), 'PT15H', 'a short Friday is still a day');
+  const timed = evs('- EV-0001 PREP T-0032 {kind: focus; start-datetime: 2026-11-14 09:00; end-datetime: 2026-11-14 10:30}');
+  assert.equal(C.bookedOf(task, timed, MON_THU), 'PT1H30M', 'a timed block counts on any day');
 });
 
 test('a Focus block books a Task only when that is asked for, and the line runs from the block', () => {

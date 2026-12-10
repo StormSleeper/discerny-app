@@ -169,3 +169,27 @@ test('every helper command the docs and Skills name is one the helper has', () =
   assert.ok(named.length > 50);
   assert.deepEqual(named.filter(([, c]) => !known.includes(c)), []);
 });
+
+test('discern-preptime reads only the files, never the calendar, passes each Comment as one quoted argument, and has an eval with a fixture', () => {
+  const doc = f => fs.readFileSync(path.join(REPO, f), 'utf8');
+  const skill = doc('.claude/skills/discern-preptime/SKILL.md');
+  assert.match(skill, /^---\r?\nname: discern-preptime\r?\ndescription: .+\r?\n---/);
+  // It calls no connector: no tool name at all, so none that could write to a calendar.
+  assert.deepEqual(skill.match(/\b(outlook|gcal|graph)_\w+|\b\w+_(events?|calendar)\b|\bmcp__\w+/gi) || [], []);
+  assert.match(skill, /read-only/i);
+  assert.match(skill, /never .*Outlook/i);
+  ['`discern preptime`', '`calendar_read`', '`calendar_read_today`', '`changed`', '`comment`', '--author agent', '`CALENDAR.md`'].forEach(k => assert.ok(skill.includes(k), k));
+  // The Comment goes in as one argument the shell leaves alone; the helper offers no ready-made command to paste.
+  assert.ok(skill.includes("`'\\''`"), 'POSIX single quotes');
+  assert.match(skill, /here-string/);
+  assert.doesNotMatch(skill, /`command`/);
+  // Only on request: no refresh runs it.
+  assert.doesNotMatch(doc('.claude/skills/discern-refresh/SKILL.md'), /preptime/);
+  assert.ok(JSON.parse(doc('tools/evals/fixtures/preptime/basic/scenario.json')).now);
+  const expected = JSON.parse(doc('tools/evals/preptime.basic.expected.json'));
+  assert.equal(expected.scenario, 'fixtures/preptime/basic');
+  const ids = [...new Set(expected.expect.map(e => e.eval).filter(e => e !== '-'))];
+  assert.ok(ids.length >= 3, ids.join());
+  ids.forEach(id => assert.match(doc('tools/evals/README.md'), new RegExp(`\\| ${id} \\| \`fixtures/preptime/basic\``), id));
+  assert.match(doc('README.md'), /\| `discern-preptime` \|/);
+});

@@ -50,6 +50,8 @@ var S = {
 var SET = readSettings('');
 function setSettings(s) { SET = s; }
 function pauseDays() { return SET.values.priority['pause-days']; }
+// each day's working hours, Sunday first, from the settings: what makes a day a working day wherever the page counts them
+function hoursSet() { return workingHours(SET.values); }
 // the types a Record can be given: the built-in ones, then the User's own
 function typesOf(kind) {
   var own = EDEF[kind].types;
@@ -104,7 +106,7 @@ var MONL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'Aug
 function isDay(s) { return /^\d{4}-\d{2}-\d{2}/.test(String(s || '')); }
 function pd(s) { var p = String(s).slice(0, 10).split('-').map(Number); return new Date(p[0], p[1] - 1, p[2]); }
 function addDays(s, n) { var d = pd(s); d.setDate(d.getDate() + n); return ymd(d); }
-function addWorkdays(s, n) { return workdaysFrom(s, n); }
+function addWorkdays(s, n) { return workdaysFrom(s, n, hoursSet()); }
 function dd(s) { return Math.round((pd(s) - pd(todayStr())) / 86400000); }
 function timeOf(s) { s = String(s || ''); return /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(s) ? s.slice(11, 16) : ''; }
 function yearTail(d) { return d.getFullYear() !== new Date().getFullYear() ? ' ' + d.getFullYear() : ''; }
@@ -528,7 +530,9 @@ function reviewSteps() {
     ['undated', 'Date or park undated actions', 'Give each one a due date, or set it to Later to park it.', undated ? undated + ' without a date' : 'All dated or parked', undated ? 'warn' : 'ok', 'Open Next actions', 'next'],
     ['fyi', 'File the FYIs', 'Read them, then acknowledge so they leave your lists.', fyi ? fyi + ' to file' : 'Nothing to file', fyi ? 'warn' : 'ok', 'Open FYI', 'fyi'],
     ['people', 'Fill in missing people details', 'Colleagues need organisation, department, job title and manager.', gp ? gp + ' missing details' : 'All complete', gp ? 'warn' : 'ok', 'Open People', 'people-gaps'],
-    ['claude', 'Clear the agent queue', 'Run discern-ask-agent so the agent works through your requests.', asks ? plural(asks, 'request') + ' queued' : 'Queue empty', asks ? 'warn' : 'ok', 'Open Agent', 'claude']
+    ['claude', 'Clear the agent queue', 'Run discern-ask-agent so the agent works through your requests.', asks ? plural(asks, 'request') + ' queued' : 'Queue empty', asks ? 'warn' : 'ok', 'Open Agent', 'claude'],
+    // a reminder only: the Agent does this when asked, so it has no count, never needs attention and opens nothing
+    ['preptime', 'Plan time to prepare', 'Run discern-preptime to have the agent suggest when to prepare for your coming meetings.', '', 'ok', '', '']
   ];
   return defs.map(function (x, k) { return { key: x[0], n: k + 1, title: x[1], help: x[2], count: x[3], tone: x[4], attention: x[4] !== 'ok', done: !!rs[x[0]], action: x[5], go: x[6] }; });
 }
@@ -619,7 +623,8 @@ function newEvents() {
 function prepQuestions() {
   var now = nowStamp(), evs = allEvents(), rels = S.m.rels.rels;
   var isTask = function (id) { return !!item(id); };
-  return evs.filter(function (e) { return prepAsked(e, evs, rels, now, isTask); }).sort(evBefore);
+  var hours = hoursSet();
+  return evs.filter(function (e) { return prepAsked(e, evs, rels, now, isTask, hours); }).sort(evBefore);
 }
 // A Meeting's Prep task -> {task, estimate, booked, full, done}, or null when no Task prepares for it. Of several, one with an estimate
 // comes first, then an open one. booked is what the calendar Run last wrote; full once it reaches the estimate; done once the Task is.
