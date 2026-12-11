@@ -1816,7 +1816,7 @@ test('a Task can be deleted, with its Relationships, its Agent requests and the 
   for (const f of ['ASK-AGENT-LOG.md', 'INTERACTIONS.md']) assert.equal(t.folder[f], before[f], f);
 });
 
-test('a waiting change comes back where it was under Changes, or at the end when the one before it has gone', async () => {
+test('a waiting change comes back where it was under Changes, or at the end when the ones either side have gone', async () => {
   const ch = (a, b) => '- Relate ' + a + ' and ' + b + ' {kind: related; feed: outlook-email; received-datetime: 2026-01-01 09:00}\n  - why: an email said so\n';
   const before = calendarFolder({ 'INBOX.md': '# Inbox\n\n## Changes\n' + ch('T-0001', 'EV-0003') + ch('T-0002', 'EV-0003') + ch('EV-0005', 'EV-0003') + ch('T-0002', 'EV-0004') });
   let t = await opened({ folder: { ...before } }), st = {};
@@ -1835,10 +1835,252 @@ test('a waiting change comes back where it was under Changes, or at the end when
   unchanged(t, { 'INBOX.md': before['INBOX.md'] });
   t.O.deleteEvent('EV-0005');
   await drained(t);
-  t.folder['INBOX.md'] = '# Inbox\n\n## Changes\n' + ch('T-0001', 'EV-0003') + ch('T-0002', 'EV-0004');
+  t.folder['INBOX.md'] = '# Inbox\n\n## Changes\n' + ch('T-0001', 'EV-0003');
   t.O.undoLast();
   await drained(t);
-  unchanged(t, { 'INBOX.md': '# Inbox\n\n## Changes\n' + ch('T-0001', 'EV-0003') + ch('T-0002', 'EV-0004') + ch('EV-0005', 'EV-0003') });
+  unchanged(t, { 'INBOX.md': '# Inbox\n\n## Changes\n' + ch('T-0001', 'EV-0003') + ch('EV-0005', 'EV-0003') });
+});
+
+// The Example as committed and upgraded, as the page would read it: its files at the top of the folder
+let exampleFiles = null;
+async function exampleFolder() {
+  if (!exampleFiles) {
+    const { BASE } = await import('./discern-setup.mjs');
+    exampleFiles = Object.fromEntries(fs.readdirSync(BASE).filter(n => /\.(md|toml)$/.test(n)).map(n => [n, fs.readFileSync(path.join(BASE, n), 'utf8')]));
+  }
+  return { ...exampleFiles };
+}
+const delTask = (t, id) => { const st = {}, text = t.D.core.serItem(t.D.model.item(id)); t.O.commit(t.O.OPS.del(id, [], st), { toast: 'x', undo: t.O.OPS.undel(text, [], st) }); };
+const blockOf = (s, id) => lf(s).split(/^(?=- )/m).find(b => b.startsWith('- [ ] ' + id + ' ') || b.startsWith('- ' + id + ' '));
+
+test('in the Example, Undo of deleting T-0011 leaves TASKS.md byte for byte as it was, though it isn\'t in ID order', async () => {
+  const before = await exampleFolder(), t = await opened({ folder: { ...before } });
+  assert.ok(lf(before['TASKS.md']).indexOf(' T-0032 ') < lf(before['TASKS.md']).indexOf(' T-0011 '), 'the Example has a Task out of ID order before T-0011');
+  delTask(t, 'T-0011');
+  await drained(t);
+  assert.doesNotMatch(t.folder['TASKS.md'], / T-0011 /);
+  t.O.undoLast();
+  await drained(t);
+  assert.equal(t.folder['TASKS.md'], before['TASKS.md'], 'byte for byte');
+  for (const f of ['INBOX.md', 'RELATIONSHIPS.md', 'ASK-AGENT.md']) assert.equal(t.folder[f], before[f], f);
+});
+
+test('Undo of deleting an Event leaves CALENDAR.md byte for byte as it was, in the Example and out of ID order', async () => {
+  let before = await exampleFolder(), t = await opened({ folder: { ...before } });
+  assert.equal(t.D.model.canDelete(t.D.model.event('EV-0003')), true);
+  t.O.deleteEvent('EV-0003');
+  await drained(t);
+  assert.doesNotMatch(t.folder['CALENDAR.md'], /EV-0003 /);
+  t.O.undoLast();
+  await drained(t);
+  assert.equal(t.folder['CALENDAR.md'], before['CALENDAR.md'], 'byte for byte');
+  before = calendarFolder({ 'CALENDAR.md': '# Calendar\n<!-- next-id: 6 -->\n\n' + EV_NEW + EV_MAIL + EV_MOVED + EV_FOCUS });
+  t = await opened({ folder: { ...before } });
+  t.O.deleteEvent('EV-0005');
+  await drained(t);
+  t.O.undoLast();
+  await drained(t);
+  assert.equal(t.folder['CALENDAR.md'], before['CALENDAR.md'], 'out of ID order, byte for byte');
+});
+
+test('in the Example, Undo of an answer to a Changes card puts the card back in its place, byte for byte', async () => {
+  const before = await exampleFolder();
+  const answers = [
+    ['New person Priya', (O, l) => O.personAdd(l, false)],
+    ['New person Priya', (O, l) => O.personAdd(l, true)],
+    ['New person Priya', (O, l) => O.changeNo(l)],
+    ['Add email', (O, l) => O.emailYes(l)],
+    ['Add email', (O, l) => O.changeNo(l)],
+    ['Relate T-0021', (O, l) => O.relYes(l)],
+    ['Relate T-0021', (O, l) => O.changeNo(l)],
+  ];
+  for (const [which, answer] of answers) {
+    const t = await opened({ folder: { ...before } }), cards = t.D.model.changeCards().map(c => c.line), line = cards.find(l => l.startsWith('- ' + which));
+    assert.ok(line && line !== cards.at(-1), which + ' is a card, and not the last');
+    answer(t.O, line);
+    await drained(t);
+    assert.ok(!t.D.model.changeCards().some(c => c.line === line), which + ' is answered');
+    t.O.undoLast();
+    await drained(t);
+    assert.deepEqual(t.D.model.changeCards().map(c => c.line), cards, which + ': the cards are in their places again');
+    assert.equal(t.folder['INBOX.md'], before['INBOX.md'], which + ': byte for byte');
+  }
+});
+
+test('Undo of a Promote puts the Priority person Proposal it answered back in its place', async () => {
+  const ex = await exampleFolder(), inbox = lf(ex['INBOX.md']), prio = inbox.match(/- Make Nell[^\n]*\n[^\n]*\n/)[0];
+  const before = { ...ex, 'INBOX.md': inbox.replace(prio, '').replace('- Add email', prio + '- Add email') }, t = await opened({ folder: { ...before } });
+  t.O.promotePerson('P-0015');
+  await drained(t);
+  assert.doesNotMatch(t.folder['INBOX.md'], /Make Nell/);
+  t.O.undoLast();
+  await drained(t);
+  assert.equal(t.folder['INBOX.md'], before['INBOX.md'], 'byte for byte');
+});
+
+test('Undo of dismissing or accepting a Proposal puts it back in its place in the Inbox', async () => {
+  const items = '- [ ] T-0007 Read the minutes {type: fyi; received-datetime: 2026-01-01 09:00; feed: x}\n  - feed-key: mail|minutes\n- [ ] T-0005 Order the bolts {type: task; received-datetime: 2026-01-01 09:00; feed: x}\n- [ ] T-0006 Call the plumber {type: task; received-datetime: 2026-01-01 09:00; feed: x}\n';
+  const ch = '- Relate T-0005 and T-0001 {kind: related; feed: x; received-datetime: 2026-01-01 09:00}\n  - why: y\n', other = '- Relate T-0002 and T-0001 {kind: related; feed: x; received-datetime: 2026-01-01 09:00}\n  - why: y\n';
+  const before = { ...STARTER, 'TASKS.md': STARTER['TASKS.md'].replace('next-id: 5', 'next-id: 8'), 'INBOX.md': '# Inbox\n\n' + items + '\n## Changes\n' + ch + other };
+  let t = await opened({ folder: { ...before } });
+  const i = t.D.model.item('T-0005'), text = t.D.core.serItem(i), st = {};
+  t.O.commit(t.O.OPS.dismiss('T-0005', [], st), { toast: 'x', undo: t.O.OPS.undismiss(text, [], st) });
+  await drained(t);
+  assert.doesNotMatch(t.folder['INBOX.md'], /T-0005/);
+  t.O.undoLast();
+  await drained(t);
+  assert.equal(t.folder['INBOX.md'], before['INBOX.md'], 'dismissed: byte for byte');
+  t = await opened({ folder: { ...before } });
+  const st2 = {};
+  t.O.commit(t.O.OPS.accept('T-0005', [], st2), { toast: 'x', undo: t.O.OPS.unaccept('T-0005', [], st2) });
+  await drained(t);
+  t.O.undoLast();
+  await drained(t);
+  assert.equal(t.folder['INBOX.md'], before['INBOX.md'], 'accepted: byte for byte');
+  assert.equal(t.folder['TASKS.md'], before['TASKS.md']);
+});
+
+test('when the lines either side have gone, Undo puts an Item back in ID order and a Changes line at the end', async () => {
+  const before = await exampleFolder();
+  let t = await opened({ folder: { ...before } });
+  delTask(t, 'T-0011');
+  await drained(t);
+  t.folder['TASKS.md'] = lf(t.folder['TASKS.md']).replace(blockOf(t.folder['TASKS.md'], 'T-0009'), '').replace(blockOf(t.folder['TASKS.md'], 'T-0012'), '');
+  t.O.undoLast();
+  await drained(t);
+  const order = lf(t.folder['TASKS.md']).split('\n').filter(l => /^- \[ \] /.test(l)).map(l => l.split(' ')[3]);
+  assert.equal(order[order.indexOf('T-0011') + 1], 'T-0032', 'in ID order: before the first with a higher ID');
+  t = await opened({ folder: { ...before } });
+  t.O.deleteEvent('EV-0003');
+  await drained(t);
+  t.folder['CALENDAR.md'] = lf(t.folder['CALENDAR.md']).replace(blockOf(t.folder['CALENDAR.md'], 'EV-0002'), '').replace(blockOf(t.folder['CALENDAR.md'], 'EV-0004'), '');
+  t.O.undoLast();
+  await drained(t);
+  const evs = lf(t.folder['CALENDAR.md']).split('\n').filter(l => /^- EV-/.test(l)).map(l => l.split(' ')[1]);
+  assert.deepEqual(evs.slice(0, 3), ['EV-0001', 'EV-0003', 'EV-0005'], 'an Event too');
+  t = await opened({ folder: { ...before } });
+  const line = t.D.model.changeCards().map(c => c.line).find(l => l.startsWith('- Add email'));
+  t.O.emailYes(line);
+  await drained(t);
+  t.folder['INBOX.md'] = lf(t.folder['INBOX.md']).replace(/- New person Priya[^\n]*\n[^\n]*\n/, '').replace(/- Relate T-0021[^\n]*\n[^\n]*\n/, '');
+  t.O.undoLast();
+  await drained(t);
+  assert.ok(lf(t.folder['INBOX.md']).trimEnd().endsWith(lf(before['INBOX.md']).match(/- Add email[^\n]*\n[^\n]*/)[0]), 'a Changes line goes at the end');
+});
+
+// Done as the page does it: place, shared by complete and the reopen that undoes it, keeps where the Item was in each list
+const doneTask = (t, id) => { const at = {}, prev = t.D.model.item(id).meta.status || ''; t.O.commit(t.O.OPS.complete(id, '2026-11-01', null, at), { toast: 'x', undo: t.O.OPS.reopen(id, prev, null, at) }); };
+const reopenTask = (t, id) => { const at = {}, gone = {}, prev = t.D.model.item(id).meta['done-date']; t.O.commit(t.O.OPS.reopen(id, '', gone, at), { toast: 'x', undo: t.O.OPS.complete(id, prev, gone, at) }); };
+
+test('in the Example, Undo of Done puts T-0011 back in its place, and Undo of Reopen puts a done Item back in its place', async () => {
+  const before = await exampleFolder();
+  let t = await opened({ folder: { ...before } });
+  doneTask(t, 'T-0011');
+  await drained(t);
+  assert.doesNotMatch(t.folder['TASKS.md'], / T-0011 /);
+  t.O.undoLast();
+  await drained(t);
+  for (const f of ['TASKS.md', 'DONE.md', 'INTERACTIONS.md']) assert.equal(t.folder[f], before[f], f + ': byte for byte');
+  t = await opened({ folder: { ...before } });
+  assert.ok(lf(before['DONE.md']).indexOf(' T-0006 ') < lf(before['DONE.md']).indexOf(' T-0008 '), 'T-0006 is not the last done');
+  reopenTask(t, 'T-0006');
+  await drained(t);
+  assert.doesNotMatch(t.folder['DONE.md'], / T-0006 /);
+  t.O.undoLast();
+  await drained(t);
+  for (const f of ['TASKS.md', 'DONE.md', 'INTERACTIONS.md']) assert.equal(t.folder[f], before[f], f + ': byte for byte');
+  t = await opened({ folder: { ...before } });
+  doneTask(t, 'T-0011');
+  await drained(t);
+  t.folder['TASKS.md'] = lf(t.folder['TASKS.md']).replace(blockOf(t.folder['TASKS.md'], 'T-0009'), '').replace(blockOf(t.folder['TASKS.md'], 'T-0012'), '');
+  t.O.undoLast();
+  await drained(t);
+  const order = lf(t.folder['TASKS.md']).split('\n').filter(l => /^- \[ \] /.test(l)).map(l => l.split(' ')[3]);
+  assert.equal(order[order.indexOf('T-0011') + 1], 'T-0032', 'when the ones either side have gone: in ID order');
+});
+
+test('in the Example, Undo of a Merge puts both Items and every change line back in their places, byte for byte', async () => {
+  const ex = await exampleFolder(), rel = (a, b) => '- Relate ' + a + ' and ' + b + ' {kind: related; feed: teams-chat; received-datetime: 2026-10-29 15:05}\n  - why: y\n';
+  const inbox = lf(ex['INBOX.md']).replace('- Add email', rel('T-0011', 'T-0021') + rel('T-0011', 'T-0032') + '- Add email');
+  const before = { ...ex, 'INBOX.md': inbox };
+  for (const [sid, did] of [['T-0032', 'T-0011'], ['T-0011', 'T-0032'], ['T-0006', 'T-0011']]) {
+    const t = await opened({ folder: { ...before } }), st = {};
+    t.O.commit(t.O.OPS.merge(sid, did, '2026-11-01 10:00', st), { toast: 'x', undo: t.O.OPS.unmerge(sid, did, st) });
+    await drained(t);
+    assert.ok(!t.D.model.item(did), did + ' is merged');
+    if (sid === 'T-0032') assert.doesNotMatch(t.folder['INBOX.md'], /Relate T-0011 and T-0032/, 'a Relationship to itself goes');
+    t.O.undoLast();
+    await drained(t);
+    for (const f of ['TASKS.md', 'DONE.md', 'INBOX.md', 'RELATIONSHIPS.md', 'INTERACTIONS.md']) assert.equal(t.folder[f], before[f], did + ' into ' + sid + ', ' + f + ': byte for byte');
+  }
+});
+
+test('in the Example, Undo of Convert puts the Task back in its place, byte for byte', async () => {
+  const before = await exampleFolder(), t = await opened({ folder: { ...before } });
+  convert(t, 'T-0011');
+  await drained(t);
+  assert.match(t.folder['TASKS.md'], /T-0011 Define the scope of PRJ-/);
+  t.O.undoLast();
+  await drained(t);
+  for (const f of ['TASKS.md', 'INBOX.md', 'RELATIONSHIPS.md']) assert.equal(t.folder[f], before[f], f + ': byte for byte');
+  assert.equal(t.folder['PROJECTS.md'].replace(/next-id: \d+/, ''), before['PROJECTS.md'].replace(/next-id: \d+/, ''), 'no Project, though its ID is not used again');
+});
+
+// Clicks Undo on the toast that offers it, oldest first by k
+const undoToast = (t, k) => t.O.toastUndo(t.D.model.S.toasts.filter(x => x.undo)[k].id);
+
+test('Undo of a Merge puts two Changes lines it dropped, one after the other, back in their order', async () => {
+  const ex = await exampleFolder(), rel = (a, b) => '- Relate ' + a + ' and ' + b + ' {kind: related; feed: teams-chat; received-datetime: 2026-10-29 15:05}\n  - why: y\n';
+  const before = { ...ex, 'INBOX.md': lf(ex['INBOX.md']).replace('- Add email', rel('T-0011', 'T-0032') + rel('T-0032', 'T-0011') + '- Add email') };
+  const t = await opened({ folder: { ...before } }), st = {};
+  t.O.commit(t.O.OPS.merge('T-0032', 'T-0011', '2026-11-01 10:00', st), { toast: 'x', undo: t.O.OPS.unmerge('T-0032', 'T-0011', st) });
+  await drained(t);
+  assert.doesNotMatch(t.folder['INBOX.md'], /Relate T-0011 and T-0032|Relate T-0032 and T-0011/);
+  t.O.undoLast();
+  await drained(t);
+  assert.equal(t.folder['INBOX.md'], before['INBOX.md'], 'byte for byte');
+});
+
+test('lines put back out of order, by the older Undo first, each land in their places', async () => {
+  const before = await exampleFolder(), del = ['TASKS.md', 'RELATIONSHIPS.md', 'ASK-AGENT.md'], no = which => t => t.O.changeNo(t.D.model.changeCards().map(c => c.line).find(l => l.startsWith(which)));
+  const cases = [
+    [del, t => delTask(t, 'T-0009'), t => delTask(t, 'T-0011')],
+    [del, t => delTask(t, 'T-0011'), t => delTask(t, 'T-0009')],
+    [del, t => delTask(t, 'T-0011'), t => delTask(t, 'T-0009'), t => delTask(t, 'T-0007')],
+    [del, t => delTask(t, 'T-0007'), t => delTask(t, 'T-0009'), t => delTask(t, 'T-0011')],
+    [del, t => delTask(t, 'T-0009'), t => delTask(t, 'T-0007'), t => delTask(t, 'T-0011')],
+    [['TASKS.md', 'DONE.md'], t => doneTask(t, 'T-0009'), t => doneTask(t, 'T-0011')],
+    [['TASKS.md', 'DONE.md'], t => doneTask(t, 'T-0011'), t => doneTask(t, 'T-0009')],
+    [['TASKS.md', 'DONE.md'], t => doneTask(t, 'T-0011'), t => doneTask(t, 'T-0009'), t => doneTask(t, 'T-0007')],
+    [['CALENDAR.md', 'RELATIONSHIPS.md'], t => t.O.deleteEvent('EV-0002'), t => t.O.deleteEvent('EV-0003')],
+    [['CALENDAR.md', 'RELATIONSHIPS.md'], t => t.O.deleteEvent('EV-0003'), t => t.O.deleteEvent('EV-0002')],
+    [['INBOX.md'], no('- New person Priya'), no('- Add email')],
+    [['INBOX.md'], no('- Add email'), no('- New person Priya')],
+    [['INBOX.md'], no('- Relate T-0021'), no('- Add email'), no('- New person Priya')],
+  ];
+  for (const [k, [files, ...acts]] of cases.entries()) {
+    const t = await opened({ folder: { ...before } });
+    for (const act of acts) { act(t); await drained(t); }
+    assert.equal(t.D.model.S.toasts.filter(x => x.undo).length, acts.length, 'case ' + k + ': each offers Undo');
+    for (const _ of acts) { undoToast(t, 0); await drained(t); }
+    for (const f of files) assert.equal(t.folder[f], before[f], f + ': byte for byte, case ' + k);
+  }
+});
+
+test('in the Example, Undo of Yes to a Priority person or to a person involved puts the card back in its place, byte for byte', async () => {
+  const ex = await exampleFolder(), inbox = lf(ex['INBOX.md']), prio = inbox.match(/- Make Nell[^\n]*\n[^\n]*\n/)[0];
+  const inv = '- Add Nell Ashdown (P-0015) to the people involved in T-0011 {feed: teams-chat; received-datetime: 2026-10-29 15:05}\n  - why: y\n';
+  const before = { ...ex, 'INBOX.md': inbox.replace(prio, '').replace('- Add email', prio + inv + '- Add email') };
+  for (const [which, answer] of [['Make Nell', (O, l) => O.prioYes(l)], ['Add Nell', (O, l) => O.involvedYes(l)]]) {
+    const t = await opened({ folder: { ...before } }), cards = t.D.model.changeCards().map(c => c.line), line = cards.find(l => l.startsWith('- ' + which));
+    assert.ok(line && line !== cards.at(-1), which + ' is a card, and not the last');
+    answer(t.O, line);
+    await drained(t);
+    assert.ok(!t.D.model.changeCards().some(c => c.line === line), which + ' is answered');
+    t.O.undoLast();
+    await drained(t);
+    for (const f of ['INBOX.md', 'TASKS.md', 'FEEDS.md', 'SETTINGS.toml', 'INTERACTIONS.md']) assert.equal(t.folder[f], before[f], which + ', ' + f + ': byte for byte');
+  }
 });
 
 test('Undo of a delete leaves out a Relationship whose other end has gone since', async () => {

@@ -287,12 +287,12 @@ function toggleDone(id, viaKey) {
   if (!i) return;
   var nb = viaKey ? rowNear(rowOf(id)) : null;
   if (w === 'open') {
-    var prevSt = i.meta.status || '';
-    D.ops.commit(D.ops.OPS.complete(id, D.model.todayStr()), { toast: 'Done: ' + D.model.clip(i.title, 60), undo: D.ops.OPS.reopen(id, prevSt) });
+    var prevSt = i.meta.status || '', at = {};
+    D.ops.commit(D.ops.OPS.complete(id, D.model.todayStr(), null, at), { toast: 'Done: ' + D.model.clip(i.title, 60), undo: D.ops.OPS.reopen(id, prevSt, null, at) });
   } else if (w === 'done') {
-    var prevDone = i.meta['done-date'] || D.model.todayStr(), gone = {};
-    D.ops.commit(D.ops.OPS.reopen(id, '', gone));
-    D.ops.toastShow('Reopened ' + id + '. It is back in ' + D.model.listName(D.model.item(id)) + '.', D.ops.OPS.complete(id, prevDone, gone));
+    var prevDone = i.meta['done-date'] || D.model.todayStr(), gone = {}, was = {};
+    D.ops.commit(D.ops.OPS.reopen(id, '', gone, was));
+    D.ops.toastShow('Reopened ' + id + '. It is back in ' + D.model.listName(D.model.item(id)) + '.', D.ops.OPS.complete(id, prevDone, gone, was));
   } else return;
   if (viaKey) {
     S.cur = nb ? nb.k : null;
@@ -365,8 +365,8 @@ function convert(id) {
 function acceptDone(id) {
   var i = D.model.item(id);
   if (!i || D.model.whereOf(id) !== 'inbox') return;
-  var st = {}, a = D.ops.OPS.accept(id, [], st), c = D.ops.OPS.complete(id, D.model.todayStr()), nx = nextInbox(id);
-  var un = D.ops.OPS.unaccept(id, [], st), ro = D.ops.OPS.reopen(id);
+  var st = {}, at = {}, a = D.ops.OPS.accept(id, [], st), c = D.ops.OPS.complete(id, D.model.todayStr(), null, at), nx = nextInbox(id);
+  var un = D.ops.OPS.unaccept(id, [], st), ro = D.ops.OPS.reopen(id, '', null, at);
   S.dismissFor = null;
   D.ops.commit(D.ops.op('Accept and complete ' + id, ['tasks', 'inbox', 'rels', 'done'].concat(D.ops.LOG_KEYS), function (M) { a.fn(M); c.fn(M); }));
   D.ops.toastShow('Done: ' + D.model.clip(i.title, 60), D.ops.op('Undo done ' + id, ['tasks', 'done', 'inbox', 'rels'].concat(D.ops.LOG_KEYS), function (M) { ro.fn(M); un.fn(M); }));
@@ -386,10 +386,10 @@ function dismiss(id, reason) {
   if (reason === 'Duplicate') { S.dupFor = id; S.dupQ = ''; D.model.forceClear('f-dupq'); D.render.focusLater('#f-dupq'); return; }
   var why = String(reason || 'not actionable').toLowerCase();
   var lines = D.ops.ignorable(getSub(i, 'feed-key').map(function (b) { return b.v.trim(); })).map(function (r) { return D.ops.dismissLine(i, r, why); });
-  var text = serItem(i), nx = nextInbox(id), cs = D.model.changesOn(S.m.inbox, id);
+  var text = serItem(i), nx = nextInbox(id), st = {};
   S.dismissFor = null;
-  D.ops.commit(D.ops.OPS.dismiss(id, lines));
-  D.ops.toastShow('Dismissed ' + id + ' (' + why + '). This message won’t be proposed again; later news on the thread may be.', D.ops.OPS.undismiss(text, lines, cs));
+  D.ops.commit(D.ops.OPS.dismiss(id, lines, st));
+  D.ops.toastShow('Dismissed ' + id + ' (' + why + '). This message won’t be proposed again; later news on the thread may be.', D.ops.OPS.undismiss(text, lines, st));
   afterTriage(id, nx);
 }
 // Merge: did folded into sid, which keeps its ID. Dismissing a Proposal as Duplicate is a Merge with the Proposal as did.

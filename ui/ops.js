@@ -98,6 +98,59 @@ var LOG_KEYS = ['people', 'interactions'];
 // projects comes first, so a conversion that stopped part way can be told by its Project
 var CONVERT_KEYS = ['projects', 'tasks', 'inbox', 'done', 'rels'].concat(LOG_KEYS);
 function insertById(items, it) { for (var k = 0; k < items.length; k++) { if (items[k].id > it.id) { items.splice(k, 0, it); return; } } items.push(it); }
+/* Where an undo puts back a line an op takes out: the keys of the lines before and after it, '' at either end. lastPlace keeps the
+   place each line last had in each list it was taken out of, its model's key, so that lines put back by their Undos out of order
+   still land in their order. */
+var lastPlace = {};
+// With gone, the keys an op takes out along with it: the line after is the next that stays, as those before go back first
+function placeIn(keys, k, list, gone) {
+  var j = k + 1;
+  while (j < keys.length && gone && gone.indexOf(keys[j]) >= 0) j++;
+  var at = { list: list, prev: k > 0 ? keys[k - 1] : '', next: j < keys.length ? keys[j] : '' };
+  (lastPlace[list] = lastPlace[list] || {})[keys[k]] = at;
+  return at;
+}
+// Whether key was on side of x when last taken out: its line before ('prev') or after ('next') was x, or one on that side of x
+function wasBy(list, key, side, x, seen) {
+  var a = (lastPlace[list] || {})[key];
+  if (!a || !a[side]) return false;
+  if (a[side] === x) return true;
+  seen = seen || {};
+  if (seen[key]) return false;
+  seen[key] = true;
+  return wasBy(list, a[side], side, x, seen);
+}
+/* Where in keys to put back x: after the line before it, else before the line after it. When both have gone too, the same from the
+   places they had, else null. Lines put back next to that one since stay on their side of x: between the two, x goes before the first
+   that was after it, else after the last that was before it, else where order says. */
+function slotIn(keys, x, at, order) {
+  if (!at || typeof at !== 'object') return null;
+  var j, find = function (side, walk) {
+    var key = at[side], seen = {};
+    while (key !== '' && keys.indexOf(key) < 0 && walk && !seen[key] && (lastPlace[at.list] || {})[key]) { seen[key] = true; key = lastPlace[at.list][key][side]; }
+    return key === '' ? (side === 'prev' ? -1 : keys.length) : keys.indexOf(key) >= 0 ? keys.indexOf(key) : side === 'prev' ? -2 : -1;
+  };
+  var p = find('prev'), n = find('next');
+  if (p === -2 && n < 0) { p = find('prev', true); n = find('next', true); }
+  var after = function (j) { return wasBy(at.list, keys[j], 'prev', x); }, before = function (j) { return wasBy(at.list, keys[j], 'next', x); };
+  if (p >= -1 && n > p) {
+    for (j = p + 1; j < n; j++) if (after(j)) return j;
+    for (j = n - 1; j > p; j--) if (before(j)) return j + 1;
+    return order(p + 1, n);
+  }
+  if (p >= -1) { for (j = p + 1; j < keys.length && before(j); j++); return j; }
+  if (n < 0) return null;
+  for (j = n; j > 0 && after(j - 1); j--);
+  return j;
+}
+// Where an undo puts back the Item or Event at k in M[key]
+function placeOf(M, key, k) { var list = M[key].items || M[key].events; return placeIn(list.map(function (i) { return i.id; }), k, key); }
+// Puts an Item or Event back at the place placeOf kept, or in ID order when the lines either side have gone or no place was kept
+function putBack(list, x, at) {
+  var keys = list.map(function (i) { return i.id; }), r = at && { list: at.list, prev: at.prev && D.model.rid(at.prev), next: at.next && D.model.rid(at.next) };
+  var k = slotIn(keys, x.id, r, function (a, b) { while (a < b && keys[a] < x.id) a++; return a; });
+  if (k === null) insertById(list, x); else list.splice(k, 0, x);
+}
 function sortById(items) { items.sort(function (a, b) { return a.id < b.id ? -1 : (a.id > b.id ? 1 : 0); }); }
 function relRefresh(R) { R.rels = rParse(R.lines.join('\n')).rels; }
 function askRefresh(A) { A.notes = aParse(A.lines.join('\n')).notes; }
@@ -124,10 +177,16 @@ function dismissLine(it, ref, why) {
   f.push('dismissed-date: ' + D.model.todayStr(), 'reason: ' + why);
   return '- ' + ref + ' {' + f.join('; ') + '}';
 }
+// The first lines of the change Proposals in post, and where each starts
+function changeKeys(p) { var c = { keys: [], at: [] }; p.forEach(function (l, j) { if (/^- /.test(l)) { c.keys.push(l); c.at.push(j); } }); return c; }
+// Where an undo puts back the change Proposal at k in post
+function changePlace(p, k, gone) { var c = changeKeys(p); return placeIn(c.keys, c.keys.indexOf(p[k]), 'changes', gone); }
 // A change Proposal's lines in the Inbox model's post: dropped once answered, put back by an undo. The heading goes with the last one.
-function dropChange(m, line) {
+// st.place keeps where it was, for putChangeAt.
+function dropChange(m, line, st) {
   var p = m.post || [], k = p.indexOf(line), n = 1;
   if (k < 0) return false;
+  if (st) st.place = changePlace(p, k);
   while (k + n < p.length && /^ {2,}\S/.test(p[k + n])) n++;
   p.splice(k, n);
   if (!p.some(function (l) { return /^- /.test(l); })) m.post = [];
@@ -140,13 +199,13 @@ function putChange(m, lines) {
   while (p.length > 1 && !p[p.length - 1].trim()) p.pop();
   Array.prototype.push.apply(p, lines);
 }
-// puts a change Proposal back after the one whose first line is after, or at the end when that has gone
-function putChangeAfter(m, lines, after) {
-  var p = m.post || [], k = p.indexOf(after);
+// puts a change Proposal back at the place changePlace kept, or at the end when the ones either side have gone
+function putChangeAt(m, lines, at) {
+  var p = m.post || [], c = changeKeys(p);
   if (p.indexOf(lines[0]) >= 0) return;
-  if (k < 0) { putChange(m, lines); return; }
-  for (k++; k < p.length && /^ {2,}\S/.test(p[k]); k++);
-  p.splice.apply(p, [k, 0].concat(lines));
+  var k = c.keys.length ? slotIn(c.keys, lines[0], at, function (a, b) { return b; }) : null;
+  if (k === null || k >= c.keys.length) { putChange(m, lines); return; }
+  p.splice.apply(p, [c.at[k], 0].concat(lines));
 }
 function noLine(c) { return ignoredLine(changeKey(c), D.model.todayStr(), 'the user said no'); }
 // the same history line: its date, field and old → new
@@ -190,27 +249,41 @@ function eachInProjects(M, fn) {
   D.model.ANY.forEach(function (k) { M[k].items.forEach(fn); });
   D.model.CAL.forEach(function (k) { if (M[k]) M[k].events.forEach(fn); });
 }
-// Takes out the Relationships, Agent requests and change Proposals that name x, keeping each in st for putNaming, a Proposal with the
-// first line of the one before it, or the heading, so it goes back where it was.
+// Takes out the Relationships, Agent requests and change Proposals that name x, keeping each in st for putNaming with where it was,
+// so it goes back there.
 function dropNaming(M, x, st) {
-  var gone = [], asks = [], p = M.inbox.post || [], post = D.model.changesOn(M.inbox, x).map(function (c) {
-    var k = p.indexOf(c.line), j = k - 1;
-    while (j > 0 && !/^- /.test(p[j])) j--;
-    return { line: c.line, lines: c.lines, after: j > 0 ? p[j] : CHANGES_HEAD };
-  });
-  M.rels.lines = M.rels.lines.filter(function (l, at) { var r = REL_RE.exec(l); if (!r || (r[1] !== x && r[3] !== x)) return true; gone.push([l, null, at]); return false; });
+  var gone = [], asks = [], names = function (l) { var r = REL_RE.exec(l); return !!r && (r[1] === x || r[3] === x); };
+  var relsOut = M.rels.lines.filter(names), asksOut = M.asks.lines.filter(function (l) { var r = NOTE_RE.exec(l); return !!r && r[1] === x; });
+  M.rels.lines = M.rels.lines.filter(function (l, at, all) { if (!names(l)) return true; gone.push([l, null, at, entryPlace(all, at, REL_RE, 'rels', relsOut)]); return false; });
   if (gone.length) { st.rels = gone; relRefresh(M.rels); }
-  M.asks.lines = M.asks.lines.filter(function (l, at) { var r = NOTE_RE.exec(l); if (!r || r[1] !== x) return true; asks.push([l, null, at]); return false; });
+  M.asks.lines = M.asks.lines.filter(function (l, at, all) { var r = NOTE_RE.exec(l); if (!r || r[1] !== x) return true; asks.push([l, null, at, entryPlace(all, at, NOTE_RE, 'asks', asksOut)]); return false; });
   if (asks.length) { st.asks = asks; askRefresh(M.asks); }
-  post.forEach(function (c) { dropChange(M.inbox, c.line); });
+  dropChanges(M.inbox, D.model.changesOn(M.inbox, x), st);
+}
+// Drops the change Proposals cs, keeping each in st.post with where it was, for putChanges
+function dropChanges(m, cs, st) {
+  var p = m.post || [], out = cs.map(function (c) { return c.line; }), post = cs.map(function (c) { return { line: c.line, lines: c.lines, at: changePlace(p, p.indexOf(c.line), out) }; });
+  post.forEach(function (c) { dropChange(m, c.line); });
   if (post.length) st.post = post;
+}
+function putChanges(m, st) { (st.post || []).forEach(function (c) { putChangeAt(m, c.lines, c.at); }); }
+// The entries among lines, those re matches, and where each is
+function entriesOf(lines, re) { var e = { keys: [], at: [] }; lines.forEach(function (l, j) { if (re.exec(l)) { e.keys.push(l); e.at.push(j); } }); return e; }
+// Where an undo puts back the entry at k in lines, the model's under key
+function entryPlace(lines, k, re, key, gone) { var e = entriesOf(lines, re); return placeIn(e.keys, e.keys.indexOf(lines[k]), key, gone); }
+// Puts back w, [line, null, its index, its entryPlace], between the entries either side of it, or at its index when both have gone
+function putEntry(lines, w, re) {
+  if (lines.indexOf(w[0]) >= 0) return;
+  var e = entriesOf(lines, re), k = w[3] && e.keys.length ? slotIn(e.keys, w[0], w[3], function (a, b) { return b; }) : null;
+  if (k === null) swapBack(lines, [w]);
+  else lines.splice(k < e.keys.length ? e.at[k] : e.at[e.at.length - 1] + 1, 0, w[0]);
 }
 // Puts back what dropNaming took out, but for a Relationship whose other end has gone since. Its op needs NAMING_KEYS, to see what's there.
 function putNaming(M, st) {
   var there = function (w) { var r = REL_RE.exec(w[0]); return !!r && !!D.model.recIn(M, r[1]) && !!D.model.recIn(M, r[3]); };
-  if (st.rels) { M.rels.lines = swapBack(M.rels.lines, st.rels.filter(there)); relRefresh(M.rels); }
-  if (st.asks) { M.asks.lines = swapBack(M.asks.lines, st.asks); askRefresh(M.asks); }
-  (st.post || []).forEach(function (c) { putChangeAfter(M.inbox, c.lines, c.after); });
+  if (st.rels) { st.rels.filter(there).forEach(function (w) { putEntry(M.rels.lines, w, REL_RE); }); relRefresh(M.rels); }
+  if (st.asks) { st.asks.forEach(function (w) { putEntry(M.asks.lines, w, NOTE_RE); }); askRefresh(M.asks); }
+  putChanges(M.inbox, st);
 }
 // what may hold either end of a Relationship
 var NAMING_KEYS = ['tasks', 'inbox', 'done', 'calendar', 'calarchive', 'people', 'projects', 'systems'];
@@ -260,7 +333,7 @@ function convertBack(M, id, relLines, st) {
     M[f.k].items.splice(M[f.k].items.indexOf(f.it), 1);
     // a save that stopped between TASKS.md and INBOX.md left it in both
     M[st.was.k].items = M[st.was.k].items.filter(function (i) { return i.id !== f.it.id; });
-    insertById(M[st.was.k].items, parse(st.was.text).items[0]);
+    putBack(M[st.was.k].items, parse(st.was.text).items[0], st.was.at);
   }
   if (st.was.k === 'inbox') OPS.unaccept(id, relLines, st).fn(M);
 }
@@ -422,7 +495,7 @@ var OPS = {
     var day = D.model.todayStr();
     return op('Make ' + c.name + ' a Priority person', ['inbox', 'settings', 'interactions'], function (M) {
       st.logged = [];
-      if (!dropChange(M.inbox, c.line)) return;
+      if (!dropChange(M.inbox, c.line, st)) return;
       var t = setPriority(M.settings.text, D.model.rid(c.id), true);
       if (st.had === undefined) st.had = t === M.settings.text;
       M.settings.text = t;
@@ -431,7 +504,7 @@ var OPS = {
   },
   prioUnyes: function (c, st) {
     return op('Undo Priority person', ['inbox', 'settings', 'interactions'], function (M) {
-      putChange(M.inbox, c.lines);
+      putChangeAt(M.inbox, c.lines, st.place);
       if (st.had === false) M.settings.text = setPriority(M.settings.text, D.model.rid(c.id), false);
       logBack(M, st);
     });
@@ -444,15 +517,15 @@ var OPS = {
       var t = setPriority(M.settings.text, D.model.rid(id), true), cs = changesOf(M.inbox.post).filter(function (c) { return c.type === 'priority' && D.model.rid(c.id) === D.model.rid(id); });
       st.had = t === M.settings.text;
       M.settings.text = t;
-      st.lines = cs.map(function (c) { return c.lines; });
-      cs.forEach(function (c) { dropChange(M.inbox, c.line); });
+      delete st.post;
+      dropChanges(M.inbox, cs, st);
       st.logged = [];
       logDecision(M, st, D.model.rid(id), 'promote', day);
     });
   },
   unpromote: function (id, st) {
     return op('Undo promote ' + id, ['inbox', 'settings', 'interactions'], function (M) {
-      (st.lines || []).forEach(function (l) { putChange(M.inbox, l); });
+      putChanges(M.inbox, st);
       if (st.had === false) M.settings.text = setPriority(M.settings.text, D.model.rid(id), false);
       logBack(M, st);
     });
@@ -537,23 +610,25 @@ var OPS = {
       if (ds.length) f.it.meta.dependencies = ds.join(', '); else delete f.it.meta.dependencies;
     });
   },
-  // back, the undo of a reopen, puts back the done events that reopen took out, in place of writing one
-  complete: function (id, date, back) {
+  // back, the undo of a reopen, puts back the done events that reopen took out, in place of writing one. at, the same one for complete and
+  // reopen, keeps where the Item was in TASKS.md and DONE.md, so that the one undoing the other puts it back there.
+  complete: function (id, date, back, at) {
     return op('Complete ' + id, ['done', 'tasks'].concat(LOG_KEYS), function (M) {
       var x = D.model.rid(id), k = M.tasks.items.findIndex(function (i) { return i.id === x; });
       if (k < 0) return;
       var it = M.tasks.items[k], dup = M.done.items.filter(function (i) { return i.id === x; })[0];
       if (dup && dup.title !== it.title) throw clash(x, dup.title, it.title);
+      if (at) at.tasks = placeOf(M, 'tasks', k);
       M.tasks.items.splice(k, 1);
       it.done = true; it.meta['done-date'] = date; delete it.meta.status;
       M.done.items = M.done.items.filter(function (i) { return i.id !== x; });
-      M.done.items.push(it);
+      if (at && at.done !== undefined) putBack(M.done.items, it, at.done); else M.done.items.push(it);
       if (back) M.interactions.text = restoreInteractions(M.interactions.text, back.removed);
       else logEvents(M, null, doneEvents(it, M.people.people, date));
     });
   },
   // Reopening an Item takes out its done events, which back keeps for the undo
-  reopen: function (id, st, back) {
+  reopen: function (id, st, back, at) {
     return op('Reopen ' + id, ['tasks', 'done', 'interactions'], function (M) {
       var x = D.model.rid(id), k = M.done.items.findIndex(function (i) { return i.id === x; });
       if (k < 0) return;
@@ -562,11 +637,12 @@ var OPS = {
       if (back) back.removed = gone.removed;
       var it = M.done.items[k], dup = M.tasks.items.filter(function (i) { return i.id === x; })[0];
       if (dup && dup.title !== it.title) throw clash(x, dup.title, it.title);
+      if (at) at.done = placeOf(M, 'done', k);
       M.done.items.splice(k, 1);
       it.done = false; delete it.meta['done-date'];
       if (st) it.meta.status = st;
       M.tasks.items = M.tasks.items.filter(function (i) { return i.id !== x; });
-      insertById(M.tasks.items, it);
+      if (at && at.tasks !== undefined) putBack(M.tasks.items, it, at.tasks); else insertById(M.tasks.items, it);
     });
   },
   // st keeps the lines it logged, for unaccept. Getting past the Inbox is when the Proposal's interaction, and everyone it names, count.
@@ -579,6 +655,7 @@ var OPS = {
       if (k >= 0) {
         var it = M.inbox.items[k], dup = M.tasks.items.filter(function (i) { return i.id === id; })[0];
         if (dup && dup.title !== it.title) throw clash(id, dup.title, it.title);
+        st.from = placeOf(M, 'inbox', k);
         M.inbox.items.splice(k, 1);
         M.tasks.items = M.tasks.items.filter(function (i) { return i.id !== id; });
         insertById(M.tasks.items, it);
@@ -599,36 +676,40 @@ var OPS = {
         if (dup && dup.title !== it.title) throw clash(id, dup.title, it.title);
         M.tasks.items.splice(k, 1);
         M.inbox.items = M.inbox.items.filter(function (i) { return i.id !== id; });
-        insertById(M.inbox.items, it);
+        putBack(M.inbox.items, it, st.from);
       }
       relLines.forEach(function (l) { unputRel(M.rels, l, st); });
     });
   },
-  dismiss: function (id, disLines) {
+  // st keeps where it was and the change Proposals on it, for undismiss
+  dismiss: function (id, disLines, st) {
+    st = st || {};
     return op('Dismiss ' + id, ['dismissed', 'inbox'], function (M) {
       var k = M.inbox.items.findIndex(function (i) { return i.id === id; });
       if (k < 0) return;
+      st.at = placeOf(M, 'inbox', k);
       M.inbox.items.splice(k, 1);
-      D.model.changesOn(M.inbox, id).forEach(function (c) { dropChange(M.inbox, c.line); });
+      delete st.post;
+      dropChanges(M.inbox, D.model.changesOn(M.inbox, id), st);
       if (disLines.length && !M.dismissed.text.trim()) M.dismissed.text = DIS_HEAD.join('\n');
       M.dismissed.text = addLines(M.dismissed.text, disLines);
     });
   },
-  undismiss: function (text, disLines, changes) {
+  undismiss: function (text, disLines, st) {
     return op('Undo dismiss', ['inbox', 'dismissed'], function (M) {
       var it = parse(text).items[0];
       if (!it) return;
-      if (!M.inbox.items.some(function (i) { return i.id === it.id; })) insertById(M.inbox.items, it);
-      (changes || []).forEach(function (c) { putChange(M.inbox, c.lines); });
+      if (!M.inbox.items.some(function (i) { return i.id === it.id; })) putBack(M.inbox.items, it, st.at);
+      putChanges(M.inbox, st);
       M.dismissed.text = dropLines(M.dismissed.text, disLines);
     });
   },
   /* change Proposals: each answer drops the Proposal from the Inbox and makes the change, or logs a No in IGNORED.md */
   relYes: function (c, line, st) {
-    return op('Relate ' + c.a + ' and ' + c.b, ['inbox', 'rels'], function (M) { if (dropChange(M.inbox, c.line)) putRel(M.rels, line, st, true); });
+    return op('Relate ' + c.a + ' and ' + c.b, ['inbox', 'rels'], function (M) { if (dropChange(M.inbox, c.line, st)) putRel(M.rels, line, st, true); });
   },
   relUnyes: function (c, line, st) {
-    return op('Undo relate', ['inbox', 'rels'], function (M) { putChange(M.inbox, c.lines); unputRel(M.rels, line, st); });
+    return op('Undo relate', ['inbox', 'rels'], function (M) { putChangeAt(M.inbox, c.lines, st.place); unputRel(M.rels, line, st); });
   },
   // Yes to a Person being involved in an Item or Event: they're added to its people-involved, unless it already says they raised it or are
   // involved, which st.name staying unset tells the undo
@@ -637,7 +718,7 @@ var OPS = {
     return op('Add ' + c.name + ' to ' + c.item, withInbox(recKeys(c.item)).concat(LOG_KEYS), function (M) {
       var f = D.model.fEntry(M, c.item), p = M.people.people.filter(function (x) { return x.meta.id === D.model.rid(c.id); })[0];
       st.logged = [];
-      if (!f || !p || !dropChange(M.inbox, c.line)) return;
+      if (!f || !p || !dropChange(M.inbox, c.line, st)) return;
       if (namesIn(f.it, 'raised-by').concat(namesIn(f.it, 'people-involved')).indexOf(p.name) >= 0) return;
       st.name = p.name;
       OPS.addName(c.item, 'people-involved', p.name, st).fn(M);
@@ -645,7 +726,7 @@ var OPS = {
   },
   involvedUnyes: function (c, st) {
     return op('Undo add ' + c.name, withInbox(recKeys(c.item)).concat(LOG_KEYS), function (M) {
-      putChange(M.inbox, c.lines);
+      putChangeAt(M.inbox, c.lines, st.place);
       if (st.name) OPS.removeName(c.item, 'people-involved', st.name, st).fn(M);
     });
   },
@@ -654,19 +735,19 @@ var OPS = {
     var prio = c.type === 'priority', day = D.model.todayStr();
     return op('No to a change', prio ? ['inbox', 'ignored', 'interactions'] : ['inbox', 'ignored'], function (M) {
       st.logged = [];
-      if (!dropChange(M.inbox, c.line)) return;
+      if (!dropChange(M.inbox, c.line, st)) return;
       M.ignored.text = addLines(M.ignored.text, [noLine(c)]);
       if (prio) logDecision(M, st, D.model.rid(c.id), 'no', day);
     });
   },
   changeUnno: function (c, line, st) {
-    return op('Undo no', c.type === 'priority' ? ['inbox', 'ignored', 'interactions'] : ['inbox', 'ignored'], function (M) { putChange(M.inbox, c.lines); M.ignored.text = dropLines(M.ignored.text, [line]); logBack(M, st); });
+    return op('Undo no', c.type === 'priority' ? ['inbox', 'ignored', 'interactions'] : ['inbox', 'ignored'], function (M) { putChangeAt(M.inbox, c.lines, st.place); M.ignored.text = dropLines(M.ignored.text, [line]); logBack(M, st); });
   },
   // st keeps what the Person had before, for the undo
   emailYes: function (c, date, st) {
     return op('Add ' + c.email + ' to ' + c.name, ['inbox', 'people'], function (M) {
       var p = M.people.people.filter(function (x) { return x.meta.id === D.model.rid(c.id); })[0];
-      if (!p || !dropChange(M.inbox, c.line)) return;
+      if (!p || !dropChange(M.inbox, c.line, st)) return;
       var old = { em: p.meta.emails || '', chk: p.meta['checked-date'] || '' };
       if (!st.old) st.old = old;
       withEmail(p, c.email, true);
@@ -676,7 +757,7 @@ var OPS = {
   },
   emailUnyes: function (c, st, date) {
     return op('Undo add email', ['inbox', 'people'], function (M) {
-      putChange(M.inbox, c.lines);
+      putChangeAt(M.inbox, c.lines, st.place);
       var p = M.people.people.filter(function (x) { return x.meta.id === D.model.rid(c.id); })[0];
       if (!p || !st.old) return;
       withEmail(p, c.email, false);
@@ -693,7 +774,7 @@ var OPS = {
     st.raised = []; st.involved = []; st.rels = [];
     return op('Add ' + c.name, personKeys(c, o), function (M) {
       st.logged = [];
-      if (!dropChange(M.inbox, c.line)) return;
+      if (!dropChange(M.inbox, c.line, st)) return;
       var had = M.people.people.some(function (x) { return x.name.toLowerCase() === name.toLowerCase(); });
       ap.fn(M);
       var p = M.people.people.filter(function (x) { return x.name.toLowerCase() === name.toLowerCase(); })[0];
@@ -732,7 +813,7 @@ var OPS = {
   },
   personUnadd: function (c, o, st) {
     return op('Undo add ' + c.name, personKeys(c, o), function (M) {
-      putChange(M.inbox, c.lines);
+      putChangeAt(M.inbox, c.lines, st.place);
       logBack(M, st);
       var pid = D.model.rid(st.pid), p = M.people.people.filter(function (x) { return x.meta.id === pid; })[0];
       if (p && st.created) {
@@ -756,6 +837,7 @@ var OPS = {
       var x = D.model.rid(id), k = M.tasks.items.findIndex(function (i) { return i.id === x; });
       if (k < 0) return;
       var hw = nextId(M.tasks);
+      st.at = placeOf(M, 'tasks', k);
       M.tasks.items.splice(k, 1);
       if (nextId(M.tasks) < hw) setNextId(M.tasks, hw);
       dropNaming(M, x, st);
@@ -767,7 +849,7 @@ var OPS = {
       var it = parse(text).items[0];
       if (!it) return;
       it.id = D.model.rid(it.id);
-      if (!M.tasks.items.some(function (i) { return i.id === it.id; })) insertById(M.tasks.items, it);
+      if (!M.tasks.items.some(function (i) { return i.id === it.id; })) putBack(M.tasks.items, it, st.at);
       putNaming(M, st);
       if (igLines.length) M.ignored.text = dropLines(M.ignored.text, igLines);
     });
@@ -781,7 +863,7 @@ var OPS = {
       st.stays = !!f && D.model.CAL.some(function (k) { return M[k].events.some(function (e) { return e.id === f.it.id && !D.model.canDelete(e); }); });
       if (!f || st.stays) return;
       var x = f.it.id, hw = evNextId(M.calendar, M.calarchive);
-      st.was = { k: f.k, text: evSerItem(f.it) };
+      st.was = { k: f.k, text: evSerItem(f.it), at: placeOf(M, f.k, M[f.k].events.indexOf(f.it)) };
       D.model.CAL.forEach(function (k) { M[k].events = M[k].events.filter(function (e) { return e.id !== x; }); });
       if (evNextId(M.calendar, M.calarchive) < hw) setNextId(M.calendar, hw);
       dropNaming(M, x, st);
@@ -794,7 +876,7 @@ var OPS = {
       var ev = evParse(st.was.text).events[0], m = M[st.was.k];
       if (!D.model.fEntry(M, ev.id)) {
         if (!m.events.length && !m.pre.length) m.pre = evParse((st.was.k === 'calendar' ? CAL_HEAD : CAL_ARCHIVE_HEAD).join('\n')).pre;
-        insertById(m.events, ev);
+        putBack(m.events, ev, st.was.at);
       }
       putNaming(M, st);
       if (igLines.length) M.ignored.text = dropLines(M.ignored.text, igLines);
@@ -811,7 +893,7 @@ var OPS = {
       var f = D.model.fItem(M, id);
       if (!f || f.k === 'done') return;
       var it = f.it, x = it.id, name = D.model.cleanName(it.title), pid = half ? st.id : newPrjId(M.projects, st);
-      st.id = pid; st.was = { k: f.k, text: serItem(it) }; st.swaps = []; st.logged = [];
+      st.id = pid; st.was = { k: f.k, text: serItem(it), at: placeOf(M, f.k, M[f.k].items.indexOf(it)) }; st.swaps = []; st.logged = [];
       if (f.k === 'inbox') accept.fn(M);
       var ent = { name: name, grp: lastGroup(M.projects), meta: { id: pid, type: 'deliverable', status: 'active' }, subs: [] };
       var people = peopleOn(it);
@@ -847,7 +929,8 @@ var OPS = {
       var s = D.model.fItem(M, sid), d = D.model.fItem(M, did);
       if (!s || !d || !canMerge(s.it, d.it)) return;
       var sx = s.it.id, dx = d.it.id;
-      st.s = { k: s.k, text: serItem(s.it) }; st.d = { k: d.k, text: serItem(d.it) }; st.deps = []; st.swaps = {}; st.post = [];
+      st.s = { k: s.k, text: serItem(s.it), at: placeOf(M, s.k, M[s.k].items.indexOf(s.it)) };
+      st.d = { k: d.k, text: serItem(d.it), at: placeOf(M, d.k, M[d.k].items.indexOf(d.it)) }; st.deps = []; st.swaps = {}; st.post = [];
       var hw = maxTaskId(M);
       M[d.k].items.splice(M[d.k].items.indexOf(d.it), 1);
       if (nextId(M.tasks) < hw) setNextId(M.tasks, hw);
@@ -885,10 +968,14 @@ var OPS = {
         if (r.swaps.length) { T.text = r.lines.join('\n'); st.swaps[p[0]] = r.swaps; if (p[0] === 'asklog' && M.log) M.log = logParse(T.text); }
       });
       // change Proposals in the Inbox naming did: a Relationship to sid itself goes, and so does a Person sid already has
-      changesOf(M.inbox.post).forEach(function (c) {
-        if (['relationship', 'person', 'involved'].indexOf(c.type) < 0 || c.line.indexOf(dx) < 0) return;
+      // Where each it drops was is worked out before any goes, as the files had them
+      var cs = changesOf(M.inbox.post).filter(function (c) { return ['relationship', 'person', 'involved'].indexOf(c.type) >= 0 && c.line.indexOf(dx) >= 0; });
+      var drop = function (c) { return c.type === 'relationship' ? (c.a === dx ? c.b : c.a) === sx : c.type === 'involved' && peopleOn(s.it).indexOf(c.name) >= 0; };
+      var out = cs.filter(drop).map(function (c) { return c.line; });
+      var places = cs.map(function (c) { return drop(c) ? changePlace(M.inbox.post, M.inbox.post.indexOf(c.line), out) : null; });
+      cs.forEach(function (c, j) {
+        if (places[j]) { dropChange(M.inbox, c.line); st.post.push([c.lines, null, places[j]]); return; }
         var line = c.line.replace(new RegExp('\\b' + dx + '\\b', 'g'), sx);
-        if (c.type === 'relationship' ? (c.a === dx ? c.b : c.a) === sx : c.type === 'involved' && peopleOn(s.it).indexOf(c.name) >= 0) { dropChange(M.inbox, c.line); st.post.push([c.lines, null]); return; }
         M.inbox.post[M.inbox.post.indexOf(c.line)] = line;
         st.post.push([c.lines, line]);
       });
@@ -900,14 +987,16 @@ var OPS = {
       var was = parse(st.s.text).items[0], dup = parse(st.d.text).items[0], s = D.model.fItem(M, sid);
       if (!was || !dup) return;
       if (s) M[s.k].items.splice(M[s.k].items.indexOf(s.it), 1);
-      insertById(M[st.s.k].items, was);
-      if (!D.model.fItem(M, dup.id)) insertById(M[st.d.k].items, dup);
+      putBack(M[st.s.k].items, was, st.s.at);
+      if (!D.model.fItem(M, dup.id)) putBack(M[st.d.k].items, dup, st.d.at);
       st.deps.forEach(function (x) { var f = D.model.fItem(M, x[0]); if (f && (f.it.meta.dependencies || '') === x[2]) { if (x[1]) f.it.meta.dependencies = x[1]; else delete f.it.meta.dependencies; } });
       if (st.swaps.rels) { M.rels.lines = swapBack(M.rels.lines, st.swaps.rels); relRefresh(M.rels); }
       if (st.swaps.asks) { M.asks.lines = swapBack(M.asks.lines, st.swaps.asks); askRefresh(M.asks); }
       ['asklog', 'ignored', 'interactions'].forEach(function (k) { if (st.swaps[k] && M[k]) M[k].text = swapBack(String(M[k].text || '').split('\n'), st.swaps[k]).join('\n'); });
       if (st.swaps.asklog && M.log) M.log = logParse(M.asklog.text);
-      st.post.forEach(function (w) { var p = M.inbox.post || [], k = w[1] === null ? -1 : p.indexOf(w[1]); if (k >= 0) p[k] = w[0][0]; else putChange(M.inbox, w[0]); });
+      // the change lines it rewrote are put back, then those it dropped go back where they were among them
+      st.post.forEach(function (w) { var p = M.inbox.post || [], k = w[1] === null ? -1 : p.indexOf(w[1]); if (k >= 0) p[k] = w[0][0]; else if (w[1] !== null) putChange(M.inbox, w[0]); });
+      st.post.forEach(function (w) { if (w[1] === null) putChangeAt(M.inbox, w[0], w[2]); });
     });
   },
   // An Item added by hand ties the People it names to it, unless spec.unlogged; out keeps the Item's ID, and the lines logged for removeAdded.
@@ -1318,9 +1407,9 @@ function undoChange(id, field) {
 function markDoneAck(id) {
   var i = D.model.item(id), w = D.model.whereOf(id);
   if (!i || (w !== 'open' && w !== 'inbox')) return;
-  var list = commentsOf(i), which = list.filter(toAck).map(function (c) { return [list.indexOf(c), c.v]; }), keys = ['tasks', 'inbox', 'done', 'rels'].concat(LOG_KEYS), st = {}, sa = {};
-  var steps = (w === 'inbox' ? [OPS.accept(id, [], st)] : []).concat([OPS.complete(id, D.model.todayStr()), OPS.ack(id, which, false, sa)]);
-  var back = [OPS.ack(id, which, true, sa), OPS.reopen(id, i.meta.status || '')].concat(w === 'inbox' ? [OPS.unaccept(id, [], st)] : []);
+  var list = commentsOf(i), which = list.filter(toAck).map(function (c) { return [list.indexOf(c), c.v]; }), keys = ['tasks', 'inbox', 'done', 'rels'].concat(LOG_KEYS), st = {}, sa = {}, at = {};
+  var steps = (w === 'inbox' ? [OPS.accept(id, [], st)] : []).concat([OPS.complete(id, D.model.todayStr(), null, at), OPS.ack(id, which, false, sa)]);
+  var back = [OPS.ack(id, which, true, sa), OPS.reopen(id, i.meta.status || '', null, at)].concat(w === 'inbox' ? [OPS.unaccept(id, [], st)] : []);
   commit(op('Mark done ' + id, keys, function (M) { steps.forEach(function (s) { s.fn(M); }); }),
     { toast: 'Done: ' + D.model.clip(i.title, 60), undo: op('Undo done ' + id, keys, function (M) { back.forEach(function (s) { s.fn(M); }); }) });
 }
@@ -1364,7 +1453,7 @@ function chase(id) {
   commit(OPS.addAsk(line), { toast: 'Queued for the agent: a chaser to ' + who + '.', undo: OPS.removeAsk(line) });
 }
 function gotIt(id) { var i = D.model.item(id); if (!i) return; patch(id, { status: '' }, 'Marked as received. ' + id + ' is back in ' + (i.meta.type === 'fyi' ? 'FYI' : 'Next actions') + '.', OPS.meta(id, { status: 'waiting' })); }
-function acknowledge(id) { var i = D.model.item(id); if (!i) return; commit(OPS.complete(id, D.model.todayStr()), { toast: 'Filed ' + id + ' as read.', undo: OPS.reopen(id, i.meta.status || '') }); }
+function acknowledge(id) { var i = D.model.item(id), at = {}; if (!i) return; commit(OPS.complete(id, D.model.todayStr(), null, at), { toast: 'Filed ' + id + ' as read.', undo: OPS.reopen(id, i.meta.status || '', null, at) }); }
 function makeTask(id) {
   var i = D.model.item(id);
   if (!i) return;
