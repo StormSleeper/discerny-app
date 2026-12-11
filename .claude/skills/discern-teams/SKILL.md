@@ -63,7 +63,7 @@ Channels listed in `candidate-channels` aren't scanned. When posts in one of the
 - `received-datetime`: `createdDateTime`.
 - `interaction`: `message` for a message or mention; `reply` for the user's ask or commitment.
 - **People:** `raised-by` on an inbound message is the sender. On an ask, `waiting-on` and `people-involved` are the person asked, from the text, else from someone else's message in the same chat this run. Still unclear: `waiting-on: Unassigned`, no `people-involved`, and "Addressee unclear." in the description. On the user's own commitment, `people-involved` is who they promised.
-- **Comments** are by `teams`: `discern comment <id> --author teams`, with `--sender` on news and `--reply-to` on a record of the user's reply or chaser, as `match`'s actions give them. `discern change` takes `--sender` the same way.
+- **Comments** are by `teams`: `discern comment <id> --author teams`, with `--sender` on news and `--reply-to` on a record of the user's reply or chaser, as `match`'s actions give them. `discern change` takes `--sender` the same way. The text placeholders in the commands `match` gives are in single quotes, as are the names, but for one with a `'`, which is in double quotes: keep the single quotes when you fill a placeholder in, and write each `'` in the text as `'\''` (in PowerShell, `''`), as `FEED-SKILLS.md` says (step 4 of the loop).
 
 ## Known limits
 

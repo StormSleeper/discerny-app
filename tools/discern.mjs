@@ -436,7 +436,7 @@ function meetingRule(ids, meetings) {
   // an archived one takes no Comment, nor anyone new
   const live = ids.filter(x => meetings.get(x) !== null), on = live.join(', '), one = oneOf(live);
   return { task: `a new Task related to ${id}${due.length ? ', due before it starts' : ''}${ids.length === 1 && due.length ? ` (${due[0]})` : ''}`,
-    rest: !live.length ? '' : `; a new place is a Comment to acknowledge on ${on}; a new attendee is one of its people involved: discern change ${one} --author <your word> --field people-involved --to "<their name>" "<why, in a sentence>", or a new person to propose; a new time or a cancellation needs nothing: the calendar keeps ${on} in step` };
+    rest: !live.length ? '' : `; a new place is a Comment to acknowledge on ${on}; a new attendee is one of its people involved: discern change ${one} --author <your word> --field people-involved --to '<their name>' '<why, in a sentence>', or a new person to propose; a new time or a cancellation needs nothing: the calendar keeps ${on} in step` };
 }
 const meetingAction = (ids, meetings) => { const m = meetingRule(ids, meetings); return `drop, unless it is ${FOR_MEETING}: then assess it as ${m.task}${m.rest}`; };
 
@@ -447,15 +447,19 @@ function dMon(date) { const m = /^\d{4}-(\d{2})-(\d{2})/.exec(date || ''); retur
 const firstName = (name, or) => name ? name.split(/\s+/)[0] : or;
 // The command that adds a Comment to the Item a candidate matched: one to acknowledge carries news from someone else.
 const oneOf = ids => ids.length === 1 ? ids[0] : `<whichever of ${ids.join(', ')} it is about>`;
+// A value or a placeholder for text in a command discern gives, in single quotes, so that a shell leaves what it holds as written:
+// $(...), a backtick, a " or a trailing \. A value that holds a ' but none of $ ` " \ goes in double quotes, which bash and
+// PowerShell alike read as written; in any other a ' closes the quotes, is given as \', and opens them again.
+const sq = s => { s = String(s); return s.includes("'") && !/[$`"\\]/.test(s) ? `"${s}"` : `'${s.replace(/'/g, `'\\''`)}'`; };
 // News names who it came from, and a record of the user's own reply names who it went to, when they're in PEOPLE.md. A calendar's Comments count for no one.
 function commentCmd(ids, c, text, ack, done) {
-  const whom = !c.who || c.author === AUTHOR.cal ? '' : ack ? ` --sender "${c.who}"` : ` --reply-to "${c.who}"`;
-  return `discern comment ${oneOf(ids)} --author ${c.author}${ack ? ' --to-acknowledge' : ''}${done ? ' --suggests done' : ''}${whom} "${text}"`;
+  const whom = !c.who || c.author === AUTHOR.cal ? '' : ack ? ` --sender ${sq(c.who)}` : ` --reply-to ${sq(c.who)}`;
+  return `discern comment ${oneOf(ids)} --author ${c.author}${ack ? ' --to-acknowledge' : ''}${done ? ' --suggests done' : ''}${whom} ${sq(text)}`;
 }
 // The command that applies news changing one of an Item's fields, with a Comment for the user to acknowledge.
 function changeCmd(ids, c, field, to) {
-  const whom = !c.who || c.author === AUTHOR.cal ? '' : ` --sender "${c.who}"`;
-  return `discern change ${oneOf(ids)} --author ${c.author}${whom} --field ${field || '<due-date, due-time, status, waiting-on or people-involved>'} --to "${to || '<the new value>'}" "<why, in a sentence>"`;
+  const whom = !c.who || c.author === AUTHOR.cal ? '' : ` --sender ${sq(c.who)}`;
+  return `discern change ${oneOf(ids)} --author ${c.author}${whom} --field ${field || '<due-date, due-time, status, waiting-on or people-involved>'} --to ${sq(to || '<the new value>')} '<why, in a sentence>'`;
 }
 const NEWS = '<the news, in a sentence>';
 
@@ -901,11 +905,11 @@ CMD.change = function () {
   if (!id || !why || !author || !OPT.field || OPT.to === null) fail('usage: discern change <id> --author <word> --field <field> --to <value> [--sender <person>] <why>');
   checkAuthor(author);
   const kind = id.split('-')[0], allowed = (C.CHANGE_FIELDS[kind] || []).filter(f => !C.CALENDAR_FIELDS.includes(f)), field = OPT.field;
-  if (!/^(T|EV|P)-\d+$/.test(id)) fail(`${id} is not an Item, a Meeting or a Person: a Skill changes fields only on those. Give other news as a Comment: discern comment ${id} --author ${author} --to-acknowledge "<the news>"`);
+  if (!/^(T|EV|P)-\d+$/.test(id)) fail(`${id} is not an Item, a Meeting or a Person: a Skill changes fields only on those. Give other news as a Comment: discern comment ${id} --author ${author} --to-acknowledge '<the news>'`);
   if (Object.hasOwn(OLD_FIELDS, field)) fail(`--field ${field} is an old name, not read: write ${OLD_FIELDS[field]}`);
-  const done = `closing an Item stays the user's: tell them it is finished with discern comment ${id} --author ${author} --to-acknowledge --suggests done "<the news>"`;
+  const done = `closing an Item stays the user's: tell them it is finished with discern comment ${id} --author ${author} --to-acknowledge --suggests done '<the news>'`;
   if (kind === 'T' && (field === 'done-date' || (field === 'status' && /^done$/i.test(OPT.to.trim())))) fail(done);
-  if (kind === 'T' && field === 'raised-by') fail(`raised-by says who brought the Item, so a Skill gives it only on a new one. Someone new to it goes in people-involved: discern change ${id} --author ${author} --field people-involved --to "<their name>" "<why>"`);
+  if (kind === 'T' && field === 'raised-by') fail(`raised-by says who brought the Item, so a Skill gives it only on a new one. Someone new to it goes in people-involved: discern change ${id} --author ${author} --field people-involved --to '<their name>' '<why>'`);
   if (kind === 'T' && USERS_OWN.includes(field)) fail(`${field} is the user's own judgement: a Skill never changes it on an existing Item. On an Item it changes ${allowed.join(', ')}`);
   if (kind === 'EV' && CALENDARS_OWN.includes(field)) fail(`${field} comes from the calendar, which discern events keeps ${id} in step with: a Skill never changes it itself`);
   if (!allowed.includes(field)) fail(`on ${kind === 'T' ? 'an Item' : kind === 'EV' ? 'an Event' : 'a Person'} discern change takes --field ${allowed.join(', ')}, not ${field}`);

@@ -58,7 +58,7 @@ Each `discern match` candidate is something about an event, never the event itse
 
 - **Invite:** title "Respond to invite: <meeting> (<d Mon HH:MM>)", `type: task`, `priority: low`, `origin: Calendar invite from <organiser>`, `interaction: none`, and the description "No response recorded; starts <d Mon HH:MM>.".
 - **Transcript:** title is the action item, or the waiting-for title for someone else's. `origin: Transcript of "<subject>" (<d Mon>)`, `interaction: linked`.
-- **Comments** are by `calendar`: `discern comment <id> --author calendar`. They name no `--sender`, as they count for no one.
+- **Comments** are by `calendar`: `discern comment <id> --author calendar`. They name no `--sender`, as they count for no one. The text placeholders in the commands `match` gives are in single quotes, as are the names, but for one with a `'`, which is in double quotes: keep the single quotes when you fill a placeholder in, and write each `'` in the text as `'\''` (in PowerShell, `''`), as `FEED-SKILLS.md` says (step 4 of the loop).
 
 ## Known limits
 

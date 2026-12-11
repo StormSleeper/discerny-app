@@ -35,6 +35,7 @@ What's changed in Discerny, newest first. Each line is one build. A dated sectio
 - When your files change while a list is scrolled down, the rows you were reading stay where they are instead of sliding out of sight as days or rows above them go, on the Calendar and Upcoming as on every list.
 - A date that isn't a day in the calendar, such as 31 February, is no longer read as some other day: the page treats it as no date, so it is never overdue and sorts with the undated, quick add leaves it in the title, and the helper's check reports it.
 - Snooze and the due date of a reply to a meeting invitation now follow your working days in SETTINGS.toml, so a Snooze that lands on a day off moves on to your next working day, and a reply is due on your next working day, rather than always skipping just Saturday and Sunday.
+- The Comment and field-change commands that `discern match` suggests now quote names and text so that a shell runs them as written, even when the text holds `$(...)`, a backtick, a quote or a trailing backslash, in bash and PowerShell alike.
 
 ## 0.4.0.11 (2026-11-04)
 

@@ -347,9 +347,9 @@ test('match words its commands with the sender and the person replied to', () =>
     { key: 'b', scheme: 'mail', pass: 'ask', subject: 'SCAR-031 – colour variation in Russet felt, lot RF-2207', sender: 'imogen.hartley@pennywhistle.example', 'sender-name': 'Imogen Hartley', recipient: 'desmond.achebe@feltcraft.example', when: '2026-10-09T10:00:00Z' },
   ]);
   const by = Object.fromEntries(r.json.map ? r.json.map(x => [x.key, x]) : r.json.results.map(x => [x.key, x]));
-  assert.match(by.a.action, /--to-acknowledge --sender "Helena Sørensen" "Helena replied/);
-  assert.match(by.a.action, /discern change T-0022 --author email --sender "Helena Sørensen"/);
-  assert.match(by.b.action, /--reply-to "Desmond Achebe" "Chased Desmond on 9 Oct\."/);
+  assert.match(by.a.action, /--to-acknowledge --sender 'Helena Sørensen' 'Helena replied/);
+  assert.match(by.a.action, /discern change T-0022 --author email --sender 'Helena Sørensen'/);
+  assert.match(by.b.action, /--reply-to 'Desmond Achebe' 'Chased Desmond on 9 Oct\.'/);
 });
 
 test('the Example\'s log: every line inferred, nothing credited to the User, waiting things filled, and check passes', () => {

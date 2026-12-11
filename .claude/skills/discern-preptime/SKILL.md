@@ -15,7 +15,7 @@ Work in the Discerny data folder ("Start here" in `AGENTS.md` says how to find i
    - `calendar_read`: when a calendar run last read the calendar, in local time, or `null` for never; `calendar_read_today`: whether that was today.
 2. **Freshness.** The sessions are only as good as `CALENDAR.md`. Say when the calendar was last read. If `calendar_read_today` is false, say the suggestions may miss changes since then, and suggest a calendar run (`discern-outlook-calendar`) and then this skill again. Don't run it yourself: carry on.
 3. **Comment.** For each task with `changed: true`, add its `comment` to it with `discern comment <id> --author agent <text>`. Pass the `comment` text exactly, line breaks and all, as one argument the shell leaves alone, since a Task title may hold `"`, `'`, `$` or a backtick. Never put it in double quotes, which such a title breaks.
-   - In a POSIX shell (Bash, sh): `node tools/discern.mjs comment T-0033 --author agent '<text>'`, writing each `'` in the text as `'\''`.
+   - In a POSIX shell (Bash, sh): `node tools/discern.mjs comment T-0033 --author agent '<text>'`: keep the single quotes when you fill the placeholder in, and write each `'` in the text as `'\''`.
    - In PowerShell 7: a single-quoted here-string, `node tools/discern.mjs comment T-0033 --author agent @'`, the text from the next line on, then `'@` at the start of its own line. Nothing inside needs escaping. Windows PowerShell 5.1 strips `"` from an argument, so use a POSIX shell or PowerShell 7.
 
    A task with `changed: false` already has this suggestion as its latest: add nothing to it. Never add `--to-acknowledge` or `--sender`.

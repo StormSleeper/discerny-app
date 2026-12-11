@@ -4,8 +4,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import {
-  folder, run, read, snapshot, event, calendar, tracked, meeting, events, NOTHING, eventBlock, focus, block,
+  folder, run, read, CLI, NOW, REPO, snapshot, event, calendar, tracked, meeting, events, NOTHING, eventBlock, focus, block,
   draft, m, EV, withSettings,
 } from './discern-setup.mjs';
 
@@ -33,9 +34,9 @@ test('mail matching: short subjects, ambiguity, notices, waiting and replies (E1
   assert.deepEqual(by.E4.ids, ['T-0022']);
   assert.equal(by.E4.who, 'Helena Sørensen');
   // News from the person an Item waits on is a Comment to acknowledge; what the user did is a Comment needing none.
-  assert.match(by.E4.action, /^if it is from the person T-0022 waits on, comment: discern comment T-0022 --author email --to-acknowledge --sender "Helena Sørensen" "Helena replied on <d Mon>: <what they said, in a sentence>"/);
-  assert.equal(by.E5.action, 'comment: discern comment T-0007 --author email "Chased <who> on 9 Oct."');
-  assert.equal(by.E6.action, 'comment: discern comment T-0009 --author email "You replied on 9 Oct."');
+  assert.match(by.E4.action, /^if it is from the person T-0022 waits on, comment: discern comment T-0022 --author email --to-acknowledge --sender 'Helena Sørensen' 'Helena replied on <d Mon>: <what they said, in a sentence>'/);
+  assert.equal(by.E5.action, "comment: discern comment T-0007 --author email 'Chased <who> on 9 Oct.'");
+  assert.equal(by.E6.action, "comment: discern comment T-0009 --author email 'You replied on 9 Oct.'");
   assert.equal(by.acc.outcome, 'drop');
   assert.equal(by.ign.outcome, 'ignored');
   assert.equal(by.self.from_user, true);
@@ -86,7 +87,7 @@ test('a thread held by both a Meeting and an Item is news on the Item, and a Mee
   const m = run(d, ['match'], [{ scheme: 'mail', subject: 'RE: Goods-in walkthrough', sender: 'oliver.pemberton@pennywhistle.example' }]).json[0];
   assert.equal(m.outcome, 'open');
   assert.deepEqual(m.ids.sort(), ['EV-0010', 'T-0034']);
-  assert.match(m.action, /discern change T-0034 --author email --sender "Oliver Pemberton" --field <due-date/);
+  assert.match(m.action, /discern change T-0034 --author email --sender 'Oliver Pemberton' --field <due-date/);
   assert.match(m.action, /about EV-0010 is assessed as a new Task related to EV-0010, due before it starts \(2026-10-14 10:00\)/);
   assert.doesNotMatch(m.action, /whichever/);
 });
@@ -102,7 +103,7 @@ test('an ask ambiguous between a Meeting and another Item may update the other I
   const r = run(folder(), ['match'], [{ key: 'E2', scheme: 'mail', subject: 'Re: Management review', sender: 'oliver.pemberton@pennywhistle.example' }]);
   const e2 = r.json[0];
   assert.equal(e2.outcome, 'ambiguous');
-  assert.match(e2.action, /plainly continues T-0030, it is news on it: a new Due date, status or person with discern change T-0030 --author email --sender "Oliver Pemberton" --field <due-date, due-time, status, waiting-on or people-involved>/);
+  assert.match(e2.action, /plainly continues T-0030, it is news on it: a new Due date, status or person with discern change T-0030 --author email --sender 'Oliver Pemberton' --field <due-date, due-time, status, waiting-on or people-involved>/);
   assert.match(e2.action, /about EV-0002 is assessed as a new Task related to EV-0002[^;]*name (EV-0002, T-0030|T-0030, EV-0002) in its description/);
   assert.doesNotMatch(e2.action, /one of (T|EV)-00\d\d, (T|EV)-00\d\d/);
 });
@@ -287,4 +288,95 @@ test('transcript items share an event but not a calid ref', () => {
   assert.equal(run(d, ['add', 'outlook-mail'], [t(1), t(2)]).code, 0);
 });
 
+// A person whose name holds a ' and who has written about T-0009, and the match on their mail.
+function obrien() {
+  const d = folder();
+  const people = read(d, 'PEOPLE.md').replace(/<!-- next-id: (\d+) -->/, (x, n) => '<!-- next-id: ' + (+n + 1) + ' -->');
+  const id = 'P-00' + /<!-- next-id: (\d+) -->/.exec(read(d, 'PEOPLE.md'))[1];
+  fs.writeFileSync(path.join(d, 'PEOPLE.md'), people.trimEnd() + '\n- Niamh O\'Brien {id: ' + id + '; company: Rigwell; external: yes; emails: niamh.obrien@rigwell.example}\n');
+  const r = run(d, ['match'], [{ key: 'n', scheme: 'mail', subject: 'RE: Load rig calibration certificate expiring 30 Sep', sender: 'niamh.obrien@rigwell.example' }]);
+  assert.equal(r.code, 0, r.out);
+  return { d, id, m: r.json[0] };
+}
+// The discern commands an action gives, each up to the ; or ( that ends it.
+const commands = action => action.match(/discern (comment|change) [^;(]*/g) || [];
 
+test('every discern comment and change command that match gives has its name and text in single quotes', () => {
+  const d = folder();
+  const r = run(d, ['match'], [
+    { key: 'wait', scheme: 'mail', subject: 'RE: Fable Range – retest of Owl and Dragon', sender: 'helena.sorensen@brightmark.example' },
+    { key: 'chase', scheme: 'mail', pass: 'ask', subject: 'RE: SCAR-031 – colour variation in Russet felt, lot RF-2207', when: '2026-10-09T10:00:00Z' },
+    { key: 'amb', scheme: 'mail', subject: 'Re: Management review', sender: 'oliver.pemberton@pennywhistle.example' },
+    { key: 'mtg', scheme: 'mail', subject: 'Re: Management review – Q3 2026', sender: 'oliver.pemberton@pennywhistle.example' },
+    { key: 'teams', scheme: 'teams', chat: '19:c40e9a', message: '1758532500211', sender: 'kwame.mensah@pennywhistle.example' },
+  ]);
+  const cmds = r.json.flatMap(x => commands(x.action));
+  assert.ok(cmds.length >= 8, r.out);
+  for (const c of cmds) assert.doesNotMatch(c, /"/, c); // the Example has no name with a '
+  const by = Object.fromEntries(r.json.map(x => [x.key, x]));
+  assert.match(by.mtg.action, /discern change EV-0002 --author <your word> --field people-involved --to '<their name>' '<why, in a sentence>'/);
+  assert.match(by.teams.action, /--to '<the new value>' '<why, in a sentence>'/);
+  assert.match(by.teams.action, /--suggests done --sender 'Kwame Mensah' '<the news, in a sentence>'/);
+  // a name with a ' and none of $ ` " \ goes in double quotes, which bash and PowerShell both read as written
+  const { m } = obrien();
+  assert.equal(m.outcome, 'open', JSON.stringify(m));
+  assert.match(m.action, /--sender "Niamh O'Brien" '<the news, in a sentence>'/);
+  // the commands that discern change's refusals give are quoted the same way
+  const fail = run(d, ['change', 'PRJ-0001', '--author', 'email', '--field', 'status', '--to', 'x', 'why']);
+  assert.match(fail.out + JSON.stringify(fail.json), /--to-acknowledge '<the news>'/);
+  const raised = run(d, ['change', 'T-0009', '--author', 'email', '--field', 'raised-by', '--to', 'x', 'why']);
+  assert.match(raised.out + JSON.stringify(raised.json), /--to '<their name>' '<why>'/);
+});
+
+// The shell a feed Skill's agent pastes commands into: sh, or on Windows Git's bash.
+function posix() {
+  if (process.platform !== 'win32') return '/bin/sh';
+  const git = spawnSync('git', ['--exec-path'], { encoding: 'utf8' }).stdout.trim();
+  const root = path.resolve(git, '..', '..', '..');
+  return [path.join(root, 'bin', 'bash.exe'), path.join(root, 'usr', 'bin', 'bash.exe')].find(p => fs.existsSync(p));
+}
+// PowerShell 7, or null when it isn't installed.
+function pwsh() {
+  const r = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', '$PSVersionTable.PSVersion.Major'], { encoding: 'utf8' });
+  return r.status === 0 ? 'pwsh' : null;
+}
+const TEXT = 'Niamh\'s rig: $(echo x) and `echo y` are "fine", and the file is in C:\\rigs\\';
+
+// Fills O'Brien's match comment command in with TEXT, keeping the placeholder's quotes and writing its ' as the shell
+// needs (esc), runs it, and checks the Comment holds TEXT as written and names her as its sender.
+function runFilled(shell, esc, quote, prefix, start) {
+  const { d, id, m } = obrien();
+  const cmd = commands(m.action).find(c => /--to-acknowledge --sender/.test(c) && !/--suggests/.test(c)).trim();
+  const filled = prefix + cmd.replace('<the news, in a sentence>', () => TEXT.replace(/'/g, esc))
+    .replace(/^discern /, () => quote(process.execPath.replace(/\\/g, '/')) + ' ' + quote(CLI.replace(/\\/g, '/')) + ' ') + ' --dir ' + quote(d) + ' --now ' + quote(NOW);
+  const r = start(filled);
+  assert.equal(r.status, 0, filled + '\n' + r.stdout + r.stderr);
+  const tasks = read(d, 'TASKS.md');
+  const at = tasks.indexOf('sender: ' + id + '}');
+  assert.ok(at > 0, filled + '\n' + tasks);
+  assert.equal(tasks.slice(at).split(/\r?\n/)[1], '    ' + TEXT);
+}
+
+test('a match comment command run in a POSIX shell writes its text as written, $(...), backticks, quotes and a trailing \\ included', () => {
+  const sh = posix();
+  assert.ok(sh, 'no POSIX shell found');
+  const quote = s => "'" + s.replace(/'/g, "'\\''") + "'";
+  runFilled(sh, "'\\''", quote, '', c => spawnSync(sh, ['-c', c], { encoding: 'utf8', env: { ...process.env, MSYS_NO_PATHCONV: '1', MSYS2_ARG_CONV_EXCL: '*' } }));
+});
+
+test('the same command runs as given in PowerShell 7, its \' written as \'\'', { skip: !pwsh() && 'pwsh not found' }, () => {
+  const quote = s => "'" + s.replace(/'/g, "''") + "'";
+  // the command goes to pwsh encoded, so nothing between here and it changes its quotes
+  runFilled('pwsh', "''", quote, '& ', c => spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(c + '; exit $LASTEXITCODE', 'utf16le').toString('base64')], { encoding: 'utf8' }));
+});
+
+test('FEED-SKILLS.md and each feed Skill say to keep the single quotes when filling a placeholder in, and how to write a \' in the text', () => {
+  const doc = f => fs.readFileSync(path.join(REPO, f), 'utf8');
+  for (const f of ['FEED-SKILLS.md', ...['outlook-mail', 'outlook-calendar', 'teams', 'preptime'].map(s => `.claude/skills/discern-${s}/SKILL.md`)]) {
+    const t = doc(f);
+    assert.match(t, /keep the single quotes/i, f);
+    assert.ok(t.includes("`'\\''`"), f + ': how to write a \'');
+  }
+  // the commands FEED-SKILLS.md gives put the text in single quotes too
+  assert.doesNotMatch(doc('FEED-SKILLS.md'), /discern (comment|change) [^`]*"</);
+});

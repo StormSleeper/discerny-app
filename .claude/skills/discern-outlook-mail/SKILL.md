@@ -61,7 +61,7 @@ An `exclude-subject` rule that drops Accepted or Tentative replies, such as `^(A
 - **People:** `raised-by` on inbound mail is the sender. On sent mail nobody raised it: the main recipient, which `match` returns as `who` from `recipient`, is the `people-involved`, and the `waiting-on` too when the user is waiting on them.
 - `links`: only a URL in the mail the user needs, such as a document or form.
 - **Reply to an invite:** `type: task`, `priority: medium`, urgency by the shared policy from its `due-date`; the description says what the reply asks or proposes.
-- **Comments** are by `email`: `discern comment <id> --author email`, with `--sender` on news and `--reply-to` on a record of the user's reply or chaser, as `match`'s actions give them. `discern change` takes `--sender` the same way.
+- **Comments** are by `email`: `discern comment <id> --author email`, with `--sender` on news and `--reply-to` on a record of the user's reply or chaser, as `match`'s actions give them. `discern change` takes `--sender` the same way. The text placeholders in the commands `match` gives are in single quotes, as are the names, but for one with a `'`, which is in double quotes: keep the single quotes when you fill a placeholder in, and write each `'` in the text as `'\''` (in PowerShell, `''`), as `FEED-SKILLS.md` says (step 4 of the loop).
 
 ## Known limits
 

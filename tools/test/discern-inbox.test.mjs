@@ -348,8 +348,8 @@ test('a match on a tracked Item says to apply a field change with discern change
   const r = run(folder(), ['match'], [{ key: 'm', scheme: 'teams', chat: '19:c40e9a', message: '1758532500211', sender: 'kwame.mensah@pennywhistle.example' }]);
   const m = r.json[0];
   assert.equal(m.outcome, 'open', r.out);
-  assert.match(m.action, /discern change T-0012 --author teams --sender "Kwame Mensah" --field <due-date, due-time, status, waiting-on or people-involved> --to "<the new value>"/);
-  assert.match(m.action, /discern comment T-0012 --author teams --to-acknowledge --suggests done --sender "Kwame Mensah"/);
+  assert.match(m.action, /discern change T-0012 --author teams --sender 'Kwame Mensah' --field <due-date, due-time, status, waiting-on or people-involved> --to '<the new value>'/);
+  assert.match(m.action, /discern comment T-0012 --author teams --to-acknowledge --suggests done --sender 'Kwame Mensah'/);
   assert.doesNotMatch(m.action, /in the report/);
 });
 
