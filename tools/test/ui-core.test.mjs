@@ -12,7 +12,7 @@ const EXAMPLE = path.resolve(process.env.DISCERNY_TEST_DATA || path.join(REPO, '
 function loadCore() {
   const names = ['parse', 'serialize', 'evParse', 'evSerItem', 'evSerialize', 'setNextId', 'evNextId', 'evStart', 'evEnd', 'evLastDay', 'evPast', 'evKind', 'FILES', 'WATCH', 'CAL_HEAD', 'CAL_ARCHIVE_HEAD', 'CHANGE_FIELDS', 'CALENDAR_FIELDS', 'pParse', 'pSerialize', 'eParse', 'eSerialize', 'changesOf', 'changeKey', 'setPriority', 'priorityIds', 'priorityStatus', 'workbench', 'itemMatch', 'quickItem', 'snooze', 'isOverdue',
     'REL_HEAD', 'ASK_HEAD', 'DIS_HEAD', 'descOf', 'setDesc', 'commentsOf', 'toAck', 'addComment', 'byTime', 'tzOf', 'stampIn', 'ITEM_RANK', 'PERSON_RANK',
-    'serItem', 'canMerge', 'mergeItem', 'mergeRefs', 'fieldChange', 'changeUndo', 'priorityPaused', 'dueOf', 'setDue', 'receivedOf',
+    'serItem', 'canMerge', 'mergeItem', 'mergeRefs', 'fieldChange', 'changeUndo', 'priorityPaused', 'dueOf', 'setDue', 'receivedOf', 'dateNote', 'timeNote', 'stampNote',
     'aParse', 'aLine', 'logParse', 'rParse', 'relLine', 'ignoredOf', 'ignoredLine', 'addHistory', 'parseToml', 'readSettings',
     'INTER_HEAD', 'interactionsOf', 'checkInteractions', 'addInteractions', 'dropInteractions', 'removeInteractions', 'restoreInteractions', 'interactionScore', 'interactionScores', 'scoreExplanation', 'scoreable', 'reviewLists', 'decisionLine', 'creditByName', 'creditById', 'acceptEvents', 'raisedByUser', 'peopleOn', 'contactsOf', 'ackEvents', 'doneEvents', 'linkedEvents',
     'META_ORDER', 'EV_ORDER', 'isWorkday', 'workdaysFrom', 'repeatOf', 'prepAsked', 'prepBlockId', 'durationMs', 'durationOf', 'bookedOf', 'PREP_ESTIMATES', 'workingHours'];
@@ -1720,4 +1720,24 @@ test('mergeRefs moves the blocks that book a duplicate to the survivor, and keep
   assert.deepEqual(to(['- EV-0010 -> T-0002 {kind: books}']), ['- EV-0010 -> T-0001 {kind: books}']);
   assert.deepEqual(to(['- EV-0010 ~ T-0001 {kind: related}', '- EV-0010 -> T-0002 {kind: books}']), ['- EV-0010 -> T-0001 {kind: books}']);
   assert.deepEqual(to(['- EV-0010 -> T-0001 {kind: books}', '- EV-0010 ~ T-0002 {kind: related}']), ['- EV-0010 -> T-0001 {kind: books}']);
+});
+
+test('a date or time field the page can\'t read is shown as its text with a note, and an empty or real one has no note', () => {
+  assert.equal(C.dateNote('2026-02-30'), 'not a date: 2026-02-30');
+  assert.equal(C.dateNote('next week'), 'not a date: next week');
+  assert.equal(C.dateNote('2026-02-28'), '');
+  assert.equal(C.dateNote(''), '');
+  assert.equal(C.dateNote(undefined), '');
+  assert.equal(C.timeNote('25:00'), 'not a time: 25:00');
+  assert.equal(C.timeNote('9am'), 'not a time: 9am');
+  assert.equal(C.timeNote('23:59'), '');
+  assert.equal(C.timeNote(''), '');
+  // a date with a time: the date is checked first, then the time
+  assert.equal(C.stampNote('2026-02-30 10:00'), 'not a date: 2026-02-30 10:00');
+  assert.equal(C.stampNote('2026-03-01 25:00'), 'not a time: 2026-03-01 25:00');
+  assert.equal(C.stampNote('2026-03-01T10:00'), 'not a time: 2026-03-01T10:00');
+  assert.equal(C.stampNote('2026-02-30'), 'not a date: 2026-02-30');
+  assert.equal(C.stampNote('2026-03-01 10:00'), '');
+  assert.equal(C.stampNote('2026-03-01'), '');
+  assert.equal(C.stampNote(''), '');
 });

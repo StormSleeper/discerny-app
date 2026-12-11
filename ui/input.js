@@ -663,6 +663,10 @@ var ACT = {
   ack: function (el) { D.ops.acknowledge(did(el)); },
   maketask: function (el) { D.ops.makeTask(did(el)); },
   reopen: function (el) { toggleDone(did(el)); },
+  // a due date, due time or Assigned the page can't read leaves its field empty, so its Clear is how the User takes it out
+  'due-clear': function (el) { D.ops.setItemDue(did(el), '', ''); },
+  'due-time-clear': function (el) { D.ops.setItemDueTime(did(el), ''); },
+  'asg-clear': function (el) { metaEdit(did(el), { 'received-datetime': '', 'received-date': '' }, 'Cleared when # was assigned.'); },
   'qa-add': function () { addQuick(); },
   'qa-type': function () { var q = D.model.parseQuick(S.qa || '', S.qaType); S.qaType = D.model.QA_TYPES[(D.model.QA_TYPES.indexOf(q.ty) + 1) % D.model.QA_TYPES.length]; D.render.render(); },
   'prj-del': function (el) { var id = did(el), v = dvv(el); D.ops.commit(D.ops.OPS.setPrj(id, v, false), { toast: 'Removed ' + id + ' from ' + (D.model.labelOf(v) || v) + '.', undo: D.ops.OPS.setPrj(id, v, true) }); D.render.focusLater('#f-prj'); },
@@ -858,7 +862,7 @@ var CH = {
   // A date the field can't take, such as 31/02/2027 or one half typed, comes as '' with badInput: the file is left alone. Once the User
   // leaves the field, one still holding it shows the saved date again, and one emptied clears the due date.
   due: function (el) { var id = did(el), i = D.model.item(id); if (!i) return; if (el.validity && el.validity.badInput) { restoreDue(el, id); return; } D.ops.setItemDue(id, el.value, i.meta['due-time'] || ''); },
-  'due-time': function (el) { var id = did(el), i = D.model.item(id); if (!i) return; var d = i.meta['due-date'] || ''; if (!D.model.isDay(d)) { if (!el.value) return; d = D.model.todayStr(); } D.ops.setItemDue(id, d, el.value); },
+  'due-time': function (el) { D.ops.setItemDueTime(did(el), el.value); },
   urg: function (el) { metaEdit(did(el), { urgency: el.value }, 'Changed the urgency of #.'); },
   p: function (el) { metaEdit(did(el), { priority: el.value }, 'Changed the priority of #.'); },
   'prep-est': function (el) { D.ops.prepEstimate(did(el), el.value); },

@@ -925,7 +925,7 @@ async function opened(options) {
 test('ops offers its interface on D.ops, and keeps the rest private', () => {
   const { D, O } = loadOps();
   assert.deepEqual(Object.keys(D), ['core', 'files', 'model', 'ops']);
-  for (const n of ['OPS', 'op', 'LOG_KEYS', 'commit', 'patch', 'loadAll', 'applyLoaded', 'ignorable', 'dismissLine', 'toastShow', 'toastDrop', 'toastUndo', 'toastJoin', 'undoLast', 'relYes', 'changeNo', 'emailYes', 'prioYes', 'promotePerson', 'demotePerson', 'undoChange', 'markDoneAck', 'personAdd', 'snoozeItem', 'chase', 'gotIt', 'acknowledge', 'makeTask', 'setItemDue', 'saveComment', 'ackMeetings', 'deleteEvent', 'prepRequired', 'prepNo', 'prepEstimate']) {
+  for (const n of ['OPS', 'op', 'LOG_KEYS', 'commit', 'patch', 'loadAll', 'applyLoaded', 'ignorable', 'dismissLine', 'toastShow', 'toastDrop', 'toastUndo', 'toastJoin', 'undoLast', 'relYes', 'changeNo', 'emailYes', 'prioYes', 'promotePerson', 'demotePerson', 'undoChange', 'markDoneAck', 'personAdd', 'snoozeItem', 'chase', 'gotIt', 'acknowledge', 'makeTask', 'setItemDue', 'setItemDueTime', 'saveComment', 'ackMeetings', 'deleteEvent', 'prepRequired', 'prepNo', 'prepEstimate']) {
     assert.ok(n in O, n);
     assert.notEqual(O[n], undefined, n);
   }
@@ -1522,7 +1522,7 @@ test('a change made from the calendar shows no Undo on an Event, and one from ma
   assert.equal(M.CHANGE_WORD['start-datetime'], 'Start');
   assert.match(M.changeVal('start-datetime', '2026-03-04 10:00'), /^4 Mar.* 10:00$/);
   for (const v of ['2026-03-01 25:00', '2026-03-01 24:00', '2026-03-01 10:60']) {
-    assert.equal(M.changeVal('start-datetime', v), v, 'a date and time that can\'t exist shows as written');
+    assert.equal(M.changeVal('start-datetime', v), 'not a time: ' + v, 'a date and time that can\'t exist shows as written, with a note');
     assert.equal(M.fmtDT(v), v);
   }
   assert.match(M.fmtDT('2026-03-01 10:00'), /1 Mar.*, 10:00$/);
@@ -1705,6 +1705,38 @@ test('an estimate set on a Task brings no booked time with it, and clearing one 
   t.O.undoLast();
   await drained(t);
   assert.match(taskLineOf(t, 'T-0002'), /prep-estimate-duration: PT4H; prep-booked-duration: PT1H30M\}$/, 'Undo puts back both');
+});
+
+test('changing only the due time keeps a due date that isn\'t real as it was, and Undo puts back the file\'s text', async () => {
+  const tasks = '# Tasks\n\n<!-- next-id: 7 -->\n- [ ] T-0001 Bad day {type: task; due-date: 2026-02-30; due-time: 10:00}\n- [ ] T-0002 Words {type: task; due-date: next week; due-time: 9am}\n- [ ] T-0003 None {type: task}\n';
+  const before = { ...STARTER, 'TASKS.md': tasks }, t = await opened({ folder: { ...before } });
+  t.O.setItemDueTime('T-0001', '11:30');
+  await drained(t);
+  assert.match(taskLineOf(t, 'T-0001'), /\{type: task; due-date: 2026-02-30; due-time: 11:30\}$/, 'not set to today');
+  t.O.setItemDueTime('T-0001', '');
+  await drained(t);
+  assert.match(taskLineOf(t, 'T-0001'), /\{type: task; due-date: 2026-02-30\}$/, 'clearing the time leaves the date');
+  t.O.undoLast(); await drained(t);
+  t.O.undoLast(); await drained(t);
+  assert.equal(lf(t.folder['TASKS.md']), lf(tasks), 'Undo puts back the file\'s text');
+  // a due date with no date yet still lands on today, as before
+  t.O.setItemDueTime('T-0003', '09:00');
+  await drained(t);
+  assert.match(taskLineOf(t, 'T-0003'), new RegExp('due-date: ' + t.D.model.todayStr() + '; due-time: 09:00'));
+});
+
+test('changing the due date replaces one that isn\'t real, keeps the time as it was written, and Undo puts back the file\'s text', async () => {
+  const tasks = '# Tasks\n\n<!-- next-id: 7 -->\n- [ ] T-0001 Bad day {type: task; due-date: 2026-02-30; due-time: 10:00}\n- [ ] T-0002 Words {type: task; due-date: next week; due-time: 9am}\n';
+  const before = { ...STARTER, 'TASKS.md': tasks }, t = await opened({ folder: { ...before } });
+  t.O.setItemDue('T-0001', '2026-03-02', '10:00');
+  await drained(t);
+  assert.match(taskLineOf(t, 'T-0001'), /due-date: 2026-03-02; due-time: 10:00/);
+  t.O.setItemDue('T-0002', '2026-03-03', '9am');
+  await drained(t);
+  assert.match(taskLineOf(t, 'T-0002'), /due-date: 2026-03-03; due-time: 9am/, 'a time it can\'t read stays for the User to change');
+  t.O.undoLast(); await drained(t);
+  t.O.undoLast(); await drained(t);
+  assert.equal(lf(t.folder['TASKS.md']), lf(tasks), 'Undo puts back the file\'s text');
 });
 
 test('No to prep is stored on the Meeting, so it isn\'t asked again, and Undo asks again', async () => {
@@ -2493,6 +2525,50 @@ test('the Inbox asks whether someone is involved in an open Item, and the Side p
   assert.match(V.page(), /Involves <button[^>]*data-id="P-0001"/);
 });
 
+// The Side panel's Details tab for an ID, as drawn
+const panelFor = (V, S, id) => { S.sel = id; S.panel = true; S.tab = 'details'; S.ver++; const p = V.page(); return p.slice(p.indexOf('data-k="panel"')); };
+
+test('the Side panel shows a Task\'s due date or time that isn\'t real as its text with a note, beside the other part', () => {
+  const { V, S, D } = loadViews();
+  D.model.S.m.tasks = D.core.parse('# Tasks\n\n<!-- next-id: 9 -->\n- [ ] T-0001 Bad day {type: task; due-date: 2026-02-30; due-time: 10:00}\n- [ ] T-0003 Bad hour {type: task; due-date: 2026-03-02; due-time: 25:00}\n- [ ] T-0004 Bad both {type: task; due-date: next week; due-time: 9am}\n- [ ] T-0005 Fine {type: task; due-date: 2026-03-02; due-time: 10:00}\n');
+  let p = panelFor(V, S, 'T-0001');
+  assert.match(p, /not a date: 2026-02-30/);
+  assert.match(p, /id="f-time"[^>]*value="10:00"/, 'the time beside it');
+  assert.match(p, /id="f-due"[^>]*value=""/, 'the date field is empty, not the text a date field can\'t take');
+  assert.doesNotMatch(p, /No due date/);
+  p = panelFor(V, S, 'T-0003');
+  assert.match(p, /not a time: 25:00/);
+  assert.match(p, /id="f-due"[^>]*value="2026-03-02"/);
+  assert.match(p, /id="f-time"[^>]*value=""/);
+  p = panelFor(V, S, 'T-0004');
+  assert.match(p, /not a date: next week/);
+  assert.match(p, /not a time: 9am/);
+  p = panelFor(V, S, 'T-0005');
+  assert.doesNotMatch(p, /not a (date|time)/);
+});
+
+test('the Side panel notes every other date and time that isn\'t real: received, done, an Event\'s start and end, a Person\'s, and a Comment\'s', () => {
+  const { V, S, D } = loadViews();
+  const m = D.model.S.m;
+  m.tasks = D.core.parse('# Tasks\n\n<!-- next-id: 9 -->\n- [ ] T-0001 Got late {type: task; received-datetime: 2026-03-02 25:00}\n  - comment: {added-datetime: 2026-02-30 09:00; author: user}\n    Odd stamp\n- [ ] T-0003 Got on no day {type: task; received-date: 2026-02-30}\n');
+  m.done = D.core.parse('# Done\n\n- [x] T-0004 Done on no day {type: task; done-date: 2026-02-30}\n');
+  m.calendar = D.core.evParse('# Calendar\n\n- EV-0001 No day {kind: meeting; start-datetime: 2026-02-30 10:00; end-datetime: 2026-02-30 11:00; status: scheduled}\n- EV-0002 No hour {kind: focus; start-datetime: 2026-03-02 25:00; status: scheduled}\n- EV-0003 Bad end {kind: focus; start-datetime: 2026-03-02 10:00; end-datetime: 2026-03-02 26:00; status: scheduled}\n- EV-0004 All day on no day {kind: personal; start-date: 2026-02-30}\n');
+  m.people = D.core.pParse('# People\n\n## Us\n- Ann Example {id: P-0001; checked-date: 2026-02-30}\n  - history: {changed-date: 2026-13-01; changed: title}\n    Buyer → Lead buyer\n');
+  assert.match(panelFor(V, S, 'T-0001'), /not a time: 2026-03-02 25:00/, 'Assigned');
+  assert.match(panelFor(V, S, 'T-0001'), /not a date: 2026-02-30 09:00/, 'the Comment\'s stamp');
+  assert.match(panelFor(V, S, 'T-0003'), /not a date: 2026-02-30/, 'Assigned, by its date alone');
+  assert.match(panelFor(V, S, 'T-0004'), /not a date: 2026-02-30/, 'Done on');
+  assert.match(panelFor(V, S, 'EV-0001'), /not a date: 2026-02-30 10:00/, 'an Event\'s start');
+  assert.match(panelFor(V, S, 'EV-0002'), /not a time: 2026-03-02 25:00/);
+  const end = panelFor(V, S, 'EV-0003');
+  assert.match(end, /not a time: 2026-03-02 26:00/, 'an Event\'s end');
+  assert.doesNotMatch(end, /not a (date|time): 2026-03-02 10:00/, 'its real start shows as usual');
+  assert.match(panelFor(V, S, 'EV-0004'), /not a date: 2026-02-30/);
+  const p = panelFor(V, S, 'P-0001');
+  assert.match(p, /Last checked[\s\S]*not a date: 2026-02-30/, 'a Person\'s last checked');
+  assert.match(p, /not a date: 2026-13-01/, 'a history line\'s date');
+});
+
 test('a Person\'s page lists every Item that names them, waiting on them or not', () => {
   const { V, S, D } = loadViews();
   D.model.S.m.tasks = D.core.parse('# Tasks\n\n<!-- next-id: 9 -->\n- [ ] T-0001 One {type: task; raised-by: Ann Example}\n- [ ] T-0002 Two {type: task; people-involved: Cy, Ann Example}\n- [ ] T-0003 Three {type: task; waiting-on: Ann Example; status: waiting}\n- [ ] T-0004 Four {type: task; raised-by: Ann Example; waiting-on: Cy; status: waiting}\n- [ ] T-0005 Five {type: task; raised-by: Cy}\n');
@@ -3082,6 +3158,16 @@ test('a due date typed that isn\'t in the calendar leaves the file alone and put
     el.value = last.value; el.validity.badInput = last.badInput; document.activeElement = null; left();
     assert.deepEqual([D.model.item('T-0001').meta['due-date'], el.value], [want, shown], JSON.stringify(last));
   }
+});
+
+test('the due time field changes only the time while the due date isn\'t real, and the date field replaces it', () => {
+  const { D, I } = loadInput();
+  D.model.S.m.tasks = D.core.parse('# Tasks\n\n<!-- next-id: 3 -->\n- [ ] T-0001 Bad day {type: task; due-date: 2026-02-30; due-time: 10:00}\n');
+  D.model.S.ver++;
+  I.CH['due-time'](elWith({ 'data-id': 'T-0001' }, { id: 'f-time', value: '11:30' }));
+  assert.deepEqual([D.model.item('T-0001').meta['due-date'], D.model.item('T-0001').meta['due-time']], ['2026-02-30', '11:30']);
+  I.CH.due(elWith({ 'data-id': 'T-0001' }, { id: 'f-due', value: '2026-03-02', validity: { badInput: false } }));
+  assert.deepEqual([D.model.item('T-0001').meta['due-date'], D.model.item('T-0001').meta['due-time']], ['2026-03-02', '11:30']);
 });
 
 test('quick add makes the Item, clears the box and offers Undo; an empty box only moves focus', () => {
@@ -6447,4 +6533,92 @@ test('typing taken all the way back by Ctrl Z leaves the page\'s Undo alone, and
   el.value = 'Some words';
   assert.equal(hist('historyUndo'), true);
   assert.equal(hist('historyRedo'), false);
+});
+
+test('clearing a due date leaves a Task with only a due time as it is, saying nothing', async () => {
+  const tasks = '# Tasks\n\n<!-- next-id: 7 -->\n- [ ] T-0001 Hour only {type: task; due-time: 10:00}\n';
+  const t = await opened({ folder: { ...STARTER, 'TASKS.md': tasks } }), n = t.S.toasts.length;
+  t.O.setItemDue('T-0001', '', '10:00');
+  await drained(t);
+  assert.equal(lf(t.folder['TASKS.md']), lf(tasks));
+  assert.equal(t.S.toasts.length, n, 'no toast');
+});
+
+test('a due time that isn\'t real shows in a toast with its note, and clearing it says so, with Undo putting back the text', async () => {
+  const tasks = '# Tasks\n\n<!-- next-id: 7 -->\n- [ ] T-0001 Bad hour {type: task; due-date: 2026-12-13; due-time: 25:00}\n';
+  const t = await opened({ folder: { ...STARTER, 'TASKS.md': tasks } });
+  t.O.setItemDue('T-0001', '2026-12-15', '25:00');
+  await drained(t);
+  assert.match(t.S.toasts.at(-1).text, /^T-0001 is now due \S+ 15 Dec \(not a time: 25:00\)\.$/);
+  t.O.snoozeItem('T-0001', 1);
+  await drained(t);
+  assert.match(t.S.toasts.at(-1).text, /^Snoozed T-0001 to \S+ \d+ \w+ \(not a time: 25:00\)\.$/);
+  t.O.undoLast(); await drained(t);
+  t.O.undoLast(); await drained(t);
+  assert.equal(lf(t.folder['TASKS.md']), lf(tasks));
+  t.O.setItemDueTime('T-0001', '');
+  await drained(t);
+  assert.equal(t.S.toasts.at(-1).text, 'Cleared the due time on T-0001.');
+  assert.match(taskLineOf(t, 'T-0001'), /\{type: task; due-date: 2026-12-13\}$/);
+  t.O.undoLast(); await drained(t);
+  assert.equal(lf(t.folder['TASKS.md']), lf(tasks), 'Undo puts back the file\'s text');
+});
+
+test('a due date, due time or Assigned that isn\'t real has a Clear button beside its note, and a real one has none', () => {
+  const { V, S, D } = loadViews();
+  D.model.S.m.tasks = D.core.parse('# Tasks\n\n<!-- next-id: 9 -->\n- [ ] T-0001 Bad day {type: task; due-date: 2026-02-30; due-time: 10:00}\n- [ ] T-0003 Bad hour {type: task; due-date: 2026-03-02; due-time: 25:00; received-datetime: 2026-03-02 25:00}\n- [ ] T-0005 Fine {type: task; due-date: 2026-03-02; due-time: 10:00; received-datetime: 2026-03-02 10:00}\n');
+  let p = panelFor(V, S, 'T-0001');
+  assert.match(p, /data-act="due-clear" data-id="T-0001"/);
+  assert.doesNotMatch(p, /data-act="due-time-clear"/);
+  p = panelFor(V, S, 'T-0003');
+  assert.match(p, /data-act="due-time-clear" data-id="T-0003"/);
+  assert.match(p, /data-act="asg-clear" data-id="T-0003"/);
+  assert.doesNotMatch(p, /data-act="due-clear"/);
+  p = panelFor(V, S, 'T-0005');
+  assert.doesNotMatch(p, /data-act="(due|due-time|asg)-clear"/);
+});
+
+test('the Clear buttons clear a due date, due time or Assigned that isn\'t real, with a toast, and Undo puts back the text', () => {
+  const { D, I } = loadInput();
+  const M = D.model;
+  M.S.m.tasks = D.core.parse('# Tasks\n\n<!-- next-id: 9 -->\n- [ ] T-0001 Bad day {type: task; due-date: 2026-02-30; due-time: 10:00}\n- [ ] T-0003 Bad hour {type: task; due-date: 2026-03-02; due-time: 25:00; received-datetime: 2026-03-02 25:00}\n');
+  M.S.ver++;
+  const meta = (id) => M.item(id).meta, f = (id, ...k) => k.map(x => meta(id)[x] || '');
+  I.ACT['due-clear'](elWith({ 'data-id': 'T-0001' }));
+  assert.deepEqual(f('T-0001', 'due-date', 'due-time'), ['', '']);
+  assert.equal(M.S.toasts.at(-1).text, 'Cleared the due date on T-0001.');
+  D.ops.undoLast();
+  assert.deepEqual(f('T-0001', 'due-date', 'due-time'), ['2026-02-30', '10:00']);
+  I.ACT['due-time-clear'](elWith({ 'data-id': 'T-0003' }));
+  assert.deepEqual(f('T-0003', 'due-date', 'due-time'), ['2026-03-02', '']);
+  assert.equal(M.S.toasts.at(-1).text, 'Cleared the due time on T-0003.');
+  D.ops.undoLast();
+  assert.deepEqual(f('T-0003', 'due-date', 'due-time'), ['2026-03-02', '25:00']);
+  I.ACT['asg-clear'](elWith({ 'data-id': 'T-0003' }));
+  assert.deepEqual(f('T-0003', 'received-datetime', 'received-date'), ['', '']);
+  assert.equal(M.S.toasts.at(-1).text, 'Cleared when T-0003 was assigned.');
+  D.ops.undoLast();
+  assert.equal(meta('T-0003')['received-datetime'], '2026-03-02 25:00');
+});
+
+test('the other detail screens note a date or time that isn\'t real: a Person\'s page, a proposal, the relate search, the agent\'s log and a field change', () => {
+  const { V, S, D } = loadViews();
+  const m = D.model.S.m;
+  m.people = D.core.pParse('# People\n\n## Us\n- Ann Example {id: P-0001; checked-date: 2026-02-30}\n');
+  S.view = 'person'; S.entity = 'P-0001'; S.sel = null; S.panel = false; S.ver++;
+  assert.match(V.page(), /Last checked[\s\S]*not a date: 2026-02-30/, 'a Person\'s page');
+  S.view = 'today'; S.entity = null;
+  m.inbox = D.core.parse('# Inbox\n\n- [ ] T-0002 A proposal {type: task; received-datetime: 2026-02-30 09:00}\n');
+  assert.match(panelFor(V, S, 'T-0002'), /Proposed by the agent from [^<]* on not a date: 2026-02-30 09:00\./);
+  m.calendar = D.core.evParse('# Calendar\n\n- EV-0009 Odd meeting {kind: meeting; start-datetime: 2026-02-30 10:00; status: scheduled}\n');
+  S.sel = 'T-0002'; S.panel = true; S.tab = 'links'; S.linkQ = 'odd'; S.ver++;
+  assert.match(V.page(), /Odd meeting <span class="hint">not a date: 2026-02-30 10:00<\/span>/, 'the relate search');
+  S.linkQ = '';
+  m.log = D.core.logParse('# Log\n\n- T-0002 {requested-datetime: 2026-02-30 09:00; actioned-datetime: 2026-02-30 09:30}\n  - request: Look\n  - result: Looked\n');
+  S.tab = 'claude'; S.ver++;
+  assert.match(V.page(), /not a date: 2026-02-30 09:30/, 'the agent\'s log');
+  assert.equal(D.model.changeVal('due-date', '2026-02-30'), 'not a date: 2026-02-30');
+  assert.equal(D.model.changeVal('due-time', '25:00'), 'not a time: 25:00');
+  assert.equal(D.model.changeVal('start-datetime', '2026-03-02 25:00'), 'not a time: 2026-03-02 25:00');
+  assert.doesNotMatch(D.model.changeVal('due-date', '2026-03-02'), /not a/);
 });

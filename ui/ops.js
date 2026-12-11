@@ -1413,12 +1413,14 @@ function undoLast() {
 function patch(id, p, toast, undo) { commit(OPS.meta(id, p), toast ? { toast: toast, undo: undo } : null); }
 // a patch that sets an Item's due date and time from one value, as dueOf gives it ('' clears both)
 function duePatch(v) { var m = {}; setDue(m, v); return { 'due-date': m['due-date'] || '', 'due-time': m['due-time'] || '' }; }
+// a due date and time as a toast says it: "Tue 15 Dec, 10:00", or a time the page can't read with its note, "Tue 15 Dec (not a time: 25:00)"
+function dueWords(v) { return D.model.isDay(v) && stampNote(v) ? D.model.fmt(v) + ' (' + timeNote(v.slice(11)) + ')' : stampNote(v) || D.model.fmtDT(v); }
 function snoozeItem(id, days) {
   var i = D.model.item(id);
   if (!i || !D.model.canSnooze(i) || !days) return;
   var was = dueOf(i.meta), today = D.model.todayStr(), hours = D.model.hoursSet(), due = snooze(was, days, today, hours);
   S.snoozeFor = null;
-  patch(id, duePatch(due), 'Snoozed ' + id + ' to ' + D.model.fmtDT(due) + '.', OPS.meta(id, duePatch(was)));
+  patch(id, duePatch(due), 'Snoozed ' + id + ' to ' + dueWords(due) + '.', OPS.meta(id, { 'due-date': i.meta['due-date'] || '', 'due-time': i.meta['due-time'] || '' }));
 }
 // Answers to change Proposals. Each says what it did, with an undo; a No is for good.
 function relYes(line) {
@@ -1527,14 +1529,29 @@ function makeTask(id) {
 function setItemDue(id, date, time) {
   var i = D.model.item(id);
   if (!i) return;
+  if (!date && !i.meta['due-date']) return; // no due date to clear: a due time alone is left as it is
   if (date && !realDay(date)) return;
   if (date && parseInt(date, 10) < 1990) return;
-  var due = date ? date + (time ? ' ' + time : '') : '', p = duePatch(due), was = duePatch(dueOf(i.meta));
+  // the fields as given and as the file has them, so a time it can't read stays as written and Undo puts back the file's text
+  var due = date ? date + (time ? ' ' + time : '') : '', p = { 'due-date': date || '', 'due-time': date ? time || '' : '' }, was = { 'due-date': i.meta['due-date'] || '', 'due-time': i.meta['due-time'] || '' };
   if (date && i.meta.type !== 'fyi') { p.urgency = D.model.urgFor(date); was.urgency = i.meta.urgency || ''; }
   // nothing to change (a clear of a due date it doesn't have, or the one it has again) writes nothing and says nothing, even where the
   // urgency the date would give isn't the one set by hand
   if (p['due-date'] === was['due-date'] && p['due-time'] === was['due-time']) return;
-  patch(id, p, due ? id + ' is now due ' + D.model.fmtDT(due) + '.' : 'Cleared the due date on ' + id + '.', OPS.meta(id, was));
+  patch(id, p, due ? id + ' is now due ' + dueWords(due) + '.' : 'Cleared the due date on ' + id + '.', OPS.meta(id, was));
+}
+// The due time alone, from its field or its Clear. A due date the file holds that isn't a real day stays as written, for the User to change
+// in its own field, and clearing a time the page can't read clears only that; with no due date at all, a time sets one for today.
+function setItemDueTime(id, time) {
+  var i = D.model.item(id), d = i ? i.meta['due-date'] || '' : '';
+  if (!i) return;
+  if ((d && !realDay(d)) || (!time && timeNote(i.meta['due-time']))) {
+    if (time === (i.meta['due-time'] || '')) return;
+    patch(id, { 'due-time': time }, (time ? 'Changed the due time of ' : 'Cleared the due time on ') + id + '.', OPS.meta(id, { 'due-time': i.meta['due-time'] || '' }));
+    return;
+  }
+  if (!d) { if (!time) return; d = D.model.todayStr(); }
+  setItemDue(id, d, time);
 }
 function saveComment(id, k) {
   var c = D.model.commentAt(id, k), text = cleanText(S.cmtEditText);
@@ -1594,7 +1611,7 @@ D.ops = {
   patch: patch, snoozeItem: snoozeItem, relYes: relYes, involvedYes: involvedYes, changeNo: changeNo, emailYes: emailYes, prioYes: prioYes,
   promotePerson: promotePerson, demotePerson: demotePerson, undoChange: undoChange, markDoneAck: markDoneAck, ackMeetings: ackMeetings, deleteEvent: deleteEvent,
   personAdd: personAdd, chase: chase, gotIt: gotIt, acknowledge: acknowledge, makeTask: makeTask,
-  setItemDue: setItemDue, saveComment: saveComment, prepRequired: prepRequired, prepNo: prepNo, prepEstimate: prepEstimate
+  setItemDue: setItemDue, setItemDueTime: setItemDueTime, saveComment: saveComment, prepRequired: prepRequired, prepNo: prepNo, prepEstimate: prepEstimate
 };
 D.files.install('toast', function (text) { toastShow(text); });
 D.files.install('runJob', runJob);

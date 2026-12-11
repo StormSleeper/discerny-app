@@ -3,7 +3,7 @@
 // tools/discern.mjs and the parser tests load this file by itself and pick out its top-level names, so they stay
 // globals, unwrapped, and other concerns may call them bare. It also creates the one global namespace, D.
 'use strict';
-var VERSION='0.5.0.30'; // the app's version; tools/discern.mjs reads it from here
+var VERSION='0.5.0.31'; // the app's version; tools/discern.mjs reads it from here
 var FORMAT='0.5.0.8'; // the Format version this app reads and writes: the newest folder in migrations/, next while one is unlanded, or 0.1.0.0 while there are none
 var OLDEST_FORMAT='0.4.0.2'; // the oldest Format an Upgrade can start from: an older folder is upgraded with Release v0.4.0.11 first
 // An Item's field values as the files write them, and the words the page shows for them
@@ -678,6 +678,11 @@ var INTER_LINE=/^- (\S+) (\S+) (\S+) (\S+)(?: \{([^{}]*)\})?$/;
 // whether v is a real "YYYY-MM-DD", or "YYYY-MM-DD HH:MM" at an hour from 00 to 23
 function realStamp(v){v=String(v||'');return realDay(v.slice(0,10))&&(v.length===10||/^ ([01]\d|2[0-3]):[0-5]\d$/.test(v.slice(10)));}
 function realDay(d){var m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(d||''));if(!m)return false;var t=new Date(Date.UTC(+m[1],+m[2]-1,+m[3]));return t.getUTCFullYear()===+m[1]&&t.getUTCMonth()===+m[2]-1&&t.getUTCDate()===+m[3];}
+// What a date or time field that can't be read shows in its place: its text in the file, with a note, "not a date: 2026-02-30" or
+// "not a time: 25:00". '' for an empty field and a real one. stampNote is for "YYYY-MM-DD" or "YYYY-MM-DD HH:MM", its date checked first.
+function dateNote(v){v=String(v||'');return !v||realDay(v)?'':'not a date: '+v;}
+function timeNote(v){v=String(v||'');return !v||/^([01]\d|2[0-3]):[0-5]\d$/.test(v)?'':'not a time: '+v;}
+function stampNote(v){v=String(v||'');return !v||realStamp(v)?'':(realDay(v.slice(0,10))?'not a time: ':'not a date: ')+v;}
 // one line -> {date, person, kind, item | decision, fields, line}, or null for a line that isn't one
 function interactionOf(ln){var m=INTER_LINE.exec(ln);
   if(!m)return null;
@@ -934,6 +939,7 @@ var D = { core: {
   REL_HEAD: REL_HEAD, DIS_HEAD: DIS_HEAD, ASK_HEAD: ASK_HEAD, CAL_HEAD: CAL_HEAD, CAL_ARCHIVE_HEAD: CAL_ARCHIVE_HEAD,
   CALENDAR_FIELDS: CALENDAR_FIELDS, EV_KINDS: EV_KINDS, EV_STATUS: EV_STATUS, EV_RESPONSES: EV_RESPONSES,
   evParse: evParse, evSerItem: evSerItem, evSerialize: evSerialize, evNextId: evNextId, evStart: evStart, evEnd: evEnd, evDated: evDated, realStamp: realStamp,
+  dateNote: dateNote, timeNote: timeNote, stampNote: stampNote,
   evLastDay: evLastDay, evPast: evPast, evKind: evKind, META_ORDER: META_ORDER, EV_ORDER: EV_ORDER, isWorkday: isWorkday,
   workdaysFrom: workdaysFrom, repeatOf: repeatOf, prepAsked: prepAsked, prepBlockId: prepBlockId, durationMs: durationMs,
   durationOf: durationOf, PREP_ESTIMATES: PREP_ESTIMATES, bookedOf: bookedOf

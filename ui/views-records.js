@@ -118,7 +118,7 @@ function viewPerson(id) {
     fact('Reports to', chain.length ? chain : [fv(D.model.isExt(p) ? 'External' : 'Not set')]) +
     fact('Direct reports', reports.length ? reports.map(function (x) { return fv(x.name, x.meta.id ? 'person' : '', x.meta.id); }) : [fv('None')]) +
     fact('Owns', owns.length ? owns.map(function (x) { return fv(x.name, 'ent', x.meta.id); }) : [fv('No systems')]) +
-    fact('Last checked', [fv(p.meta['checked-date'] ? D.model.fmtY(p.meta['checked-date']) : 'Never')]) + scoreFact(p);
+    fact('Last checked', [fv(dateNote(p.meta['checked-date']) || (p.meta['checked-date'] ? D.model.fmtY(p.meta['checked-date']) : 'Never'))]) + scoreFact(p);
   var hist = getSub(p, 'history');
   var box = '<div class="entity" data-k="entity"><div class="pills">' + pills + '</div>' + D.views.vDescText(p) +
     '<div class="facts">' + facts + '</div>' + vAsksBox(id) +
@@ -149,7 +149,7 @@ function viewPerson(id) {
   return { title: name + (D.model.isMe(p) ? ' (you)' : ''), sub: [p.meta.title, [p.meta.company, p.meta.department].filter(Boolean).join(' › ')].filter(Boolean).join(' · '), crumb: ['People', 'people'], tools: tools, body: box + '<div class="list">' + b + '</div>' };
 }
 // a history line as the page shows it: "Mon 6 Oct 2026: Job title: Buyer → Senior buyer"
-function histText(h) { var f = h.f || {}, d = f['changed-date'], w = f.changed ? (PLABEL[f.changed] || f.changed) + ': ' : ''; return (D.model.isDay(d) ? D.model.fmtY(d) + ': ' : '') + w + nl(h.v).replace(/\n/g, ' '); }
+function histText(h) { var f = h.f || {}, d = f['changed-date'], w = f.changed ? (PLABEL[f.changed] || f.changed) + ': ' : ''; return (D.model.isDay(d) ? D.model.fmtY(d) + ': ' : dateNote(d) ? '(' + dateNote(d) + ') ' : '') + w + nl(h.v).replace(/\n/g, ' '); }
 function missingEntity(label, view) {
   return { title: 'Not found', sub: 'It may have been deleted or renamed in the files.', crumb: [label, view], body: '<div class="empty">' + D.views.lk('Back to ' + label, 'go', { v: view }) + '</div>' };
 }

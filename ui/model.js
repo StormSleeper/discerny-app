@@ -703,7 +703,10 @@ var CHANGE_WORD = { 'start-datetime': 'Start', 'start-date': 'Start', 'due-date'
 function changeVal(field, v) {
   if (field === 'status') return STATUS_LABEL[v || ''] || v;
   if (!v) return 'none';
-  if (['due-date', 'start-datetime', 'start-date'].indexOf(field) < 0 || !realWhen(v)) return v;
+  // a date or time that isn't real shows as its text with a note: "not a date: 2026-02-30"
+  if (field === 'due-time') return timeNote(v) || v;
+  if (['due-date', 'start-datetime', 'start-date'].indexOf(field) < 0) return v;
+  if (!realWhen(v)) return (field === 'due-date' ? dateNote(v) : stampNote(v)) || v;
   var d = pd(v); return d.getDate() + ' ' + MON[d.getMonth()] + yearTail(d) + (timeOf(v) ? ' ' + timeOf(v) : '');
 }
 

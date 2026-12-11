@@ -57,7 +57,7 @@ function linkCands(id, mode, q, o) {
   if (!blocked) D.model.allEvents().forEach(function (e) {
     var old = D.model.isArchived(e.id);
     if (linked[e.id] || (old && !o.done) || (preps && !(mine === 'T' && D.model.isMeeting(e)))) return;
-    c.push({ id: e.id, label: e.title, kind: D.model.KIND_WORD.EV, word: D.model.EV_WORD[e.meta.kind], when: evDated(e) ? D.model.fmtDT(evStart(e)) : evStart(e), note: e.meta.status === 'cancelled' ? 'Cancelled' : old ? 'Archived' : '', past: evPast(e, now), at: evDated(e) ? evStart(e) : '~', hay: e.id + ' ' + e.title });
+    c.push({ id: e.id, label: e.title, kind: D.model.KIND_WORD.EV, word: D.model.EV_WORD[e.meta.kind], when: evDated(e) ? D.model.fmtDT(evStart(e)) : stampNote(evStart(e)) || evStart(e), note: e.meta.status === 'cancelled' ? 'Cancelled' : old ? 'Archived' : '', past: evPast(e, now), at: evDated(e) ? evStart(e) : '~', hay: e.id + ' ' + e.title });
   });
   if (!blocked && !preps) {
     D.model.activePeople().forEach(function (p) { if (p.meta.id && !linked[p.meta.id]) c.push({ id: p.meta.id, label: p.name, kind: 'Person', at: '', hay: p.meta.id + ' ' + p.name + ' ' + (p.meta.title || '') }); });
@@ -156,7 +156,7 @@ function vUrls(id, ls) {
 var AUTHOR_WORD = { user: 'You', agent: 'Agent' };
 // who wrote a Comment: You, Agent, or the Skill's word with a capital (Email, Calendar)
 function authorOf(c) { var a = c.f.author || ''; return AUTHOR_WORD[a] || (a ? a.charAt(0).toUpperCase() + a.slice(1) : 'Unknown'); }
-function whenOf(c) { var at = c.f['added-datetime']; return at ? D.model.fmtDT(at) : 'Earlier'; }
+function whenOf(c) { var at = c.f['added-datetime']; return at ? stampNote(at) || D.model.fmtDT(at) : 'Earlier'; }
 function changeText(g) { return (D.model.CHANGE_WORD[g.field] || g.field) + ': ' + D.model.changeVal(g.field, g.from) + ' → ' + D.model.changeVal(g.field, g.to); }
 function vCmtText(c) { var g = fieldChange(c); return (g ? '<div class="cmt-chg">' + D.views.esc(changeText(g)) + '</div>' : '') + '<div class="cmt-t">' + D.views.esc(c.v) + '</div>'; }
 // the Description on a Project's, System's or Person's page, a paragraph to each block of lines
@@ -185,7 +185,7 @@ function vClaudeTab(id) {
     '<textarea id="f-composer" class="in" rows="4" data-in="composer" data-kd="composer" placeholder="A correction, a question, ‘split this up’, ‘draft a reply’…">' + D.views.esc(S.composer[id] || '') + '</textarea>' +
     '<div class="pills">' + D.views.bt('Queue for the agent', 'ask-add', { cls: 'primary' }) + '<span class="hint">Your agent picks it up the next time you run discern-ask-agent. Ctrl Enter also queues.</span></div></section>';
   drafts.forEach(function (d) { h += '<section data-k="dr-' + D.views.esc(d.name) + '"><h3 class="h3">Draft from the agent</h3><div class="hint">drafts/' + D.views.esc(d.name) + ' · not sent</div><div class="draft">' + D.views.esc(d.text) + '</div></section>'; });
-  if (log.length) h += '<section data-k="sec-log"><h3 class="h3">Done by the agent</h3>' + log.slice().reverse().map(function (l) { return '<div class="ctx"><span class="hint">' + D.views.esc(D.model.fmtDT(l.at)) + '</span> · ' + D.views.esc(l.did) + '</div>'; }).join('') + '</section>';
+  if (log.length) h += '<section data-k="sec-log"><h3 class="h3">Done by the agent</h3>' + log.slice().reverse().map(function (l) { return '<div class="ctx"><span class="hint">' + D.views.esc(stampNote(l.at) || D.model.fmtDT(l.at)) + '</span> · ' + D.views.esc(l.did) + '</div>'; }).join('') + '</section>';
   return h;
 }
 function vNotInPeople(id, names) {
@@ -227,8 +227,8 @@ function panelTask(i) {
   var id = i.id, w = D.model.whereOf(id), inbox = w === 'inbox', done = w === 'done';
   var due = dueOf(i.meta), got = receivedOf(i.meta), rels = D.model.relsOf(id), deps = depList(i), blocks = D.model.blocksOf(id), asks = D.model.asksFor(id);
   var h = panelHead(id, (inbox ? 'Proposal · ' : '') + (D.model.TYPE_WORD[i.meta.type || 'task'] || i.meta.type) + ' · ' + D.model.listName(i), false);
-  if (inbox) h += '<div class="note" data-k="note-inbox">Proposed by the agent from ' + D.views.esc(D.model.srcKind(i)) + (got ? ' on ' + D.views.esc(D.model.fmtDT(got)) : '') + '. Correct anything below, then accept or dismiss.</div>';
-  if (done) h += noteWith('note-done', ' ok', 'Done on ' + D.views.esc(i.meta['done-date'] ? D.model.fmt(i.meta['done-date']) : 'an earlier date') + '.', D.views.bt('Reopen', 'reopen', { id: id, cls: 'sm' }));
+  if (inbox) h += '<div class="note" data-k="note-inbox">Proposed by the agent from ' + D.views.esc(D.model.srcKind(i)) + (got ? ' on ' + D.views.esc(stampNote(got) || D.model.fmtDT(got)) : '') + '. Correct anything below, then accept or dismiss.</div>';
+  if (done) h += noteWith('note-done', ' ok', 'Done on ' + D.views.esc(dateNote(i.meta['done-date']) ? 'an earlier date (' + dateNote(i.meta['done-date']) + ')' : i.meta['done-date'] ? D.model.fmt(i.meta['done-date']) : 'an earlier date') + '.', D.views.bt('Reopen', 'reopen', { id: id, cls: 'sm' }));
   h += vOffView(i);
   h += '<label class="sr" for="f-title">Title</label><textarea id="f-title" class="title-in" rows="2" data-ch="title" data-kd="title" data-id="' + id + '">' + D.views.esc(i.title) + '</textarea>';
   if (!done) h += '<div class="pills" data-k="row-status"><div class="seg" data-k="seg-status" role="group" aria-label="Status">' + STATUS.map(function (x) { return '<button type="button" data-act="status" data-id="' + id + '" data-v="' + D.views.esc(x) + '"' + D.views.pressed((S.waitFor === id ? 'waiting' : i.meta.status || '') === x) + '>' + D.views.esc(STATUS_LABEL[x]) + '</button>'; }).join('') + '</div>' + D.views.doneBtn(i, '') + '</div>';
@@ -245,9 +245,12 @@ function panelTask(i) {
   } else if (S.tab === 'claude') {
     h += tabPanel('claude', vClaudeTab(id));
   } else {
-    var whenText = 'No due date';
-    if (D.model.isDay(due)) whenText = D.model.fmt(due) + ', ' + D.model.relDays(D.model.dd(due));
-    var f = fRow('Due', 'f-due', '<input id="f-due" class="in" type="date" data-ch="due" data-id="' + id + '" value="' + D.views.esc(due.slice(0, 10)) + '"><label class="sr" for="f-time">Due time</label><input id="f-time" class="in" type="time" data-ch="due-time" data-id="' + id + '" value="' + D.views.esc(D.model.timeOf(due)) + '"><span class="hint">' + D.views.esc(whenText) + '</span>' + (D.model.canSnooze(i) ? '<div style="flex-basis:100%">' + D.views.vSnooze(id) + '</div>' : ''));
+    // a due date or time the file holds that isn't real shows as its text with a note and a Clear, and its field stays empty until the User
+    // changes it
+    var dn = dateNote(i.meta['due-date']), tn = timeNote(i.meta['due-time']), whenText = 'No due date';
+    if (dn) whenText = dn + (tn ? ', ' + tn : '');
+    else if (D.model.isDay(due)) whenText = D.model.fmt(due) + ', ' + D.model.relDays(D.model.dd(due)) + (tn ? ', ' + tn : '');
+    var f = fRow('Due', 'f-due', '<input id="f-due" class="in" type="date" data-ch="due" data-id="' + id + '" value="' + D.views.esc(dn ? '' : due.slice(0, 10)) + '"><label class="sr" for="f-time">Due time</label><input id="f-time" class="in" type="time" data-ch="due-time" data-id="' + id + '" value="' + D.views.esc(tn ? '' : dn ? i.meta['due-time'] || '' : D.model.timeOf(due)) + '"><span class="hint">' + D.views.esc(whenText) + '</span>' + (dn ? D.views.bt('Clear date', 'due-clear', { id: id, cls: 'sm' }) : '') + (tn ? D.views.bt('Clear time', 'due-time-clear', { id: id, cls: 'sm' }) : '') + (D.model.canSnooze(i) ? '<div style="flex-basis:100%">' + D.views.vSnooze(id) + '</div>' : ''));
     if (!D.model.isDay(due)) f += fRow('Urgency', 'f-urg', '<select id="f-urg" class="in" data-ch="urg" data-id="' + id + '">' + D.views.opts(URG_ORDER.map(function (u) { return [u, URG[u]]; }), i.meta.urgency || 'later') + '</select>');
     f += fRow('Priority', 'f-p', '<select id="f-p" class="in" data-ch="p" data-id="' + id + '">' + D.views.opts([['high', PRIORITY_LABEL.high], ['medium', 'Normal'], ['low', PRIORITY_LABEL.low]], i.meta.priority || 'medium') + '</select>');
     var ty = i.meta.type || 'task', tyl = D.model.QA_TYPES.map(function (t) { return [t, D.model.TYPE_WORD[t]]; });
@@ -274,7 +277,7 @@ function panelTask(i) {
       '<div style="flex-basis:100%">' + vPicks(linkCands(id, 'related', S.sysQ, { kind: 'System' }), 'sys-add', 'No system matches.') + '</div>', true);
     f += fRow('Tags', 'f-tag', tagsOf(i).map(function (t) { return '<span class="tag">' + D.views.esc(t) + '<button type="button" class="xbtn" data-act="tag-del" data-id="' + id + '" data-v="' + D.views.esc(t) + '" aria-label="Remove tag ' + D.views.esc(t) + '">' + D.views.ic('x', 's') + '</button></span>'; }).join('') +
       '<input id="f-tag" class="in" type="text" list="dl-tags" autocomplete="off" data-in="tagDraft" data-kd="tag" data-id="' + id + '" value="' + D.views.esc(S.tagDraft) + '" placeholder="Add tag, Enter" style="width:150px">', true);
-    f += fRow('Assigned', 'f-asg', '<input id="f-asg" class="in" type="datetime-local" data-ch="asg" data-id="' + id + '" value="' + D.views.esc(D.model.isDay(got) ? got.slice(0, 16).replace(' ', 'T') : '') + '"><span class="hint">from ' + D.views.esc(D.model.srcKind(i)) + '</span>');
+    f += fRow('Assigned', 'f-asg', '<input id="f-asg" class="in" type="datetime-local" data-ch="asg" data-id="' + id + '" value="' + D.views.esc(D.model.isDay(got) && !stampNote(got) ? got.slice(0, 16).replace(' ', 'T') : '') + '">' + (stampNote(got) ? '<span class="hint">' + D.views.esc(stampNote(got)) + '</span>' + D.views.bt('Clear', 'asg-clear', { id: id, cls: 'sm' }) : '') + '<span class="hint">from ' + D.views.esc(D.model.srcKind(i)) + '</span>');
     var subs = D.model.subsOf(i), nd = subs.filter(function (s) { return s.x; }).length;
     var sb = '<section data-k="sec-subs"><h3 class="h3">Sub-tasks' + (subs.length ? ' <span class="n">' + nd + ' of ' + subs.length + ' done</span>' : '') + '</h3>' + subs.map(function (s, k) {
       var cid = 'sub-' + k;
@@ -325,7 +328,9 @@ function panelEvent(ev) {
   else if (S.tab === 'claude') h += tabPanel('claude', vClaudeTab(id));
   else {
     var says = function (label, text, hint) { return fRow(label, '', '<span>' + D.views.esc(text) + '</span>' + (hint ? '<span class="hint">' + D.views.esc(hint) + '</span>' : '')); };
-    var f = says('When', D.model.evSpan(ev), D.model.evAway(ev)) +
+    // a start or end the file holds that isn't a real date and time shows as its text with a note
+    var endAt = m['end-datetime'] || m['end-date'] || '', sn = stampNote(evStart(ev)), en = stampNote(endAt);
+    var f = says('When', sn || D.model.evSpan(ev), D.model.evAway(ev)) + (en ? says('Ends', en) : '') +
       (off ? fRow('Status', '', D.views.badge('Cancelled', 'warn')) : says('Status', D.model.cap(m.status || 'scheduled'))) +
       (m.response ? says('Response', D.model.cap(m.response)) : '') + (m['show-as'] ? says('Shows as', D.model.cap(m['show-as'])) : '') +
       '<div class="hint" data-k="hint-cal">' + (D.model.canDelete(ev) ? 'This ' + word.toLowerCase() + (evPast(ev, D.model.nowStamp()) ? ' was never found in your calendar, so its title and times stay as they were noted.' : ' hasn’t been found in your calendar. Once it’s there, its title and times are taken from it.') : 'These and the title come from your calendar. Change them in your calendar, and they’re updated here the next time it’s checked.') + '</div>';
@@ -350,7 +355,7 @@ function panelPerson(p) {
       field('company', 'Organisation', 'dl-co') + field('department', 'Department', 'dl-dept') + field('title', 'Job title', 'dl-title') + field('manager', 'Reports to', 'dl-people') + field('group', 'Group', 'dl-pgrp') +
       fRow('External', 'pf-ext', '<input type="checkbox" id="pf-ext" data-ch="p-ext" data-id="' + id + '"' + (D.model.isExt(p) ? ' checked' : '') + '><span class="hint">Outside the company (needs only organisation and job title)</span>') +
       '<div class="f" data-k="row-pst"><span class="lbl" id="l-pst">Status</span><div class="ctl"><div class="seg" role="group" aria-labelledby="l-pst">' + [['', 'Active'], ['left', 'Left']].map(function (s) { return '<button type="button" data-act="p-st" data-id="' + id + '" data-v="' + s[0] + '"' + D.views.pressed((p.meta.status === 'left' ? 'left' : '') === s[0]) + '>' + s[1] + '</button>'; }).join('') + '</div></div></div>' +
-      fRow('Last checked', '', '<span>' + D.views.esc(p.meta['checked-date'] ? D.model.fmtY(p.meta['checked-date']) : 'Never') + '</span>' + D.views.bt('Mark checked today', 'check-person', { id: id, cls: 'sm' }));
+      fRow('Last checked', '', '<span>' + D.views.esc(dateNote(p.meta['checked-date']) || (p.meta['checked-date'] ? D.model.fmtY(p.meta['checked-date']) : 'Never')) + '</span>' + D.views.bt('Mark checked today', 'check-person', { id: id, cls: 'sm' }));
     f += vDescComments(id, p, 'Who they are and anything worth knowing');
     var hist = getSub(p, 'history');
     if (hist.length) f += '<section data-k="sec-hist"><h3 class="h3">Change history</h3>' + hist.map(function (x) { return '<div class="ctx src">' + D.views.esc(D.views.histText(x)) + '</div>'; }).join('') + '</section>';
