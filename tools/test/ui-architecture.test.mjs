@@ -4346,7 +4346,7 @@ test('Upcoming and Today show a Task due on a date that isn\'t in the calendar a
   assert.deepEqual(ids(up.body), ['T-0001'], 'under no day, and not overdue');
   assert.deepEqual([...up.body.matchAll(/data-k="s-u-([^"]+)"/g)].map(m => m[1]), [M.addDays(M.todayStr(), 3), 'nodate']);
   assert.match(secOf(up.body, 'u-nodate'), /8 actions with no due date/);
-  assert.match(up.sub, /^1 dated item and /);
+  assert.equal(up.sub, '1 dated item, by day', 'the 8 with no date are not counted');
   const today = viewOf(t, 'today');
   assert.equal(secOf(today.body, 'overdue'), '');
   assert.doesNotMatch(today.sub, /overdue/);
@@ -4894,7 +4894,7 @@ test('the Inbox has a card for each Meeting that is new, moved or cancelled, and
     assert.doesNotMatch(c[id], /data-act="(chg-undo|accept|dismiss-open|done-now)"/, id);
   }
   assert.deepEqual(Object.keys(cards(secOf(v.body, 'acks'))), ['T-0001']);
-  assert.match(v.sub, /0 proposals · 4 meetings to acknowledge · 1 item with new comments/);
+  assert.match(v.sub, /^4 meetings to acknowledge · 1 item with new comments/);
   assert.match(secOf(v.body, 'triage'), /No new items to clarify\./);
 });
 
@@ -6871,4 +6871,84 @@ test('the other detail screens note a date or time that isn\'t real: a Person\'s
   assert.equal(D.model.changeVal('due-time', '25:00'), 'not a time: 25:00');
   assert.equal(D.model.changeVal('start-datetime', '2026-03-02 25:00'), 'not a time: 2026-03-02 25:00');
   assert.doesNotMatch(D.model.changeVal('due-date', '2026-03-02'), /not a/);
+});
+
+// ---------------------------------------------------------------- each View's subtitle
+
+// A subtitle counts every section its View shows, leaves out a count of 0, and still reads well with nothing to count.
+const NO_ZERO = /(^|[\s,])0 /;
+
+test('Upcoming\'s subtitle counts the Overdue section as well as the days, and leaves out an undated action', () => {
+  const items = '- [ ] T-0001 Late {type: task; due-date: {-2}}\n- [ ] T-0002 Later {type: task; due-date: {-1}}\n- [ ] T-0003 Soon {type: task; due-date: {1}}\n- [ ] T-0004 Some day {type: task}\n';
+  assert.equal(viewOf(datedEvents(loadViews(), [[1, 'meeting', 'Sync', { start: '1 10:00' }]], { items }), 'upcoming').sub, '2 overdue, 1 dated item and 1 meeting, by day');
+  assert.equal(viewOf(datedEvents(loadViews(), [], { items: '- [ ] T-0001 Late {type: task; due-date: {-2}}\n' }), 'upcoming').sub, '1 overdue');
+  assert.equal(viewOf(datedEvents(loadViews(), [[1, 'meeting', 'Sync', { start: '1 10:00' }], [2, 'meeting', 'Call', { start: '2 10:00' }]]), 'upcoming').sub, '2 meetings, by day');
+  assert.equal(viewOf(datedEvents(loadViews(), [], { items: '- [ ] T-0001 Late {type: task; due-date: {-2}}\n- [ ] T-0002 Soon {type: task; due-date: {0}}\n' }), 'upcoming').sub, '1 overdue and 1 dated item, by day');
+  assert.equal(viewOf(datedEvents(loadViews(), [], { items: '- [ ] T-0001 Some day {type: task}\n' }), 'upcoming').sub, 'Nothing dated');
+  assert.equal(viewOf(datedEvents(loadViews(), []), 'upcoming').sub, 'Nothing dated');
+});
+
+test('the Calendar View\'s subtitle counts Events with no date apart from those from today', () => {
+  const undated = [2, 3, 4, 5].map(n => [n, 'meeting', 'No day ' + n]);
+  let t = datedEvents(loadViews(), [[1, 'meeting', 'Sync', { start: 1 }], ...undated, [6, 'meeting', 'Gone', { start: -1 }], [7, 'focus', 'Gone too', { start: -3 }]]);
+  assert.equal(viewOf(t, 'calendar').sub, '1 event from today · 4 with no date · 2 earlier');
+  assert.equal(viewOf(datedEvents(loadViews(), undated), 'calendar').sub, '4 events with no date');
+  assert.equal(viewOf(datedEvents(loadViews(), [[6, 'meeting', 'Gone', { start: -1 }]]), 'calendar').sub, '1 event earlier');
+  assert.equal(viewOf(datedEvents(loadViews(), [[2, 'meeting', 'No day'], [6, 'meeting', 'Gone', { start: -1 }]]), 'calendar').sub, '1 event with no date · 1 earlier');
+  t = datedEvents(loadViews(), []);
+  assert.equal(viewOf(t, 'calendar').sub, 'Nothing is in your calendar');
+  t = datedEvents(loadViews(), [[1, 'meeting', 'Sync', { start: 1 }]]);
+  t.S.cf = { kind: 'personal', prj: '' };
+  assert.equal(viewOf(t, 'calendar').sub, 'Nothing matches');
+  t.S.calOld = true;
+  assert.equal(viewOf(t, 'calendar').sub, 'Nothing matches');
+  t.S.cf = { kind: '', prj: '' };
+  assert.equal(viewOf(t, 'calendar').sub, 'Nothing archived yet');
+});
+
+test('Today\'s subtitle counts the Planned for today section, and leaves out a count of 0', () => {
+  const day = (t) => t.D.model.fmtLong(t.D.model.todayStr());
+  let t = datedEvents(loadViews(), [], { items: '- [ ] T-0001 Plan it {type: task; urgency: today}\n' });
+  assert.equal(viewOf(t, 'today').sub, day(t) + ' · 1 planned for today');
+  t = datedEvents(loadViews(), [], { items: '- [ ] T-0001 Late {type: task; due-date: {-2}}\n- [ ] T-0002 Soon {type: task; due-date: {1}}\n' });
+  assert.equal(viewOf(t, 'today').sub, day(t) + ' · 1 overdue · 1 coming up');
+  t = datedEvents(loadViews(), []);
+  assert.equal(viewOf(t, 'today').sub, day(t));
+});
+
+test('every other View leaves out a count of 0, and an empty View still has a subtitle that reads well', () => {
+  const t = datedEvents(loadViews(), []), m = t.S.m, C = t.D.core;
+  m.projects = C.eParse('# Projects\n'); m.done = C.parse('# Done\n'); t.S.ver++;
+  const want = { inbox: 'Nothing waiting', next: 'Nothing to do', waiting: 'Not waiting on anyone', fyi: 'Nothing to file', all: 'No open items', done: 'Nothing done yet', projects: 'No projects yet', systems: 'No systems yet', claude: 'Nothing queued' };
+  for (const [view, sub] of Object.entries(want)) assert.equal(viewOf(t, view).sub, sub, view);
+  for (const view of ['people', 'review']) assert.doesNotMatch(viewOf(t, view).sub, NO_ZERO, view);
+});
+
+test('every other View counts the sections it shows, and only those with something in them', () => {
+  const t = loadViews(), m = t.S.m, C = t.D.core;
+  for (const view of ['today', 'inbox', 'next', 'waiting', 'upcoming', 'calendar', 'fyi', 'all', 'done', 'projects', 'systems', 'people', 'review', 'claude']) assert.doesNotMatch(viewOf(t, view).sub, NO_ZERO, view);
+  assert.equal(viewOf(t, 'inbox').sub, '2 proposals · 1 item with new comments');
+  assert.equal(viewOf(t, 'next').sub, '1 you can do now');
+  assert.equal(viewOf(t, 'projects').sub, '1 active · 1 in all');
+  m.projects = C.eParse('# Projects\n\n- Widgets {id: PRJ-0001; type: project; status: on hold}\n');
+  m.systems = C.eParse('# Systems\n\n- Hub {id: SYS-0001; type: platform; status: live}\n');
+  m.drafts = [{ name: 'T-0001-reply.md', text: 'Hello' }];
+  m.tasks = C.parse('# Tasks\n\n<!-- next-id: 9 -->\n- [ ] T-0001 Order the widgets {type: task; raised-by: Zed Nobody; dependencies: T-0003}\n- [ ] T-0003 Pay {type: task; status: waiting; waiting-on: Ann Example}\n- [ ] T-0004 Read this {type: fyi}\n');
+  t.S.ver++;
+  assert.equal(viewOf(t, 'projects').sub, '1 project in all');
+  assert.equal(viewOf(t, 'systems').sub, '1 system');
+  assert.equal(viewOf(t, 'claude').sub, '1 draft');
+  assert.equal(viewOf(t, 'next').sub, '1 waiting on a dependency');
+  assert.match(viewOf(t, 'waiting').sub, /^1 request open( · oldest \d+ days?)?$/);
+  assert.equal(viewOf(t, 'fyi').sub, '1 thing to know. Acknowledge it to file it away.');
+  assert.match(viewOf(t, 'people').sub, / · 1 not in People$/);
+  t.S.wq = 'proposal';
+  assert.equal(viewOf(t, 'all').sub, 'No open items match · 1 in the inbox');
+  t.S.wq = 'nothing like it';
+  assert.equal(viewOf(t, 'all').sub, 'Nothing matches');
+  t.S.wq = '';
+  m.tasks = C.parse('# Tasks\n\n<!-- next-id: 9 -->\n- [ ] T-0001 Order the widgets {type: task}\n'); m.inbox = C.parse('# Inbox\n'); t.S.ver++;
+  assert.equal(viewOf(t, 'inbox').sub, 'Nothing waiting');
+  m.tasks = C.parse('# Tasks\n\n<!-- next-id: 9 -->\n- [ ] T-0001 Order the widgets {type: task}\n  - comment: {added-datetime: 2026-01-01 09:00; author: email; acknowledged: no}\n    News\n'); t.S.ver++;
+  assert.equal(viewOf(t, 'inbox').sub, '1 item with new comments');
 });

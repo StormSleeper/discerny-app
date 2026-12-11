@@ -196,7 +196,7 @@ function viewProjects() {
       '<div class="lines"><div><span class="k">Next date</span> ' + D.views.esc(first ? D.model.dayLabel(first) + ', ' + D.model.clip(first.title, 70) : 'Nothing dated') + '</div><div><span class="k">Open</span> ' + D.views.esc(D.model.plural(next.length, 'action') + ', ' + D.model.plural(meetings.length, 'meeting') + ', ' + done.length + ' done') + '</div></div></article>';
   });
   var active = D.model.entsOf('PRJ').filter(function (p) { return (p.meta.status || 'active') === 'active'; }).length;
-  return { title: 'Projects', sub: active + ' active · ' + D.model.entsOf('PRJ').length + ' in all', body: entToolbar('PRJ') + (cards.length ? '<div class="grid-cards">' + cards.join('') + '</div>' : '<div class="empty">' + (q ? 'No project matches.' : 'No projects yet.') + '</div>') };
+  return { title: 'Projects', sub: D.views.subOf([active && active + ' active', D.model.entsOf('PRJ').length && (active ? D.model.entsOf('PRJ').length : D.model.plural(D.model.entsOf('PRJ').length, 'project')) + ' in all'], 'No projects yet'), body: entToolbar('PRJ') + (cards.length ? '<div class="grid-cards">' + cards.join('') + '</div>' : '<div class="empty">' + (q ? 'No project matches.' : 'No projects yet.') + '</div>') };
 }
 function viewSystems() {
   var q = S.eq.trim().toLowerCase(), list = treeOrder('SYS', q);
@@ -210,7 +210,7 @@ function viewSystems() {
       '<div class="lines"><div><span class="k">Owner</span> ' + D.views.esc(e.meta.owner || 'Not set') + '</div><div><span class="k">Part of</span> ' + D.views.esc(parent ? parent.name : 'Stands alone') + '</div></div></article>';
   });
   var notLive = D.model.entsOf('SYS').filter(function (x) { return (x.meta.status || '') !== 'live'; }).length;
-  return { title: 'Systems', sub: D.model.plural(D.model.entsOf('SYS').length, 'system') + ' · ' + notLive + ' not live', body: entToolbar('SYS') + (cards.length ? '<div class="grid-cards">' + cards.join('') + '</div>' : '<div class="empty">' + (q ? 'No system matches.' : 'No systems yet.') + '</div>') };
+  return { title: 'Systems', sub: D.views.subOf([D.model.entsOf('SYS').length && D.model.plural(D.model.entsOf('SYS').length, 'system'), notLive && notLive + ' not live'], 'No systems yet'), body: entToolbar('SYS') + (cards.length ? '<div class="grid-cards">' + cards.join('') + '</div>' : '<div class="empty">' + (q ? 'No system matches.' : 'No systems yet.') + '</div>') };
 }
 function viewPeople() {
   var all = S.m.people.people, act = D.model.activePeople();
@@ -260,8 +260,8 @@ function viewPeople() {
     return '<div class="row" data-k="u-' + D.views.esc(u.name) + '"><div class="lead"><span class="pip grey" aria-hidden="true"></span></div><div class="body"><strong>' + D.views.esc(u.name) + '</strong><div class="meta">' + D.model.plural(u.n, 'item') + '</div></div><div class="right">' +
       D.views.bt('Add to People', 'add-person', { v: u.name, cls: 'sm primary' }) + D.views.bt('Not a person', 'hide-who', { v: u.name, cls: 'sm' }) + '</div></div>';
   }), { hint: 'add them so their details can be filled in' }) + '</div>';
-  var ext = act.filter(D.model.isExt).length;
-  return { title: 'People', sub: D.model.plural(act.length, 'person', 'people') + ' · ' + ext + ' external · ' + act.filter(function (p) { return D.model.gaps(p).length; }).length + ' missing details', body: tb + tbl + extra };
+  var ext = act.filter(D.model.isExt).length, gaps = act.filter(function (p) { return D.model.gaps(p).length; }).length;
+  return { title: 'People', sub: D.views.subOf([act.length && D.model.plural(act.length, 'person', 'people'), ext && ext + ' external', gaps && gaps + ' missing details', unk.length && unk.length + ' not in People'], 'Nobody yet'), body: tb + tbl + extra };
 }
 
 /* ===================== reflect ===================== */
@@ -301,7 +301,7 @@ function viewClaude() {
     return '<div class="logrow" data-k="l-' + D.views.esc(l.raw) + '"><span class="when">' + D.views.esc(D.model.fmtDT(l.at)) + '</span><div class="grow" style="flex:1 1 260px;min-width:0"><div>' + D.views.esc(l.did) + '</div><div class="hint">You asked: ' + D.views.esc(l.note) + '</div></div>' + (D.model.exists(l.id) ? D.views.lk(l.id, 'any', { id: l.id }) : '<span class="id">' + D.views.esc(l.id) + '</span>') + '</div>';
   }).join('') + '</div>'] : [], { count: log.length, empty: 'Nothing yet.' });
   var r = D.model.lastClaudeRun();
-  return { title: 'Agent', sub: D.model.plural(q.length, 'request') + ' queued' + (r ? ' · last actioned ' + r : ''), body: '<div class="list">' + b + '</div>' };
+  return { title: 'Agent', sub: D.views.subOf([q.length && D.model.plural(q.length, 'request') + ' queued', drafts.length && D.model.plural(drafts.length, 'draft'), r && 'last actioned ' + r], 'Nothing queued'), body: '<div class="list">' + b + '</div>' };
 }
 
 Object.assign(D.views, {

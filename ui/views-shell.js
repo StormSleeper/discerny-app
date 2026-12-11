@@ -370,12 +370,14 @@ function vApp() {
     (drawer ? '<div class="scrim" data-k="scrim" data-act="close" aria-hidden="true"></div>' : '') + '</div>' + vToasts() +
     (S.dialog === 'palette' ? vPalette() : S.dialog === 'keys' ? vKeys() : S.dialog === 'folder' ? vFolder() : '') + vDatalists();
 }
+// A View's subtitle: its parts with something in them, joined, or none when every count is 0
+function subOf(parts, none) { return parts.filter(Boolean).join(' · ') || none; }
 // The whole page, or the gate until the folder has been read.
 function page() { return S.ready && S.m ? vApp() : vGate(); }
 
 D.views = {
   page: page, esc: esc, badge: badge, slug: slug, dv: dv, bt: bt, lk: lk, opts: opts, pressed: pressed, ic: ic,
-  linkA: linkA, typeIc: typeIc, projectsLine: projectsLine, rowMarks: rowMarks, vRow: vRow, doneBtn: doneBtn, vSnooze: vSnooze, vPrepEstimates: vPrepEstimates, prepBooked: prepBooked, bookedWords: bookedWords, vReasons: vReasons, vSec: vSec, rowsOf: rowsOf,
+  linkA: linkA, typeIc: typeIc, projectsLine: projectsLine, rowMarks: rowMarks, vRow: vRow, doneBtn: doneBtn, vSnooze: vSnooze, vPrepEstimates: vPrepEstimates, prepBooked: prepBooked, bookedWords: bookedWords, vReasons: vReasons, vSec: vSec, rowsOf: rowsOf, subOf: subOf,
   navName: navName, viewFor: viewFor
 };
 })();

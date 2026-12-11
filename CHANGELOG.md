@@ -47,6 +47,7 @@ What's changed in Discerny, newest first. Each line is one build. A dated sectio
 - A date or time in a file that can't exist, such as 2026-02-30 or 25:00, now shows as written with a note, "not a date: 2026-02-30", wherever the Side panel, Edit details and Record pages show it, and changing only a Task's time no longer replaces its date with today.
 - Ctrl Z now undoes your last 20 actions, even after their toasts have gone, and a date or time you type is saved once, when you press Enter or leave the field, so one Ctrl Z puts back what it was.
 - Long names, titles and web addresses now wrap inside their boxes everywhere, so headings, cards and tables no longer run off the page, and the Side panel's title box grows to show the whole title.
+- The line under each View's title now counts every section the View shows, Overdue included, leaves out counts of 0, and reads well when the View is empty.
 
 ## 0.4.0.11 (2026-11-04)
 

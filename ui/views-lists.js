@@ -20,11 +20,9 @@ function viewToday() {
   b += D.views.vSec('duetoday', 'Due today', D.views.rowsOf(dueToday, { timeFirst: true }), { empty: 'Nothing is due today.' });
   if (planned.length) b += D.views.vSec('planned', 'Planned for today', D.views.rowsOf(planned), { hint: 'marked Today, no date set' });
   b += D.views.vSec('coming', 'Coming up', D.views.rowsOf(coming), { hint: 'next 3 working days', empty: 'Nothing dated in the next 3 working days.', link: D.views.lk('See everything upcoming', 'go', { v: 'upcoming' }) });
-  var sub = [D.model.fmtLong(D.model.todayStr())];
-  if (overdue.length) sub.push(overdue.length + ' overdue');
-  if (today.length) sub.push(D.model.plural(today.length, 'meeting'));
-  sub.push(dueToday.length + ' due today', coming.length + ' coming up');
-  return { title: 'Today', sub: sub.join(' · '), qa: true, cards: true, body: '<div class="list">' + b + '</div>' };
+  var sub = D.views.subOf([D.model.fmtLong(D.model.todayStr()), overdue.length && overdue.length + ' overdue', today.length && D.model.plural(today.length, 'meeting'),
+    dueToday.length && dueToday.length + ' due today', planned.length && planned.length + ' planned for today', coming.length && coming.length + ' coming up']);
+  return { title: 'Today', sub: sub, qa: true, cards: true, body: '<div class="list">' + b + '</div>' };
 }
 function vCards() {
   var open = D.model.openList(), now = D.model.nowStamp(), day = D.model.todayStr();
@@ -185,7 +183,8 @@ function viewInbox() {
   if (ak.length) body += D.views.vSec('acks', 'New comments', ak.map(vAckEntry), { hint: 'news on items you track' });
   if (cs.length) body += D.views.vSec('changes', 'Changes', cs.map(vChange), { hint: 'relationships, people involved, new people and Priority people' });
   return {
-    title: 'Inbox', sub: D.model.plural(l.length + cs.length, 'proposal') + (evs.length ? ' · ' + D.model.plural(evs.length, 'meeting') + ' to acknowledge' : '') + (ak.length ? ' · ' + D.model.plural(ak.length, 'item') + ' with new comments' : '') + (pq.length ? ' · ' + D.model.plural(pq.length, 'meeting') + ' to decide prep for' : '') + (r ? ' · last run ' + r : ''),
+    title: 'Inbox', sub: D.views.subOf([l.length + cs.length && D.model.plural(l.length + cs.length, 'proposal'), evs.length && D.model.plural(evs.length, 'meeting') + ' to acknowledge', ak.length && D.model.plural(ak.length, 'item') + ' with new comments',
+      pq.length && D.model.plural(pq.length, 'meeting') + ' to decide prep for'], 'Nothing waiting') + (r ? ' · last run ' + r : ''),
     body: '<div class="list">' + body + '</div>'
   };
 }
@@ -232,7 +231,7 @@ function viewNext() {
   var tools = '<div class="seg" role="group" aria-label="Group by">' + [['project', 'By project'], ['kind', 'By kind'], ['none', 'One list']].map(function (g) {
     return '<button type="button" data-act="group" data-v="' + g[0] + '"' + D.views.pressed(S.group === g[0]) + '>' + g[1] + '</button>';
   }).join('') + '</div>';
-  return { title: 'Next actions', sub: ready.length + ' you can do now · ' + blocked.length + ' waiting on a dependency', tools: tools, qa: true, body: '<div class="toolbar" data-k="toolbar">' + vFilters('nf', S.nf) + '</div><div class="list">' + b + '</div>' };
+  return { title: 'Next actions', sub: D.views.subOf([ready.length && ready.length + ' you can do now', blocked.length && blocked.length + ' waiting on a dependency'], f.tag || f.prjs ? 'Nothing matches' : 'Nothing to do'), tools: tools, qa: true, body: '<div class="toolbar" data-k="toolbar">' + vFilters('nf', S.nf) + '</div><div class="list">' + b + '</div>' };
 }
 function viewWaiting() {
   var list = D.model.openList().filter(D.model.isWaiting), by = {};
@@ -247,7 +246,8 @@ function viewWaiting() {
   if (inb.length) b += D.views.vSec('w-untracked', 'Not tracked yet', [], { count: '', hint: inb.length + ' more in your inbox. Accept to track it here.', link: D.views.lk('Open Inbox', 'go', { v: 'inbox' }) });
   if (!groups.length) b += D.views.vSec('w-none', 'Nobody', [], { count: '', empty: 'You are not waiting on anyone.' });
   var oldest = list.reduce(function (m, i) { return Math.max(m, D.model.age(i)); }, 0);
-  return { title: 'Waiting for', sub: D.model.plural(list.length, 'request') + ' open' + (list.length ? ' · oldest ' + D.model.plural(oldest, 'day') : ''), body: '<div class="list">' + b + '</div>' };
+  // "Not tracked yet" isn't counted: it only points to the Inbox, and its hint gives the count
+  return { title: 'Waiting for', sub: D.views.subOf([list.length && D.model.plural(list.length, 'request') + ' open', oldest && 'oldest ' + D.model.plural(oldest, 'day')], 'Not waiting on anyone'), body: '<div class="list">' + b + '</div>' };
 }
 function viewUpcoming() {
   var list = D.model.openList().filter(function (i) { return D.model.isDay(dueOf(i.meta)) && i.meta.type !== 'fyi'; });
@@ -263,7 +263,10 @@ function viewUpcoming() {
   var undated = D.model.nextList().filter(function (i) { return !D.model.isDay(dueOf(i.meta)); }).length;
   if (undated) b += D.views.vSec('u-nodate', 'No date', [], { count: '', hint: D.model.plural(undated, 'action') + ' with no due date', link: D.views.lk('Open Next actions', 'go', { v: 'next' }) });
   if (!b) b = D.views.vSec('u-none', 'Nothing dated', [], { count: '', empty: 'Nothing is due, and you have no meetings coming up.' });
-  return { title: 'Upcoming', sub: D.model.plural(dated.length, 'dated item') + ' and ' + D.model.plural(meetings.length, 'meeting') + ', by day', body: '<div class="list">' + b + '</div>' };
+  // "No date" isn't counted: it only points to Next actions, and its hint gives the count
+  var parts = [overdue.length && overdue.length + ' overdue', dated.length && D.model.plural(dated.length, 'dated item'), meetings.length && D.model.plural(meetings.length, 'meeting')].filter(Boolean);
+  var sub = parts.length ? (parts.length > 1 ? parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1] : parts[0]) + (order.length ? ', by day' : '') : 'Nothing dated';
+  return { title: 'Upcoming', sub: sub, body: '<div class="list">' + b + '</div>' };
 }
 // Its filters and the switch to the archive are in the header, which stays in view: the page opens at today, part way down.
 function viewCalendar() {
@@ -271,15 +274,16 @@ function viewCalendar() {
   var tools = '<div class="seg" role="group" aria-label="Show">' + [['', 'Calendar'], ['archive', 'Archive']].map(function (x) {
     return '<button type="button" data-act="cal-show" data-v="' + x[0] + '"' + D.views.pressed(old === (x[0] === 'archive')) + '>' + x[1] + '</button>';
   }).join('') + '</div><label class="sr" for="cf-kind">Show only one kind of event</label><select id="cf-kind" class="in" data-ch="cf-kind">' + D.views.opts([['', 'All kinds']].concat(Object.keys(D.model.EV_WORD).map(function (k) { return [k, D.model.EV_WORD[k] + 's']; })), S.cf.kind) + '</select>' + vPrjFilter('cf', S.cf);
-  if (old) return { title: 'Calendar', sub: D.model.plural(all.length, 'archived event') + ' · newest first', tools: tools, body: '<div class="list">' + vArchive(all, narrowed) + '</div>' };
-  var t = D.model.todayStr(), ahead = 0, past = 0;
+  var none = narrowed ? 'Nothing matches' : old ? 'Nothing archived yet' : 'Nothing is in your calendar';
+  if (old) return { title: 'Calendar', sub: all.length ? D.model.plural(all.length, 'archived event') + ' · newest first' : none, tools: tools, body: '<div class="list">' + vArchive(all, narrowed) + '</div>' };
+  var t = D.model.todayStr(), ahead = 0, undated = 0, past = 0;
   var b = D.model.calendarDays().map(function (d) {
     var k = d.day, n = k ? D.model.dd(k) : 0;
-    if (k && k < t) past += d.events.length; else ahead += d.events.length;
+    if (!k) undated += d.events.length; else if (k < t) past += d.events.length; else ahead += d.events.length;
     var title = k ? (n === 0 ? 'Today, ' : n === 1 ? 'Tomorrow, ' : n === -1 ? 'Yesterday, ' : '') + D.model.fmtLong(k) : 'No date';
     return D.views.vSec('c-' + (k || 'nodate'), title, D.views.rowsOf(d.events, { timeFirst: !!k, hideWhen: true, calendar: true }), { count: '', empty: all.length ? 'Nothing today.' : narrowed ? 'Nothing matches.' : 'Nothing is in your calendar.' });
   }).join('');
-  return { title: 'Calendar', sub: D.model.plural(ahead, 'event') + ' from today' + (past ? ' · ' + past + ' earlier' : ''), tools: tools, body: '<div class="list">' + b + '</div>' };
+  return { title: 'Calendar', sub: D.views.subOf([ahead && D.model.plural(ahead, 'event') + ' from today', undated && (ahead ? undated : D.model.plural(undated, 'event')) + ' with no date', past && (ahead || undated ? past : D.model.plural(past, 'event')) + ' earlier'], none), tools: tools, body: '<div class="list">' + b + '</div>' };
 }
 // the archive, loaded in lots as Done is
 function vArchive(list, narrowed) {
@@ -294,7 +298,7 @@ function vArchive(list, narrowed) {
 }
 function viewFyi() {
   var l = D.model.sortItems(D.model.openList().filter(function (i) { return i.meta.type === 'fyi'; }));
-  return { title: 'FYI', sub: D.model.plural(l.length, 'thing') + ' to know. Acknowledge them to file them away.', body: '<div class="list">' + D.views.vSec('fyi', 'To read and file', D.views.rowsOf(l), { empty: 'Nothing to file.' }) + '</div>' };
+  return { title: 'FYI', sub: l.length ? D.model.plural(l.length, 'thing') + ' to know. Acknowledge ' + (l.length === 1 ? 'it to file it' : 'them to file them') + ' away.' : 'Nothing to file', body: '<div class="list">' + D.views.vSec('fyi', 'To read and file', D.views.rowsOf(l), { empty: 'Nothing to file.' }) + '</div>' };
 }
 var WB_GROUPS = [['none', 'No grouping'], ['urg', 'Urgency'], ['type', 'Type'], ['person', 'Person'], ['project', 'Project'], ['tag', 'Tag']];
 var WB_SORTS = [['id', 'Sort: ID'], ['urg', 'Sort: urgency'], ['due', 'Sort: due date'], ['new', 'Sort: assigned, newest first'], ['old', 'Sort: assigned, oldest first']];
@@ -317,7 +321,7 @@ function viewAll() {
   }).join('') + '</div>';
   var bar = '<div class="toolbar" data-k="toolbar"><label class="sr" for="wb-q">Search items</label><input id="wb-q" class="in" type="search" autocomplete="off" data-in="wq" value="' + D.views.esc(S.wq) + '" placeholder="Search items, descriptions, comments, people…" style="min-width:min(320px,100%)">' +
     '<label class="sr" for="wb-sort">Sort items</label><select id="wb-sort" class="in" data-ch="wb-sort">' + D.views.opts(WB_SORTS, o.sort) + '</select>' + vFilters('wb', S.wb) + '</div>';
-  var sub = narrowed ? [D.model.plural(n, 'open item') + ' match' + (n === 1 ? 'es' : '')].concat(extra).join(' · ') : D.model.plural(n, 'open item');
+  var sub = narrowed ? D.views.subOf([n ? D.model.plural(n, 'open item') + ' match' + (n === 1 ? 'es' : '') : extra.length && 'No open items match'].concat(extra), 'Nothing matches') : D.views.subOf([n && D.model.plural(n, 'open item')], 'No open items');
   return { title: 'All items', sub: sub, tools: tools, qa: true, body: bar + '<div class="list">' + b + '</div>' };
 }
 // for a list of n that shows its first S.doneLimit
@@ -340,7 +344,7 @@ function viewDone() {
   var b = groups.map(function (g) { return D.views.vSec('d-' + g.k, g.k, D.views.rowsOf(g.items)); }).join('');
   if (!list.length) b = D.views.vSec('d-none', 'Nothing yet', [], { count: '', empty: 'Completed tasks appear here.' });
   b += vMore(list.length);
-  return { title: 'Done', sub: D.model.plural(list.length, 'completed item') + ' · newest first · untick one to reopen it', body: '<div class="list">' + b + '</div>' };
+  return { title: 'Done', sub: list.length ? D.model.plural(list.length, 'completed item') + ' · newest first · untick one to reopen it' : 'Nothing done yet', body: '<div class="list">' + b + '</div>' };
 }
 
 Object.assign(D.views, {
