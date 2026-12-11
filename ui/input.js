@@ -275,13 +275,14 @@ function rowFrom(el, id) { var row = el && el.closest ? el.closest('[data-row]')
    act left it. With the focus on the toast, or nowhere, it goes where Ctrl Z just after the act would have left it: that place, or
    else where the act left it; and when that is gone from the page, to the cursor's row, or the View's title. */
 var undoAt = {};
-// the newest toast's ID, so an act can tell the toasts it shows from those before it
-function lastToast() { var t = S.toasts[S.toasts.length - 1]; return t ? t.id : 0; }
-// the act's own toast: the first with an Undo shown since toast `before`, while it ran
-function shownSince(before) { var t = S.toasts.filter(function (x) { return x.id > before && x.undo; })[0]; return t ? t.id : 0; }
+// the newest toast's ID so far, so an act can tell the toasts it shows from those before it
+function lastToast() { return D.ops.lastToastId(); }
+// the act's own entry in the Undo history: the first shown since toast `before`, while it ran
+function shownSince(before) { var u = D.ops.undoable().filter(function (x) { return x.id > before; })[0]; return u ? u.id : 0; }
 // what the Undo of toast id does with the focus: left is where the act left it; back, with the cursor cur, where the Undo brings it
 function undoGoes(id, left, back, cur) {
-  Object.keys(undoAt).forEach(function (k) { if (!S.toasts.some(function (x) { return String(x.id) === k; })) delete undoAt[k]; });
+  var kept = D.ops.undoable();
+  Object.keys(undoAt).forEach(function (k) { if (!kept.some(function (x) { return String(x.id) === k; })) delete undoAt[k]; });
   if (id) undoAt[id] = { left: left, back: back, cur: cur };
 }
 // focuses sel and shows it, once the Undo is drawn; when it isn't there, the cursor's row, or the View's title
@@ -300,10 +301,12 @@ function undo(id) {
   if (at && at.back && at.cur !== undefined) S.cur = at.cur;
   focusFound(at ? at.back || at.left : null);
 }
-// Ctrl Z: the newest toast that offers an Undo
+// Ctrl Z: the newest action in the Undo history; with none, the toast says so
 function undoLast() {
-  for (var i = S.toasts.length - 1; i >= 0; i--) if (S.toasts[i].undo) { undo(S.toasts[i].id); return true; }
-  return false;
+  var u = D.ops.undoable().pop();
+  if (!u) return D.ops.undoLast();
+  undo(u.id);
+  return true;
 }
 // an answer on a change card takes the card away: the cursor and the focus go on to the row after it, or before it after the last
 function cardAnswer(el, fn) { var k = rowFrom(el, ''), nb = k ? rowNear(k) : null; fn(dvv(el)); if (nb) { S.cur = nb.k; D.render.focusLater(rowFocus(nb.k)); } }
@@ -944,15 +947,16 @@ function onBeforeInput(ev) {
 // Leaving the field ends its typing, once the focus is somewhere else: not when the window loses it (Alt Tab, devtools, the address bar),
 // which leaves the field the page's focused element, nor when a redraw puts a new one with the same id in its place and focuses that
 function onFocusOut(ev) {
+  if (ev.target === keyedIn) keyedIn = null;
   if (!typedAs(ev.target)) return;
   Promise.resolve().then(function () { if (!typedAs(document.activeElement)) typed = null; });
 }
 function typedField(t, from) { return { el: t, id: t.id || '', rec: t.getAttribute ? t.getAttribute('data-id') : null, from: from }; }
 // t has typing of its own to undo
 function typedSince(t) { return typedAs(t) && t.value !== typed.from; }
-// the newest toast with an Undo, or toast id, is about what field t is on
+// the newest action in the Undo history, or action id, is about what field t is on
 function onUndone(t, id) {
-  var u = S.toasts.filter(function (x) { return x.undo && (!id || x.id === id); }).pop();
+  var u = D.ops.undoable().filter(function (x) { return !id || x.id === id; }).pop();
   return !!(u && u.of && t.getAttribute && t.getAttribute('data-id') === u.of);
 }
 function stepsField(el) { return !!el && (el.tagName === 'SELECT' || (el.tagName === 'INPUT' && /^(date|time|datetime-local)$/i.test(el.type || ''))); }
@@ -968,6 +972,28 @@ function fieldEdited(el, before) {
 function editOf(fn) { return function (el, ev) { var before = lastToast(); fn(el, ev); fieldEdited(el, before); }; }
 function pageUndoIn(t) { return stepsField(t) ? onUndone(t) : !typedSince(t); }
 ['title', 'due', 'due-time', 'urg', 'p', 'prep-est', 'ty', 'waiting-on', 'name', 'asg', 'desc', 'sub', 'pf', 'p-ext', 'e-name', 'e-type', 'e-st', 'e-parent', 'e-owner', 'e-grp'].forEach(function (k) { CH[k] = editOf(CH[k]); });
+/* A date, a time or a date and time the User types into changes with each part typed (01:00, 11:00, 11:04, 11:45 on the way to
+   11:45). Once a key is pressed in it, its change waits, and is saved once: on Enter, or as the focus leaves it. Ctrl Z or Escape
+   before then puts back what it showed. A browser may fire the change as the cursor moves on to the next part, with the focus
+   nowhere for that moment, so the key pressed, not the focus, says the User is typing. A date picked from the calendar saves at once. */
+var held = null, keyedIn = null;
+function typedIn(el) { return !!el && el.tagName === 'INPUT' && /^(date|time|datetime-local)$/i.test(el.type || ''); }
+// the held change is in t, or in the field t was drawn in place of
+function heldOn(t) { return !!held && !!t && (held.el === t || (held.el.isConnected === false && !!t.id && held.el.id === t.id)); }
+function holdWhileTyped(fn) {
+  return function (el, ev) {
+    if (!typedIn(el) || keyedIn !== el) { fn(el, ev); return; }
+    if (held && !heldOn(el)) saveHeld();
+    if (held && held.el === el) return;
+    held = { el: el, fn: fn };
+    if (el.addEventListener) el.addEventListener('blur', function () { if (held && held.el === el) saveHeld(); }, { once: true });
+  };
+}
+// saves the field's held change, if there is one
+function saveHeld() { var h = held; held = null; if (h) h.fn(h.el); return !!h; }
+// drops the held change in el, and the field shows what was saved
+function dropHeld(el) { if (!heldOn(el)) return false; held = null; D.model.forceClear(el.id); D.render.render(); return true; }
+['due', 'due-time', 'asg'].forEach(function (k) { CH[k] = holdWhileTyped(CH[k]); });
 function addPrjFrom(el, mayCreate) {
   var id = did(el), text = String(el.value || '').trim(), i = D.model.recOf(id);
   if (!text || !i) return;
@@ -1180,6 +1206,10 @@ function trapTab(ev) {
 var GO_KEYS = { t: 'today', i: 'inbox', n: 'next', w: 'waiting', u: 'upcoming', l: 'calendar', f: 'fyi', a: 'all', p: 'projects', e: 'people', s: 'systems', r: 'review', c: 'claude', d: 'done' };
 function onKey(ev) {
   var t = ev.target;
+  if (typedIn(t) && !ev.ctrlKey && !ev.metaKey && !ev.altKey && ev.key !== 'Tab' && ev.key !== 'Enter' && ev.key !== 'Escape') keyedIn = t;
+  if (heldOn(t) && ev.key === 'Enter') { ev.preventDefault(); saveHeld(); return; }
+  if (heldOn(t) && (ev.ctrlKey || ev.metaKey) && !ev.shiftKey && !ev.altKey && (ev.key === 'z' || ev.key === 'Z')) { ev.preventDefault(); dropHeld(t); return; }
+  if (heldOn(t) && ev.key === 'Escape') held = null;
   var kd = t && t.closest ? t.closest('[data-kd]') : null;
   if (kd && KD[kd.getAttribute('data-kd')]) { KD[kd.getAttribute('data-kd')](kd, ev); if (ev.defaultPrevented) return; }
   if (!S.ready) return;
@@ -1307,7 +1337,8 @@ function startTimers() {
 D.input = {
   land: land, go: go, goAny: goAny, select: select, closePanel: closePanel, toggleDone: toggleDone, accept: accept,
   dismiss: dismiss, mergeItems: mergeItems, deleteTask: deleteTask, addQuick: addQuick, addCommentFrom: addCommentFrom,
-  addLink: addLink, ACT: ACT, CH: CH, IN: IN, SUB: SUB, onKey: onKey, onBeforeInput: onBeforeInput, onFocusOut: onFocusOut, openFolder: openFolder
+  addLink: addLink, ACT: ACT, CH: CH, IN: IN, SUB: SUB, onKey: onKey, onBeforeInput: onBeforeInput, onFocusOut: onFocusOut, openFolder: openFolder,
+  saveHeld: saveHeld
 };
 // When a toast shows over the focused element, as in a narrow window, its pane scrolls it clear above the toast, once. The
 // layout and the toast's place stay as they are.

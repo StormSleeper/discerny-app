@@ -1368,46 +1368,62 @@ function applyAliasNews() {
 }
 
 /* ===================== toasts and undo ===================== */
-var toastSeq = 0, undoFns = {};
+/* The Undo history: the newest UNDO_MAX actions of this session, oldest first, each { id, undo, of }, its id that of the toast that
+   told of it. It outlives the toasts: Ctrl Z walks back through it after they have gone. Each Undo is saved, as any change is, to what
+   the files hold then, so it puts back only what its action changed. */
+var toastSeq = 0, UNDO_MAX = 20, undoHistory = [];
 // The record an Undo puts back: one given with owns, or the first ID in its op's label. Ctrl Z in a select or date of that record runs it.
 function owns(undo, id) { undo.of = id; return undo; }
 function ownerOf(undo) { var m = undo && !undo.of && typeof undo.label === 'string' ? undo.label.match(/\b[A-Z]{1,4}-\d{4,}\b/) : null; return undo ? undo.of || (m ? m[0] : null) : null; }
+function entryOf(id) { return undoHistory.filter(function (h) { return h.id === id; })[0] || null; }
 function toastShow(text, undo) {
   var id = ++toastSeq, x = { id: id, text: text, undo: !!undo };
-  if (undo) { undoFns[id] = undo; if (ownerOf(undo)) x.of = ownerOf(undo); }
+  if (undo) undoHistory = undoHistory.concat([{ id: id, undo: undo, of: ownerOf(undo) }]).slice(-UNDO_MAX);
   S.toasts = S.toasts.concat([x]).slice(-3);
   setTimeout(function () { toastDrop(id); }, undo ? 9000 : 5000);
   D.files.fire('redraw');
   return id;
 }
+// takes the toast away; its action stays in the history
 function toastDrop(id) {
-  delete undoFns[id];
   var n = S.toasts.length;
   S.toasts = S.toasts.filter(function (t) { return t.id !== id; });
   if (S.toasts.length !== n) D.files.fire('redraw');
 }
+// undoes action id, once: it leaves the history, and its toast goes
 function toastUndo(id) {
-  var u = undoFns[id];
+  var h = entryOf(id);
+  undoHistory = undoHistory.filter(function (x) { return x !== h; });
   toastDrop(id);
-  if (!u) return;
-  var job = typeof u === 'function' ? u() : u;
+  if (!h) return;
+  var job = typeof h.undo === 'function' ? h.undo() : h.undo;
   if (job) commit(job, { toast: 'Undone.' });
 }
 // Toast newer is for an edit that goes on from toast older's: its Undo goes back to before them both, by newer's Undo and then older's,
 // so whatever either changed goes back; and older goes
 function toastJoin(older, newer) {
-  var a = undoFns[newer], b = undoFns[older];
+  var a = entryOf(newer), b = entryOf(older);
   if (!a || !b || older === newer) return;
-  undoFns[newer] = owns(function () {
-    var jobs = [a, b].map(function (u) { return typeof u === 'function' ? u() : u; }).filter(Boolean);
+  var ua = a.undo, ub = b.undo;
+  a.undo = owns(function () {
+    var jobs = [ua, ub].map(function (u) { return typeof u === 'function' ? u() : u; }).filter(Boolean);
     return jobs.length > 1 ? OPS.each(jobs) : jobs[0];
-  }, ownerOf(a));
+  }, a.of);
+  undoHistory = undoHistory.filter(function (x) { return x !== b; });
   toastDrop(older);
 }
+// Ctrl Z: the newest action in the history; with none, says so
 function undoLast() {
-  for (var i = S.toasts.length - 1; i >= 0; i--) if (S.toasts[i].undo) { toastUndo(S.toasts[i].id); return true; }
-  return false;
+  var h = undoHistory[undoHistory.length - 1];
+  if (!h) { toastShow('Nothing to undo.'); return false; }
+  toastUndo(h.id);
+  return true;
 }
+// what the page asks of the history: the newest toast's id, so far, and the actions in it, newest last, each { id, of }
+function lastToastId() { return toastSeq; }
+function undoable() { return undoHistory.map(function (h) { return { id: h.id, of: h.of }; }); }
+// an action whose save found it couldn't be made: its toast goes, and it leaves the history
+function forget(id) { undoHistory = undoHistory.filter(function (h) { return h.id !== id; }); toastDrop(id); }
 
 /* ===================== answers and actions that only commit ===================== */
 function patch(id, p, toast, undo) { commit(OPS.meta(id, p), toast ? { toast: toast, undo: undo } : null); }
@@ -1498,7 +1514,7 @@ function deleteEvent(id) {
   var refs = ignorable(getSub(e, 'feed-key').map(function (b) { return b.v; })).filter(function (r) { return !/^cal(id)?\|/i.test(r); });
   var lines = refs.map(function (r) { return ignoredLine(r, D.model.todayStr(), 'deleted by user (' + id + ')'); });
   var job = OPS.delEvent(id, lines, st), said;
-  job.saved = function () { if (st.stays) { toastDrop(said); toastShow(id + ' is in your calendar now, so it wasn’t deleted.'); } };
+  job.saved = function () { if (st.stays) { forget(said); toastShow(id + ' is in your calendar now, so it wasn’t deleted.'); } };
   commit(job);
   said = toastShow('Deleted ' + id + '.' + (lines.length ? ' It won’t be proposed again from mail or chat.' : ''), OPS.undelEvent(lines, st));
 }
@@ -1607,7 +1623,7 @@ D.ops = {
   op: op, LOG_KEYS: LOG_KEYS, ignorable: ignorable, dismissLine: dismissLine, OPS: OPS,
   commit: commit,
   applyLoaded: applyLoaded,
-  toastShow: toastShow, owns: owns, toastDrop: toastDrop, toastUndo: toastUndo, toastJoin: toastJoin, undoLast: undoLast,
+  toastShow: toastShow, owns: owns, toastDrop: toastDrop, toastUndo: toastUndo, toastJoin: toastJoin, undoLast: undoLast, lastToastId: lastToastId, undoable: undoable,
   patch: patch, snoozeItem: snoozeItem, relYes: relYes, involvedYes: involvedYes, changeNo: changeNo, emailYes: emailYes, prioYes: prioYes,
   promotePerson: promotePerson, demotePerson: demotePerson, undoChange: undoChange, markDoneAck: markDoneAck, ackMeetings: ackMeetings, deleteEvent: deleteEvent,
   personAdd: personAdd, chase: chase, gotIt: gotIt, acknowledge: acknowledge, makeTask: makeTask,

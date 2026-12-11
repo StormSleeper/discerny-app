@@ -29,7 +29,7 @@ async function boot() {
   window.addEventListener('resize', function () { D.render.measure(); D.render.render(); });
   // Back, Forward, an edited address or a bookmark; before the folder is read, openFolder lands on the Link instead
   window.addEventListener('hashchange', function () { if (S.ready && S.m && location.hash !== D.links.nav.hashOwn) D.input.land(); });
-  window.addEventListener('beforeunload', function (ev) { if (D.files.Q.jobs.some(function (j) { return !j.sync; })) { ev.preventDefault(); ev.returnValue = ''; } });
+  window.addEventListener('beforeunload', function (ev) { D.input.saveHeld(); if (D.files.Q.jobs.some(function (j) { return !j.sync; })) { ev.preventDefault(); ev.returnValue = ''; } });
   // Served by node tools/discern.mjs serve: the server reads and writes the folder, so no picker or permission.
   if (location.protocol === 'http:' && (await D.files.serverInfo())) { D.input.openFolder(); return; }
   if (!('showDirectoryPicker' in window)) { S.gate = { mode: 'nosupport', msg: '' }; D.render.render(); return; }

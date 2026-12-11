@@ -1003,6 +1003,66 @@ test('undoLast says when there is nothing to undo', async () => {
   const t = await opened();
   t.O.toastShow('No undo here');
   assert.equal(t.O.undoLast(), false);
+  assert.equal(t.S.toasts.at(-1).text, 'Nothing to undo.', 'and tells the User so');
+});
+
+// Edits to T-0001's urgency, one after the other, each with its toast and Undo
+const URGENCIES = ['today', 'this week', 'soon', 'later', 'fyi'];
+function urgencyEdits(t, n) {
+  for (let k = 0; k < n; k++) {
+    const was = t.D.model.item('T-0001').meta.urgency || '';
+    t.O.patch('T-0001', { urgency: URGENCIES[k % 5] }, 'Changed ' + k + '.', t.O.OPS.meta('T-0001', { urgency: was }));
+  }
+}
+const toastsGone = (t) => t.timers.splice(0).forEach(x => x.fn());
+
+test('Undo keeps its own history: every action comes back after its toast has gone or been pushed out', async () => {
+  const t = await opened(), before = t.folder['TASKS.md'];
+  urgencyEdits(t, 5);
+  assert.equal(t.S.toasts.length, 3, 'only the newest toasts show');
+  await drained(t);
+  toastsGone(t);
+  assert.equal(t.S.toasts.length, 0);
+  for (let k = 0; k < 5; k++) { assert.equal(t.O.undoLast(), true, 'Undo ' + (k + 1)); await drained(t); }
+  assert.equal(t.folder['TASKS.md'], before);
+  assert.equal(t.O.undoLast(), false);
+});
+
+test('the Undo history holds the newest 20 actions', async () => {
+  const t = await opened();
+  urgencyEdits(t, 21);
+  await drained(t);
+  const afterFirst = t.folder['TASKS.md'].replace(/urgency: [^;}]+/, 'urgency: today');
+  for (let k = 0; k < 20; k++) { assert.equal(t.O.undoLast(), true); await drained(t); }
+  assert.equal(t.O.undoLast(), false, 'the oldest has gone');
+  assert.equal(t.folder['TASKS.md'], afterFirst);
+});
+
+test('a toast\'s Undo takes its action out of the history, so Ctrl Z goes on to the one before', async () => {
+  const t = await opened();
+  t.O.patch('T-0001', { urgency: 'soon' }, 'First.', t.O.OPS.meta('T-0001', { urgency: '' }));
+  const first = t.S.toasts.at(-1).id;
+  t.O.patch('T-0002', { urgency: 'later' }, 'Second.', t.O.OPS.meta('T-0002', { urgency: '' }));
+  t.O.toastUndo(first);
+  await drained(t);
+  assert.doesNotMatch(t.folder['TASKS.md'], /T-0001 [^\n]*urgency/);
+  assert.match(t.folder['TASKS.md'], /T-0002 [^\n]*urgency: later/);
+  assert.equal(t.O.undoLast(), true);
+  await drained(t);
+  assert.doesNotMatch(t.folder['TASKS.md'], /T-0002 [^\n]*urgency/);
+  assert.equal(t.O.undoLast(), false, 'neither is undone twice');
+});
+
+test('an older action\'s Undo puts back only what it changed, and keeps what the files changed since', async () => {
+  const t = await opened();
+  t.O.patch('T-0001', { urgency: 'soon' }, 'Changed.', t.O.OPS.meta('T-0001', { urgency: '' }));
+  await drained(t);
+  toastsGone(t);
+  t.folder['TASKS.md'] = t.folder['TASKS.md'].replace('Order the widgets', 'Order the new widgets');
+  t.O.applyLoaded(await t.O.loadAll());
+  assert.equal(t.O.undoLast(), true);
+  await drained(t);
+  assert.match(t.folder['TASKS.md'], /T-0001 Order the new widgets \{type: task; due-date: 2026-01-10\}/);
 });
 
 test('a change from outside is marked and told', async () => {
@@ -5280,6 +5340,29 @@ test('a Snooze from a row puts the cursor and focus on the next row, and its Und
   assert.deepEqual([t.S.cur, t.focused], ['r-T-0001', []], 'moved on');
 });
 
+test('Ctrl Z after the toasts have gone still undoes, newest first, and brings the focus back as it would have', () => {
+  const rows = ['T-0001', 'T-0003', 'T-0004'], t = loadInput({ rows }), { I, S, D, focused } = t;
+  withEvents(t); titled(t, rows);
+  D.ops.setItemDue('T-0003', '2026-01-05', '');
+  D.ops.setItemDue('T-0004', '2026-01-05', '');
+  S.cur = 'r-T-0003'; S.snoozeFor = 'T-0003';
+  const row = { getAttribute: (k) => (k === 'data-row' ? 'T-0003' : k === 'data-k' ? 'r-T-0003' : null) };
+  I.ACT.snooze(elWith({ 'data-id': 'T-0003', 'data-v': '7' }, { closest: (s) => (s === '[data-row]' ? row : null) }));
+  t.timers.splice(0).forEach(x => { if (x.ms >= 5000) x.fn(); });
+  assert.deepEqual(S.toasts.filter(x => x.undo), [], 'the toast has gone');
+  t.document.activeElement = t.document.querySelector('.main [data-k="r-T-0004"] .t');
+  focused.length = 0;
+  ctrlZ(t);
+  assert.equal(D.model.item('T-0003').meta['due-date'], '2026-01-05');
+  assert.deepEqual([S.cur, focused.at(-1)], ['r-T-0003', '.main [data-k="r-T-0003"] .t']);
+  ctrlZ(t);
+  assert.equal(D.model.item('T-0004').meta['due-date'] || '', '', 'then the action before it');
+  ctrlZ(t);
+  assert.equal(D.model.item('T-0003').meta['due-date'] || '', '');
+  ctrlZ(t);
+  assert.equal(S.toasts.at(-1).text, 'Nothing to undo.');
+});
+
 test('when a toast shows over the focused element, its pane scrolls it clear above the toast, and nothing scrolls otherwise', () => {
   const t = loadInput(), { D, document, element, window } = t;
   // .toasts is centred, 18px from the foot, min(600px, 100vw - 32px) wide
@@ -5589,6 +5672,10 @@ test('start-up\'s resize measures, hashchange lands only on a hash the page didn
   assert.equal(leave([]), false);
   assert.equal(leave([{ sync: true }]), false);
   assert.equal(leave([{ label: 'a save' }]), true);
+  const held = I.saveHeld;
+  I.saveHeld = () => { D.files.Q.jobs.push({ label: 'a date still being typed' }); return true; };
+  assert.equal(leave([]), true, 'a date the User was typing is saved first, and its save is waited for');
+  I.saveHeld = held;
   D.files.Q.jobs.length = 0;
 });
 
@@ -6068,9 +6155,9 @@ test('renaming a System shows a toast with an Undo, and Ctrl Z puts SYSTEMS.md b
 test('setting a due date in the Side panel shows a toast with an Undo, and Ctrl Z in the date field puts TASKS.md back', async () => {
   const t = await inputOpened(), before = t.folder['TASKS.md'];
   t.I.select('T-0040');
-  const el = fieldOf('T-0040', 'f-due', '2027-03-01', {}, { type: 'date' });
-  t.document.activeElement = el;
+  const el = typedField(t, 'T-0040', 'f-due', 'date', '2027-03-01');
   t.I.CH.due(el);
+  t.I.onKey(keyOn('Enter', el));
   assert.match(undoable(t, 'the due date').text, /T-0040/);
   assert.deepEqual(t.focused, [], 'the toast leaves the focus in the field');
   await drained(t);
@@ -6101,6 +6188,121 @@ test('a field changed step by step while it keeps the focus gives one Undo, back
   el.value = 'medium';
   t.I.CH.p(el);
   assert.equal(t.S.toasts.filter(x => x.undo).length, 2);
+});
+
+// a date or time field with the focus, that the User has pressed a key in; the test calls its blur listener as leaving it
+function typedField(t, id, elId, type, value) {
+  const el = fieldOf(id, elId, value, {}, { type, isConnected: true, addEventListener: (n, fn) => { if (n === 'blur') el.left.push(fn); } });
+  el.left = [];
+  el.leave = () => { t.document.activeElement = null; el.left.splice(0).forEach(fn => fn()); };
+  t.document.activeElement = el;
+  t.I.onKey(keyOn('1', el));
+  return el;
+}
+
+test('a typed time waits even when the browser fires its change as the cursor moves from the hours to the minutes', async () => {
+  const t = await inputOpened(), before = t.folder['TASKS.md'];
+  t.I.select('T-0040');
+  const el = typedField(t, 'T-0040', 'f-time', 'time', '');
+  for (const v of ['01:00', '11:00', '11:04', '11:45']) {
+    t.document.activeElement = v === '11:00' ? null : el;
+    el.value = v; t.I.CH['due-time'](el);
+  }
+  await drained(t);
+  assert.equal(t.folder['TASKS.md'], before, 'nothing is saved while the User types');
+  el.leave();
+  await drained(t);
+  assert.match(t.folder['TASKS.md'], /T-0040 [^\n]*due-time: 11:45/);
+  assert.equal(t.S.toasts.filter(x => x.undo).length, 1);
+});
+
+test('a date picked from the calendar, with no key pressed, saves at once', async () => {
+  const t = await inputOpened();
+  t.I.select('T-0040');
+  const el = fieldOf('T-0040', 'f-due', '2027-03-01', {}, { type: 'date', isConnected: true, addEventListener() {} });
+  t.document.activeElement = el;
+  t.I.CH.due(el);
+  await drained(t);
+  assert.match(t.folder['TASKS.md'], /T-0040 [^\n]*due-date: 2027-03-01/);
+});
+
+test('Escape in a date or time field before it is saved saves nothing', async () => {
+  for (const [elId, type, value, ch] of [['f-time', 'time', '09:30', 'due-time'], ['f-asg', 'datetime-local', '2026-02-03T10:15', 'asg']]) {
+    const t = await inputOpened(), before = t.folder['TASKS.md'];
+    t.I.select('T-0040');
+    const el = typedField(t, 'T-0040', elId, type, value);
+    el.defaultValue = '';
+    el.hasAttribute = (a) => a === 'data-ch';
+    el.blur = () => el.leave();
+    t.I.CH[ch](el);
+    t.I.onKey(keyOn('Escape', el));
+    el.leave();
+    await drained(t);
+    assert.equal(t.folder['TASKS.md'], before, type);
+    assert.equal(t.S.toasts.filter(x => x.undo).length, 0, type);
+  }
+});
+
+test('a field drawn again while its typing waits is still the one Enter saves', async () => {
+  const t = await inputOpened();
+  t.I.select('T-0040');
+  const old = typedField(t, 'T-0040', 'f-time', 'time', '09:30');
+  t.I.CH['due-time'](old);
+  old.isConnected = false;
+  const el = typedField(t, 'T-0040', 'f-time', 'time', '09:30');
+  const ev = keyOn('Enter', el);
+  t.I.onKey(ev);
+  assert.equal(ev.defaultPrevented, true);
+  await drained(t);
+  assert.match(t.folder['TASKS.md'], /T-0040 [^\n]*due-time: 09:30/);
+});
+
+test('a time typed into Due time saves once, as the User leaves the field, with one Undo back to before', async () => {
+  const t = await inputOpened(), before = t.folder['TASKS.md'];
+  t.I.select('T-0040');
+  const el = typedField(t, 'T-0040', 'f-time', 'time', '');
+  const shown = t.S.toasts.length;
+  for (const v of ['01:00', '11:00', '11:04', '11:45']) { el.value = v; t.I.CH['due-time'](el); }
+  await drained(t);
+  assert.equal(t.folder['TASKS.md'], before, 'nothing is saved while the User types');
+  assert.equal(t.S.toasts.length, shown);
+  el.leave();
+  await drained(t);
+  assert.match(t.folder['TASKS.md'], /T-0040 [^\n]*due-time: 11:45/);
+  assert.equal(t.S.toasts.filter(x => x.undo).length, 1);
+  ctrlZ(t);
+  await drained(t);
+  assert.equal(t.folder['TASKS.md'], before);
+});
+
+test('Enter saves a typed date or time and keeps the focus in the field', async () => {
+  for (const [elId, type, value, ch, saved] of [['f-time', 'time', '09:30', 'due-time', /due-time: 09:30/], ['f-due', 'date', '2027-03-01', 'due', /due-date: 2027-03-01/], ['f-asg', 'datetime-local', '2026-02-03T10:15', 'asg', /received-datetime: 2026-02-03 10:15/]]) {
+    const t = await inputOpened();
+    t.I.select('T-0040');
+    const el = typedField(t, 'T-0040', elId, type, value);
+    t.I.CH[ch](el);
+    const ev = keyOn('Enter', el);
+    t.I.onKey(ev);
+    assert.equal(ev.defaultPrevented, true, type);
+    await drained(t);
+    assert.match(t.folder['TASKS.md'], saved, type);
+    el.leave();
+    await drained(t);
+    assert.equal(t.S.toasts.filter(x => x.undo).length, 1, type + ': saved once');
+  }
+});
+
+test('Ctrl Z in a date or time field before it is saved puts back what it showed, and saves nothing', async () => {
+  const t = await inputOpened(), before = t.folder['TASKS.md'];
+  t.I.select('T-0040');
+  const el = typedField(t, 'T-0040', 'f-time', 'time', '11:00');
+  t.I.CH['due-time'](el);
+  assert.equal(zIn(t, el).defaultPrevented, true);
+  assert.ok(t.D.model.forced.has('f-time'), 'the field shows what was saved');
+  el.leave();
+  await drained(t);
+  assert.equal(t.folder['TASKS.md'], before);
+  assert.equal(t.S.toasts.filter(x => x.undo).length, 0);
 });
 
 test('two tags added one after the other are two edits, each with its Undo', async () => {
@@ -6324,11 +6526,11 @@ test('a field changed in steps gives one Undo that puts back every value any ste
   await drained(t);
   const before = t.folder['TASKS.md'];
   t.I.select('T-0040');
-  const el = fieldOf('T-0040', 'f-due', '', {}, { type: 'date', addEventListener() {} });
-  t.document.activeElement = el;
+  const el = typedField(t, 'T-0040', 'f-due', 'date', '2027-01-01');
   t.I.CH.due(el);
   el.value = '2027-03-01';
   t.I.CH.due(el);
+  el.leave();
   assert.equal(t.S.toasts.filter(x => x.undo).length, 1);
   await drained(t);
   assert.notEqual(t.D.model.item('T-0040').meta.urgency, 'soon');
@@ -6491,17 +6693,17 @@ test('entering the due date an Item already has writes nothing, even when its ur
 test('a toast\'s Undo is about the record that Undo puts back, whatever element or moment showed it', async () => {
   const t = await inputOpened();
   t.D.ops.toastShow('x', t.D.ops.OPS.meta('T-0041', { priority: 'low' }));
-  assert.equal(t.S.toasts.at(-1).of, 'T-0041', 'from the op');
+  assert.equal(t.D.ops.undoable().at(-1).of, 'T-0041', 'from the op');
   const fn = Object.assign(() => null, { of: 'T-0040' });
   t.D.ops.toastShow('y', fn);
-  assert.equal(t.S.toasts.at(-1).of, 'T-0040', 'from an Undo worked out when it runs');
+  assert.equal(t.D.ops.undoable().at(-1).of, 'T-0040', 'from an Undo worked out when it runs');
   // a field on T-0040 whose edit's Undo is about T-0041 is not stamped with T-0040
   t.I.select('T-0040');
   t.I.CH.p(fieldOf('T-0040', 'f-p', 'high', {}, { tagName: 'SELECT' }));
-  assert.equal(t.S.toasts.at(-1).of, 'T-0040');
+  assert.equal(t.D.ops.undoable().at(-1).of, 'T-0040');
   t.I.select('P-0001');
   t.I.CH.pf(fieldOf('P-0001', 'pf-title', 'Chief buyer', { 'data-f': 'title' }));
-  assert.equal(t.S.toasts.at(-1).of, 'P-0001', 'a Person\'s');
+  assert.equal(t.D.ops.undoable().at(-1).of, 'P-0001', 'a Person\'s');
 });
 
 test('the toasts of sub-task and Prep estimate edits name the Item', async () => {
