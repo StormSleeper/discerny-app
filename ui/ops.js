@@ -371,17 +371,38 @@ function logNamed(M, st, f, was, today) {
   var old = { meta: was }, names = ITEM_PEOPLE.reduce(function (a, k) { return a.concat(namesIn(f.it, k).filter(function (n) { return namesIn(old, k).indexOf(n) < 0; })); }, []);
   union(names, []).forEach(function (n) { logEvents(M, st, linkedEvents(creditByName(M.people.people, n), f.it.id, today)); });
 }
+// Sets an Item's meta from patch, '' taking a key off, and gives what it was before
+function setMeta(it, patch) {
+  var was = Object.assign({}, it.meta);
+  Object.keys(patch).forEach(function (k) { var v = patch[k] == null ? '' : String(patch[k]).replace(/[{}]/g, '').trim(); if (v === '') delete it.meta[k]; else it.meta[k] = v; });
+  return was;
+}
 var OPS = {
-  meta: function (id, patch) {
+  // With st, the lines it logs are kept there for unmeta to take back
+  meta: function (id, patch, st) {
     var named = ITEM_PEOPLE.some(function (k) { return patch[k] !== undefined; }), day = named ? D.model.todayStr() : '';
     return op('Edit ' + id, named ? recKeys(id).concat(LOG_KEYS) : recKeys(id), function (M) {
       var f = D.model.fEntry(M, id);
+      if (st) st.logged = [];
       if (!f) return;
-      var was = Object.assign({}, f.it.meta);
-      Object.keys(patch).forEach(function (k) { var v = patch[k] == null ? '' : String(patch[k]).replace(/[{}]/g, '').trim(); if (v === '') delete f.it.meta[k]; else f.it.meta[k] = v; });
+      var was = setMeta(f.it, patch);
       // Whoever the User takes off keeps their events
-      if (named) logNamed(M, null, f, was, day);
+      if (named) logNamed(M, st || null, f, was, day);
     });
+  },
+  // The undo of meta with st: puts back patch, the values from before, and takes back what that logged
+  unmeta: function (id, patch, st) {
+    return op('Edit ' + id, recKeys(id).concat(LOG_KEYS), function (M) {
+      var f = D.model.fEntry(M, id);
+      logBack(M, st);
+      if (!f) return;
+      var was = setMeta(f.it, patch);
+      if (f.k === 'inbox') logNamed(M, null, f, was, '');
+    });
+  },
+  // Several jobs as one, for an edit that is one to the User, and so one Undo
+  each: function (jobs) {
+    return op(jobs[0].label, jobs.reduce(function (a, j) { return union(a, j.keys); }, []), function (M) { jobs.forEach(function (j) { j.fn(M); }); });
   },
   // A Person added to raised-by or people-involved, by name. Given st, this is the User adding them; without it, the undo of taking them
   // off, which logs nothing.
@@ -564,10 +585,10 @@ var OPS = {
     return op('Sub-task on ' + id, D.model.ANY, function (M) { var f = D.model.fItem(M, id); if (!f) return; var s = findSub(f.it, idx, text); if (s) s.x = !!x; });
   },
   removeSub: function (id, idx, text) {
-    return op('Remove sub-task', D.model.ANY, function (M) { var f = D.model.fItem(M, id); if (!f) return; var s = findSub(f.it, idx, text); if (s) f.it.subs.splice(f.it.subs.indexOf(s), 1); });
+    return op('Remove sub-task from ' + id, D.model.ANY, function (M) { var f = D.model.fItem(M, id); if (!f) return; var s = findSub(f.it, idx, text); if (s) f.it.subs.splice(f.it.subs.indexOf(s), 1); });
   },
   insertSub: function (id, idx, sub) {
-    return op('Restore sub-task', D.model.ANY, function (M) {
+    return op('Restore sub-task on ' + id, D.model.ANY, function (M) {
       var f = D.model.fItem(M, id);
       if (!f) return;
       var it = f.it, subs = getSub(it, 'sub');
@@ -1066,20 +1087,36 @@ var OPS = {
     return op('Edit note for the agent', ['asks'], function (M) { var A = M.asks, k = A.lines.indexOf(remapLine(oldLine)); if (k >= 0) { A.lines[k] = remapLine(newLine); askRefresh(A); } });
   },
   /* people */
-  patchPerson: function (name, patch, date) {
+  // With st, what it changed is kept there for unpatchPerson: the values from before, the history lines it added and the checked date
+  patchPerson: function (name, patch, date, st) {
     return op('Edit ' + name, ['people'], function (M) {
       var p = M.people.people.filter(function (x) { return x.name === name; })[0];
+      if (st) { st.was = {}; st.hist = []; st.chk = undefined; st.date = date; }
       if (!p) return;
       var touched = false;
       Object.keys(patch).forEach(function (k) {
         var nv = patch[k] == null ? '' : String(patch[k]).replace(/[;{}]/g, ' ').trim();
-        if (k === 'group') { p.grp = nv || 'Other'; return; }
+        if (k === 'group') { if (st) st.was.group = p.grp; p.grp = nv || 'Other'; return; }
         var old = p.meta[k] || '';
         if (nv === old) return;
+        if (st) st.was[k] = old;
         if (nv === '') delete p.meta[k]; else p.meta[k] = nv;
-        if (PFIELDS.indexOf(k) >= 0) { touched = true; if (old && nv) addHistory(p, date, k, old, nv); }
+        if (PFIELDS.indexOf(k) >= 0) { touched = true; if (old && nv) { addHistory(p, date, k, old, nv); if (st) st.hist.push(histSub(date, k, old, nv)); } }
       });
-      if (touched && patch['checked-date'] === undefined) p.meta['checked-date'] = date;
+      if (touched && patch['checked-date'] === undefined) { if (st) st.chk = p.meta['checked-date'] || ''; p.meta['checked-date'] = date; }
+    });
+  },
+  // The undo of patchPerson with st: the fields it changed back as they were, the history lines it added gone, and the checked date as
+  // it was, unless something since has set another. A group change goes back to idx in the group, and a heading it made, that now has
+  // nobody under it, goes: groups are the headings there were before.
+  unpatchPerson: function (name, st, idx, groups) {
+    return op('Edit ' + name, ['people'], function (M) {
+      var m = M.people, p = m.people.filter(function (x) { return x.name === name; })[0];
+      if (!p || !st.was) return;
+      Object.keys(st.was).forEach(function (k) { if (k === 'group') p.grp = st.was.group; else if (st.was[k]) p.meta[k] = st.was[k]; else delete p.meta[k]; });
+      st.hist.forEach(function (h) { var k = p.subs.map(function (b) { return sameHist(b, h); }).lastIndexOf(true); if (k >= 0) p.subs.splice(k, 1); });
+      if (st.chk !== undefined && p.meta['checked-date'] === st.date) { if (st.chk) p.meta['checked-date'] = st.chk; else delete p.meta['checked-date']; }
+      if (st.was.group !== undefined) placeBack(m, m.people, p, idx, groups, 'Other');
     });
   },
   addPerson: function (name, grp) {
@@ -1177,6 +1214,13 @@ var OPS = {
     return op('Assign IDs', ['people', 'projects', 'systems'], function (M) { ensurePIds(M.people); ensureEIds(M.projects, 'PRJ'); ensureEIds(M.systems, 'SYS'); });
   }
 };
+// The undo of a move to another group: x goes back to idx in list, and a heading the move made, with nobody under it now, goes. groups
+// are the headings there were before; dflt the group of a line under none.
+function placeBack(m, list, x, idx, groups, dflt) {
+  list.splice(list.indexOf(x), 1);
+  list.splice(Math.min(idx, list.length), 0, x);
+  m.gorder = (m.gorder || []).filter(function (g) { return groups.indexOf(g) >= 0 || list.some(function (y) { return (y.grp || dflt) === g; }) || (m.gtext[g] || []).length; });
+}
 function needsIds(m) {
   return m.people.people.some(function (p) { return !/^P-\d+$/.test(p.meta.id || ''); }) ||
     m.projects.ents.some(function (e) { return !/^PRJ-\d+$/.test(e.meta.id || ''); }) ||
@@ -1184,15 +1228,21 @@ function needsIds(m) {
 }
 
 /* ===================== extra operations used by the panel ===================== */
-OPS.entGroup = function (kind, id, grp) {
-  return op('Group of ' + id, [D.model.EDEF[kind].key], function (M) { var e = D.model.entIn(M, kind, id); if (e) e.grp = grp; });
+// With idx and groups, the undo of a move: see placeBack
+OPS.entGroup = function (kind, id, grp, idx, groups) {
+  return op('Group of ' + id, [D.model.EDEF[kind].key], function (M) {
+    var m = M[D.model.EDEF[kind].key], e = D.model.entIn(M, kind, id);
+    if (!e) return;
+    e.grp = grp;
+    if (groups) placeBack(m, m.ents, e, idx, groups, '');
+  });
 };
 OPS.newPrjOnTask = function (id, name, out) {
   var wants = {};
   return op('New project on ' + id, ['projects'].concat(recKeys(id)), function (M) {
-    var pid = ensureProject(M.projects, name, wants), f = D.model.fEntry(M, id);
-    if (f) { var ps = prjOf(f.it).map(D.model.rid); if (ps.indexOf(pid) < 0) ps.push(pid); f.it.meta.projects = ps.join(', '); }
-    if (out) out.id = pid;
+    var had = M.projects.ents.length, pid = ensureProject(M.projects, name, wants), f = D.model.fEntry(M, id), added = false;
+    if (f) { var ps = prjOf(f.it).map(D.model.rid); if (ps.indexOf(pid) < 0) { ps.push(pid); added = true; } f.it.meta.projects = ps.join(', '); }
+    if (out) { out.id = pid; out.made = M.projects.ents.length > had; out.added = added; }
   });
 };
 OPS.restoreEnt = function (kind, snap) {
@@ -1319,10 +1369,13 @@ function applyAliasNews() {
 
 /* ===================== toasts and undo ===================== */
 var toastSeq = 0, undoFns = {};
+// The record an Undo puts back: one given with owns, or the first ID in its op's label. Ctrl Z in a select or date of that record runs it.
+function owns(undo, id) { undo.of = id; return undo; }
+function ownerOf(undo) { var m = undo && !undo.of && typeof undo.label === 'string' ? undo.label.match(/\b[A-Z]{1,4}-\d{4,}\b/) : null; return undo ? undo.of || (m ? m[0] : null) : null; }
 function toastShow(text, undo) {
-  var id = ++toastSeq;
-  if (undo) undoFns[id] = undo;
-  S.toasts = S.toasts.concat([{ id: id, text: text, undo: !!undo }]).slice(-3);
+  var id = ++toastSeq, x = { id: id, text: text, undo: !!undo };
+  if (undo) { undoFns[id] = undo; if (ownerOf(undo)) x.of = ownerOf(undo); }
+  S.toasts = S.toasts.concat([x]).slice(-3);
   setTimeout(function () { toastDrop(id); }, undo ? 9000 : 5000);
   D.files.fire('redraw');
   return id;
@@ -1339,6 +1392,17 @@ function toastUndo(id) {
   if (!u) return;
   var job = typeof u === 'function' ? u() : u;
   if (job) commit(job, { toast: 'Undone.' });
+}
+// Toast newer is for an edit that goes on from toast older's: its Undo goes back to before them both, by newer's Undo and then older's,
+// so whatever either changed goes back; and older goes
+function toastJoin(older, newer) {
+  var a = undoFns[newer], b = undoFns[older];
+  if (!a || !b || older === newer) return;
+  undoFns[newer] = owns(function () {
+    var jobs = [a, b].map(function (u) { return typeof u === 'function' ? u() : u; }).filter(Boolean);
+    return jobs.length > 1 ? OPS.each(jobs) : jobs[0];
+  }, ownerOf(a));
+  toastDrop(older);
 }
 function undoLast() {
   for (var i = S.toasts.length - 1; i >= 0; i--) if (S.toasts[i].undo) { toastUndo(S.toasts[i].id); return true; }
@@ -1465,9 +1529,12 @@ function setItemDue(id, date, time) {
   if (!i) return;
   if (date && !realDay(date)) return;
   if (date && parseInt(date, 10) < 1990) return;
-  var p = duePatch(date ? date + (time ? ' ' + time : '') : '');
-  if (date && i.meta.type !== 'fyi') p.urgency = D.model.urgFor(date);
-  patch(id, p);
+  var due = date ? date + (time ? ' ' + time : '') : '', p = duePatch(due), was = duePatch(dueOf(i.meta));
+  if (date && i.meta.type !== 'fyi') { p.urgency = D.model.urgFor(date); was.urgency = i.meta.urgency || ''; }
+  // nothing to change (a clear of a due date it doesn't have, or the one it has again) writes nothing and says nothing, even where the
+  // urgency the date would give isn't the one set by hand
+  if (p['due-date'] === was['due-date'] && p['due-time'] === was['due-time']) return;
+  patch(id, p, due ? id + ' is now due ' + D.model.fmtDT(due) + '.' : 'Cleared the due date on ' + id + '.', OPS.meta(id, was));
 }
 function saveComment(id, k) {
   var c = D.model.commentAt(id, k), text = cleanText(S.cmtEditText);
@@ -1507,8 +1574,9 @@ function prepEstimate(id, value) {
   if (!i) return;
   var est = i.meta['prep-estimate-duration'] || '', booked = i.meta['prep-booked-duration'] || '';
   if (value === est) return;
-  if (value) { patch(id, booked ? { 'prep-estimate-duration': value } : { 'prep-estimate-duration': value, 'prep-booked-duration': 'PT0M' }); return; }
-  patch(id, { 'prep-estimate-duration': '', 'prep-booked-duration': '' }, 'Cleared the Prep estimate on ' + id + '.', OPS.meta(id, { 'prep-estimate-duration': est, 'prep-booked-duration': booked }));
+  var was = OPS.meta(id, { 'prep-estimate-duration': est, 'prep-booked-duration': booked });
+  if (value) { patch(id, booked ? { 'prep-estimate-duration': value } : { 'prep-estimate-duration': value, 'prep-booked-duration': 'PT0M' }, id + ' now has a Prep estimate of ' + (D.model.durWords(value) || value) + '.', was); return; }
+  patch(id, { 'prep-estimate-duration': '', 'prep-booked-duration': '' }, 'Cleared the Prep estimate on ' + id + '.', was);
 }
 function prepNo(evId) {
   var ev = D.model.event(evId);
@@ -1521,7 +1589,7 @@ D.ops = {
   op: op, LOG_KEYS: LOG_KEYS, ignorable: ignorable, dismissLine: dismissLine, OPS: OPS,
   commit: commit,
   applyLoaded: applyLoaded,
-  toastShow: toastShow, toastDrop: toastDrop, toastUndo: toastUndo, undoLast: undoLast,
+  toastShow: toastShow, owns: owns, toastDrop: toastDrop, toastUndo: toastUndo, toastJoin: toastJoin, undoLast: undoLast,
   patch: patch, snoozeItem: snoozeItem, relYes: relYes, involvedYes: involvedYes, changeNo: changeNo, emailYes: emailYes, prioYes: prioYes,
   promotePerson: promotePerson, demotePerson: demotePerson, undoChange: undoChange, markDoneAck: markDoneAck, ackMeetings: ackMeetings, deleteEvent: deleteEvent,
   personAdd: personAdd, chase: chase, gotIt: gotIt, acknowledge: acknowledge, makeTask: makeTask,

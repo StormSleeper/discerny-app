@@ -41,6 +41,7 @@ What's changed in Discerny, newest first. Each line is one build. A dated sectio
 - After an act or its Undo, the keyboard focus now stays where you can see it and use it: a toast no longer hides it in a narrow window, the toast's Undo button puts it back as Ctrl Z does, Acknowledge all leaves J and K on the row before the Meeting cards, and a Snooze by keyboard keeps it on a row, with Escape closing the Snooze choices and the choices wrapping in a narrow window.
 - Opening a Task or Meeting that isn't on the View, by a link or otherwise, leaves the keyboard cursor on your row, so closing the panel or deleting the item brings you back to where you were.
 - A very long word or web address in a page's title, or in the line under it, now wraps instead of running past the edge of a narrow window.
+- Every change made in a page's Edit details or in the Side panel's fields now shows a toast with Undo, and Ctrl Z puts it back, unless you're typing in a field, where Ctrl Z undoes your typing first.
 
 ## 0.4.0.11 (2026-11-04)
 

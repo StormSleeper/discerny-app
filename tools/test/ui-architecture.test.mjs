@@ -925,12 +925,12 @@ async function opened(options) {
 test('ops offers its interface on D.ops, and keeps the rest private', () => {
   const { D, O } = loadOps();
   assert.deepEqual(Object.keys(D), ['core', 'files', 'model', 'ops']);
-  for (const n of ['OPS', 'op', 'LOG_KEYS', 'commit', 'patch', 'loadAll', 'applyLoaded', 'ignorable', 'dismissLine', 'toastShow', 'toastDrop', 'toastUndo', 'undoLast', 'relYes', 'changeNo', 'emailYes', 'prioYes', 'promotePerson', 'demotePerson', 'undoChange', 'markDoneAck', 'personAdd', 'snoozeItem', 'chase', 'gotIt', 'acknowledge', 'makeTask', 'setItemDue', 'saveComment', 'ackMeetings', 'deleteEvent', 'prepRequired', 'prepNo', 'prepEstimate']) {
+  for (const n of ['OPS', 'op', 'LOG_KEYS', 'commit', 'patch', 'loadAll', 'applyLoaded', 'ignorable', 'dismissLine', 'toastShow', 'toastDrop', 'toastUndo', 'toastJoin', 'undoLast', 'relYes', 'changeNo', 'emailYes', 'prioYes', 'promotePerson', 'demotePerson', 'undoChange', 'markDoneAck', 'personAdd', 'snoozeItem', 'chase', 'gotIt', 'acknowledge', 'makeTask', 'setItemDue', 'saveComment', 'ackMeetings', 'deleteEvent', 'prepRequired', 'prepNo', 'prepEstimate']) {
     assert.ok(n in O, n);
     assert.notEqual(O[n], undefined, n);
   }
   for (const n of ['persist', 'runJob', 'readStable', 'looksWrong', 'countOf', 'sleep', 'BASE', 'PARSE', 'serKey', 'sigs', 'parseFeeds', 'applyAliasNews', 'pairOf', 'putRel', 'unputRel', 'duePatch', 'noteAlias', 'undoFns', 'toggleDone', 'accept', 'dismiss', 'mergeItems', 'deleteTask', 'addQuick', 'addCommentFrom']) assert.equal(n in O, false, n);
-  for (const n of ['entGroup', 'newPrjOnTask', 'restoreEnt', 'meta', 'complete', 'ensureIds']) assert.equal(typeof O.OPS[n], 'function', n);
+  for (const n of ['entGroup', 'newPrjOnTask', 'restoreEnt', 'meta', 'unmeta', 'each', 'unpatchPerson', 'complete', 'ensureIds']) assert.equal(typeof O.OPS[n], 'function', n);
 });
 
 test('ops installs toast, runJob and afterJob, and only once', () => {
@@ -2715,7 +2715,7 @@ test('input offers what start-up and the steps use on D.input, and keeps the res
   const { D, I } = loadInput();
   assert.deepEqual(Object.keys(D), ['core', 'files', 'model', 'ops', 'links', 'views', 'render', 'input']);
   for (const n of ['ACT', 'CH', 'IN', 'SUB']) assert.equal(typeof I[n], 'object', n);
-  for (const n of ['onKey', 'land', 'openFolder', 'go', 'goAny', 'select', 'closePanel', 'toggleDone', 'accept', 'dismiss', 'mergeItems', 'deleteTask', 'addQuick', 'addCommentFrom', 'addLink']) assert.equal(typeof I[n], 'function', n);
+  for (const n of ['onKey', 'onBeforeInput', 'onFocusOut', 'land', 'openFolder', 'go', 'goAny', 'select', 'closePanel', 'toggleDone', 'accept', 'dismiss', 'mergeItems', 'deleteTask', 'addQuick', 'addCommentFrom', 'addLink']) assert.equal(typeof I[n], 'function', n);
   for (const n of ['KD', 'GO_KEYS', 'rowIds', 'neighbour', 'moveCursor', 'targetId', 'did', 'dvv', 'poll', 'regainAccess', 'retrySave', 'setWb', 'openState', 'openLink', 'copyText', 'addPrjFrom', 'addTagFrom', 'pickFolder', 'changeFolder', 'regrant', 'startTimers', 'loadFolderSugs']) assert.equal(n in I, false, n);
 });
 
@@ -3868,14 +3868,16 @@ test('Ctrl+Z in an empty Relationship or System search is the app\'s Undo, and i
   I.select('T-0001', { tab: 'links' });
   const n = () => D.model.relsOf('T-0001').length, field = (id, value) => ({ tagName: 'INPUT', type: 'text', id, value, closest: () => null, getAttribute: () => null });
   const rm = () => I.ACT['rel-del'](elWith({ 'data-v': D.model.relsOf('T-0001')[0].raw }, { closest: (s) => (s === '[data-k="sec-linked"]' || s === '.panel' ? {} : null) }));
-  const undo = (id, value) => { const ev = keyOn('z', field(id, value), { ctrlKey: true }); I.onKey(ev); return [n(), ev.defaultPrevented]; };
+  // a field typed in since it got the focus; one that wasn't is the app's Undo anyway
+  const typed = (el) => { const v = el.value; el.value = v.slice(0, -1); I.onBeforeInput({ target: el, inputType: 'insertText', preventDefault() {} }); el.value = v; return el; };
+  const undo = (id, value) => { const ev = keyOn('z', typed(field(id, value)), { ctrlKey: true }); I.onKey(ev); return [n(), ev.defaultPrevented]; };
   rm();
   assert.deepEqual(undo('f-linkq', 'sup'), [1, false], 'with text, the field\'s own');
   assert.deepEqual(undo('f-linkq', ''), [2, true]);
   rm();
   assert.deepEqual(undo('f-sys', ''), [2, true]);
   rm();
-  assert.deepEqual(undo('f-sub', ''), [1, false], 'another field\'s own');
+  assert.deepEqual(undo('f-sub', 'a'), [1, false], 'another field\'s own');
 });
 
 test('what a delete, an acknowledge or a removal puts the focus on is scrolled into view at the next draw', () => {
@@ -5212,7 +5214,7 @@ test('start-up adds to nothing on D, measures first and sets its listeners', asy
   const { D, S, listeners } = await startUp({ protocol: 'file:' });
   assert.deepEqual(Object.keys(D), ['core', 'files', 'model', 'ops', 'links', 'views', 'render', 'input']);
   assert.equal(S.width, 1600);
-  assert.deepEqual([...listeners].sort(), ['beforeunload', 'change', 'click', 'hashchange', 'input', 'keydown', 'resize', 'scroll', 'submit']);
+  assert.deepEqual([...listeners].sort(), ['beforeinput', 'beforeunload', 'change', 'click', 'focusout', 'hashchange', 'input', 'keydown', 'resize', 'scroll', 'submit']);
 });
 
 test('the first gate: a served page opens the folder, with no picker or permission', async () => {
@@ -5734,4 +5736,530 @@ test('after the Feeds Migration, the page dismisses and accepts a waiting Propos
   assert.match(t.folder['RELATIONSHIPS.md'], /T-0001 ~ T-0002 \{kind: related\}/);
   assert.doesNotMatch(t.folder['INBOX.md'], /T-0005|T-0006|Relate/);
   for (const [f, text] of Object.entries(t.folder)) assert.doesNotMatch(text, /source|watermark|checked-through/i, f);
+});
+
+// ---------------------------------------------------------------- undoing an edit in the Side panel
+
+const EDITED = {
+  'TASKS.md': '# Tasks\n\n<!-- next-id: 42 -->\n- [ ] T-0040 Book the audit {type: task; raised-by: Ann Example; projects: PRJ-0001; tags: audit; urgency: this week; priority: medium; received-datetime: 2026-01-01 09:00}\n  - description: Old words\n  - [ ] First step\n- [ ] T-0041 Wait for parts {type: task; waiting-on: Bo Example; status: waiting}\n',
+  'PEOPLE.md': '# People\n\n<!-- next-id: 4 -->\n\n## Us\n- Ann Example {id: P-0001; company: Example Ltd; title: Buyer; checked-date: 2026-01-01}\n- Bo Example {id: P-0002}\n- Cy Example {id: P-0003}\n',
+  'PROJECTS.md': '# Projects\n\n<!-- next-id: 3 -->\n\n## Ours\n- Widgets {id: PRJ-0001; type: project; status: active}\n- Audit {id: PRJ-0002; type: project; status: active}\n',
+  'SYSTEMS.md': '# Systems\n\n<!-- next-id: 3 -->\n\n## Business systems\n- Ledger {id: SYS-0001; type: platform; owner: Ann Example; status: live}\n- Payroll {id: SYS-0002; type: application; status: live}\n',
+  'CALENDAR.md': '# Calendar\n\n- EV-0001 Supplier review {kind: meeting; start-datetime: 2027-03-02 10:00; end-datetime: 2027-03-02 11:00; status: scheduled}\n',
+};
+// input over every concern before it, on an in-memory folder that its saves are written to
+async function inputOpened() {
+  const t = loadInput({ rows: [] }), folder = { ...STARTER, ...EDITED };
+  const notThere = () => { const e = new Error('not there'); e.name = 'NotFoundError'; return e; };
+  t.D.files.useFolder({
+    name: 'folder',
+    getFileHandle: async (n, o) => {
+      if (!(n in folder) && !(o && o.create)) throw notThere();
+      return { getFile: async () => ({ lastModified: 0, text: async () => folder[n] || '' }), createWritable: async () => ({ write: async (x) => { folder[n] = x; }, close: async () => {}, abort: async () => {} }) };
+    },
+    getDirectoryHandle: async () => { throw notThere(); },
+  });
+  t.D.ops.applyLoaded(await t.D.ops.loadAll());
+  return Object.assign(t, { folder, Q: t.D.files.Q });
+}
+// a field in the Side panel, as the handlers and onKey read one
+const fieldOf = (id, elId, value, attrs = {}, more = {}) => elWith({ 'data-id': id, ...attrs }, { id: elId, value, tagName: 'INPUT', type: 'text', validity: { badInput: false }, ...more });
+const zIn = (t, target) => { const ev = keyOn('z', target, { ctrlKey: true }); t.I.onKey(ev); return ev; };
+const undoable = (t, what) => { const x = t.S.toasts.at(-1); assert.ok(x && x.undo, what + ' shows a toast with an Undo'); return x; };
+
+test('picking a Parent for a Project shows a toast with an Undo, and Ctrl Z in the field puts PROJECTS.md back', async () => {
+  const t = await inputOpened(), before = t.folder['PROJECTS.md'];
+  t.I.select('PRJ-0002');
+  const el = fieldOf('PRJ-0002', 'ef-parent', 'PRJ-0001', {}, { tagName: 'SELECT', type: 'select-one' });
+  t.document.activeElement = el;
+  t.I.CH['e-parent'](el);
+  assert.match(undoable(t, 'the Parent').text, /PRJ-0002/);
+  await drained(t);
+  assert.match(t.folder['PROJECTS.md'], /Audit \{id: PRJ-0002;[^}]*parent: PRJ-0001/);
+  assert.equal(zIn(t, el).defaultPrevented, true, 'Ctrl Z in the select is the page\'s Undo');
+  await drained(t);
+  assert.equal(t.folder['PROJECTS.md'], before);
+  assert.equal(t.S.toasts.at(-1).text, 'Undone.');
+});
+
+test('renaming a System shows a toast with an Undo, and Ctrl Z puts SYSTEMS.md back', async () => {
+  const t = await inputOpened(), before = t.folder['SYSTEMS.md'];
+  t.I.select('SYS-0001');
+  t.I.CH['e-name'](fieldOf('SYS-0001', 'ef-name', 'General ledger'));
+  undoable(t, 'the name');
+  await drained(t);
+  assert.match(t.folder['SYSTEMS.md'], /- General ledger \{id: SYS-0001/);
+  assert.equal(zIn(t).defaultPrevented, true);
+  await drained(t);
+  assert.equal(t.folder['SYSTEMS.md'], before);
+});
+
+test('setting a due date in the Side panel shows a toast with an Undo, and Ctrl Z in the date field puts TASKS.md back', async () => {
+  const t = await inputOpened(), before = t.folder['TASKS.md'];
+  t.I.select('T-0040');
+  const el = fieldOf('T-0040', 'f-due', '2027-03-01', {}, { type: 'date' });
+  t.document.activeElement = el;
+  t.I.CH.due(el);
+  assert.match(undoable(t, 'the due date').text, /T-0040/);
+  assert.deepEqual(t.focused, [], 'the toast leaves the focus in the field');
+  await drained(t);
+  assert.match(t.folder['TASKS.md'], /T-0040 [^\n]*due-date: 2027-03-01/);
+  assert.equal(zIn(t, el).defaultPrevented, true);
+  await drained(t);
+  assert.equal(t.folder['TASKS.md'], before);
+  assert.ok(t.D.model.forced.has('f-due'), 'the focused field shows the date put back');
+});
+
+test('a field changed step by step while it keeps the focus gives one Undo, back to where it started', async () => {
+  const t = await inputOpened(), before = t.folder['TASKS.md'];
+  t.I.select('T-0040');
+  let left = null;
+  const el = fieldOf('T-0040', 'f-p', 'low', {}, { tagName: 'SELECT', type: 'select-one', addEventListener: (n, fn) => { if (n === 'blur') left = fn; } });
+  t.document.activeElement = el;
+  t.I.CH.p(el);
+  el.value = 'high';
+  t.I.CH.p(el);
+  assert.equal(t.S.toasts.filter(x => x.undo).length, 1, 'one Undo for the arrow keys through the list');
+  await drained(t);
+  zIn(t, el);
+  await drained(t);
+  assert.equal(t.folder['TASKS.md'], before);
+  // once the User has left the field, the next change is an edit of its own
+  t.I.CH.p(el);
+  left();
+  el.value = 'medium';
+  t.I.CH.p(el);
+  assert.equal(t.S.toasts.filter(x => x.undo).length, 2);
+});
+
+test('two tags added one after the other are two edits, each with its Undo', async () => {
+  const t = await inputOpened();
+  t.I.select('T-0040');
+  const el = fieldOf('T-0040', 'f-tag', 'finance', { 'data-kd': 'tag' });
+  el.closest = () => el;
+  t.document.activeElement = el;
+  t.I.onKey(keyOn('Enter', el));
+  el.value = 'yearly';
+  t.I.onKey(keyOn('Enter', el));
+  assert.equal(t.S.toasts.filter(x => x.undo).length, 2);
+});
+
+test('Ctrl Z in a text field the User is typing in is the field\'s own', async () => {
+  const t = await inputOpened();
+  t.I.select('SYS-0001');
+  t.I.CH['e-grp'](fieldOf('SYS-0001', 'ef-grp', 'Core'));
+  undoable(t, 'the group');
+  const typing = fieldOf('SYS-0001', 'ef-owner', 'Bo Exa');
+  t.document.activeElement = typing;
+  t.I.onBeforeInput({ target: typing, inputType: 'insertText', preventDefault() {} });
+  typing.value += 'm';
+  assert.equal(zIn(t, typing).defaultPrevented, false);
+  assert.equal(t.D.model.entById('SYS-0001').grp, 'Core');
+  // a title saved with Enter keeps the focus, and Ctrl Z there, before any more typing, undoes it
+  t.I.select('T-0040');
+  const title = fieldOf('T-0040', 'f-title', 'Book the yearly audit', {}, { tagName: 'TEXTAREA', type: 'textarea' });
+  t.document.activeElement = title;
+  t.I.CH.title(title);
+  assert.equal(zIn(t, title).defaultPrevented, true);
+  assert.equal(t.D.model.item('T-0040').title, 'Book the audit');
+});
+
+// Every field of the Side panel and Edit details, each on a fresh folder: what it does, then Ctrl Z
+const PANEL_EDITS = [
+  ['T-0040', 'title', (t) => t.I.CH.title(fieldOf('T-0040', 'f-title', 'Book the yearly audit'))],
+  ['T-0040', 'status', (t) => t.I.ACT.status(elWith({ 'data-id': 'T-0040', 'data-v': 'in progress' }))],
+  ['T-0040', 'due date', (t) => t.I.CH.due(fieldOf('T-0040', 'f-due', '2027-03-01', {}, { type: 'date' }))],
+  ['T-0040', 'due time', (t) => t.I.CH['due-time'](fieldOf('T-0040', 'f-time', '09:30', {}, { type: 'time' }))],
+  ['T-0040', 'urgency', (t) => t.I.CH.urg(fieldOf('T-0040', 'f-urg', 'later', {}, { tagName: 'SELECT' }))],
+  ['T-0040', 'priority', (t) => t.I.CH.p(fieldOf('T-0040', 'f-p', 'high', {}, { tagName: 'SELECT' }))],
+  ['T-0040', 'type', (t) => t.I.CH.ty(fieldOf('T-0040', 'f-ty', 'fyi', {}, { tagName: 'SELECT' }))],
+  ['T-0040', 'Prep estimate', (t) => t.I.CH['prep-est'](fieldOf('T-0040', 'f-prep', 'PT1H', {}, { tagName: 'SELECT' }))],
+  ['T-0041', 'waiting on', (t) => t.I.CH['waiting-on'](fieldOf('T-0041', 'f-waiting-on', 'Cy Example'))],
+  ['T-0040', 'raised by', (t) => t.I.CH.name(fieldOf('T-0040', 'f-raised-by', 'Bo Example', { 'data-f': 'raised-by' }))],
+  ['T-0040', 'people involved, two at once', (t) => t.I.CH.name(fieldOf('T-0040', 'f-people-involved', 'Bo Example, Cy Example', { 'data-f': 'people-involved' }))],
+  ['T-0040', 'a Project', (t) => { const el = fieldOf('T-0040', 'f-prj', 'Audit', { 'data-kd': 'prj' }); el.closest = () => el; t.I.onKey(keyOn('Enter', el)); }],
+  ['T-0040', 'a new Project', (t) => { const el = fieldOf('T-0040', 'f-prj', 'Brand new', { 'data-kd': 'prj' }); el.closest = () => el; t.I.onKey(keyOn('Enter', el)); }, ['PROJECTS.md']],
+  ['T-0040', 'a System', (t) => t.I.ACT['sys-add'](elWith({ 'data-v': 'SYS-0001' }))],
+  ['T-0040', 'a tag', (t) => { const el = fieldOf('T-0040', 'f-tag', 'finance', { 'data-kd': 'tag' }); el.closest = () => el; t.I.onKey(keyOn('Enter', el)); }],
+  ['T-0040', 'a tag taken off', (t) => t.I.ACT['tag-del'](elWith({ 'data-id': 'T-0040', 'data-v': 'audit' }))],
+  ['T-0040', 'assigned', (t) => t.I.CH.asg(fieldOf('T-0040', 'f-asg', '2026-02-03T10:15', {}, { type: 'datetime-local' }))],
+  ['T-0040', 'a sub-task ticked', (t) => t.I.CH.sub(fieldOf('T-0040', 'sub-0', '', { 'data-i': '0' }, { type: 'checkbox', checked: true }))],
+  ['T-0040', 'a sub-task added', (t) => { const el = fieldOf('T-0040', 'f-sub', 'Second step', { 'data-kd': 'sub' }); el.closest = () => el; t.I.onKey(keyOn('Enter', el)); }],
+  ['T-0040', 'a sub-task removed', (t) => t.I.ACT['sub-del'](elWith({ 'data-id': 'T-0040', 'data-i': '0' }))],
+  ['T-0040', 'the description', (t) => t.I.CH.desc(fieldOf('T-0040', 'f-desc', 'New words', {}, { tagName: 'TEXTAREA' }))],
+  ['EV-0001', 'people involved on an Event', (t) => t.I.CH.name(fieldOf('EV-0001', 'f-people-involved', 'Bo Example', { 'data-f': 'people-involved' }))],
+  ['EV-0001', 'a Project on an Event', (t) => { const el = fieldOf('EV-0001', 'f-prj', 'Audit', { 'data-kd': 'prj' }); el.closest = () => el; t.I.onKey(keyOn('Enter', el)); }],
+  ['EV-0001', 'an Event\'s description', (t) => t.I.CH.desc(fieldOf('EV-0001', 'f-desc', 'Agenda', {}, { tagName: 'TEXTAREA' }))],
+  ...[['company', 'Other Ltd'], ['company', ''], ['department', 'Buying'], ['title', 'Head buyer'], ['manager', 'Bo Example'], ['group', 'Them']].map(([k, v]) =>
+    ['P-0001', 'a Person\'s ' + k + (v ? '' : ' cleared'), (t) => t.I.CH.pf(fieldOf('P-0001', 'pf-' + k, v, { 'data-f': k }))]),
+  ['P-0001', 'external', (t) => t.I.CH['p-ext'](fieldOf('P-0001', 'pf-ext', '', {}, { type: 'checkbox', checked: true }))],
+  ['P-0001', 'left', (t) => t.I.ACT['p-st'](elWith({ 'data-id': 'P-0001', 'data-v': 'left' }))],
+  ['P-0001', 'checked today', (t) => t.I.ACT['check-person'](elWith({ 'data-id': 'P-0001' }))],
+  ['P-0001', 'a Person\'s description', (t) => t.I.CH.desc(fieldOf('P-0001', 'f-desc', 'Buys things', {}, { tagName: 'TEXTAREA' }))],
+  ...['PRJ-0002', 'SYS-0001'].flatMap(id => [
+    [id, 'the name of ' + id, (t) => t.I.CH['e-name'](fieldOf(id, 'ef-name', 'Renamed'))],
+    [id, 'the type of ' + id, (t) => t.I.CH['e-type'](fieldOf(id, 'ef-type', 'pod', {}, { tagName: 'SELECT' }))],
+    [id, 'the status of ' + id, (t) => t.I.CH['e-st'](fieldOf(id, 'ef-st', '', {}, { tagName: 'SELECT' }))],
+    [id, 'the parent of ' + id, (t) => t.I.CH['e-parent'](fieldOf(id, 'ef-parent', id === 'PRJ-0002' ? 'PRJ-0001' : 'SYS-0002', {}, { tagName: 'SELECT' }))],
+    [id, 'the group of ' + id, (t) => t.I.CH['e-grp'](fieldOf(id, 'ef-grp', 'Elsewhere'))],
+    [id, 'a URL on ' + id, (t) => { t.S.linkUrl = 'example.com/x'; t.I.ACT['e-link-add'](elWith({ 'data-id': id })); }],
+    [id, 'the description of ' + id, (t) => t.I.CH.desc(fieldOf(id, 'f-desc', 'What it is', {}, { tagName: 'TEXTAREA' }))],
+  ]),
+  ['SYS-0001', 'the owner of a System', (t) => t.I.CH['e-owner'](fieldOf('SYS-0001', 'ef-owner', 'Bo Example'))],
+];
+
+test('each field of the Side panel and Edit details shows a toast with an Undo, and Ctrl Z puts every file back', async () => {
+  for (const [id, what, edit, used] of PANEL_EDITS) {
+    const t = await inputOpened(), before = { ...t.folder };
+    t.I.select(id);
+    t.focused.length = 0;
+    const was = t.S.toasts.filter(x => x.undo).length;
+    edit(t);
+    assert.equal(t.S.toasts.filter(x => x.undo).length, was + 1, what + ': one toast with an Undo');
+    assert.deepEqual(t.focused.filter(s => /toast/.test(s)), [], what + ': the toast doesn\'t take the focus');
+    await drained(t);
+    assert.ok(Object.keys(before).some(f => t.folder[f] !== before[f]), what + ': saved');
+    // naming someone on an Item links them in the Interaction log, and the Undo takes that back too
+    if (/raised by|people involved|waiting on/.test(what)) assert.notEqual(t.folder['INTERACTIONS.md'], before['INTERACTIONS.md'], what + ': logged');
+    assert.equal(zIn(t).defaultPrevented, true, what);
+    await drained(t);
+    for (const f of Object.keys(before)) {
+      // a new Project keeps its number used up, as IDs are never reused
+      const want = (used || []).includes(f) ? before[f].replace(/next-id: (\d+)/, (m, n) => 'next-id: ' + (+n + 1)) : before[f];
+      assert.equal(t.folder[f], want, what + ': ' + f);
+    }
+  }
+});
+
+// Ctrl Z in a field: the page's Undo until the User types in it, and the browser's own text undo never reaches another field
+const typeIn = (t, el) => { t.I.onBeforeInput({ target: el, inputType: 'insertText', preventDefault() {} }); el.value = (el.value || '') + 'x'; };
+
+test('Ctrl Z in a field the User has not typed in since it got the focus is the page\'s Undo, and typing makes it the field\'s own', async () => {
+  const t = await inputOpened(), before = t.folder['PEOPLE.md'];
+  t.I.select('P-0001');
+  const title = fieldOf('P-0001', 'pf-title', 'Head buyer', { 'data-f': 'title' }), manager = fieldOf('P-0001', 'pf-manager', '', { 'data-f': 'manager' });
+  // Tab from Job title commits it, and the focus is in Reports to
+  t.document.activeElement = manager;
+  t.I.CH.pf(title);
+  await drained(t);
+  assert.equal(zIn(t, manager).defaultPrevented, true, 'Tab, then Ctrl Z in the next field');
+  await drained(t);
+  assert.equal(t.folder['PEOPLE.md'], before);
+  t.I.CH.pf(title);
+  await drained(t);
+  typeIn(t, manager);
+  assert.equal(zIn(t, manager).defaultPrevented, false, 'once typed in, Ctrl Z is the field\'s own');
+  assert.notEqual(t.folder['PEOPLE.md'], before);
+  // leaving it and coming back, it has had no typing again
+  t.document.activeElement = title;
+  t.I.onFocusOut({ target: manager });
+  await null;
+  t.document.activeElement = manager;
+  assert.equal(zIn(t, manager).defaultPrevented, true);
+  await drained(t);
+  assert.equal(t.folder['PEOPLE.md'], before);
+});
+
+test('Shift Tab back into a field just saved, then Ctrl Z, undoes it there and shows the value put back', async () => {
+  const t = await inputOpened(), before = t.folder['SYSTEMS.md'];
+  t.I.select('SYS-0001');
+  const owner = fieldOf('SYS-0001', 'ef-owner', 'Bo Example'), grp = fieldOf('SYS-0001', 'ef-grp', 'Business systems');
+  t.document.activeElement = grp;
+  t.I.CH['e-owner'](owner);
+  await drained(t);
+  assert.equal(zIn(t, grp).defaultPrevented, true, 'Owner, Tab, Ctrl Z in Group');
+  await drained(t);
+  assert.equal(t.folder['SYSTEMS.md'], before);
+  t.I.CH['e-owner'](owner);
+  await drained(t);
+  t.document.activeElement = owner;
+  t.I.onFocusOut({ target: grp });
+  await null;
+  assert.equal(zIn(t, owner).defaultPrevented, true, 'back in Owner, Ctrl Z');
+  await drained(t);
+  assert.equal(t.folder['SYSTEMS.md'], before);
+  assert.ok(t.D.model.forced.has('ef-owner'), 'the field shows the owner put back');
+});
+
+test('Ctrl Z in the empty field the focus lands in after a chip is taken off, or after Waiting on and Tab, is the page\'s Undo', async () => {
+  const t = await inputOpened(), before = { ...t.folder };
+  t.I.select('T-0040');
+  t.document.activeElement = fieldOf('T-0040', 'f-tag', '', { 'data-kd': 'tag' });
+  t.I.ACT['tag-del'](elWith({ 'data-id': 'T-0040', 'data-v': 'audit' }));
+  await drained(t);
+  assert.equal(zIn(t, t.document.activeElement).defaultPrevented, true, 'a tag');
+  await drained(t);
+  assert.equal(t.folder['TASKS.md'], before['TASKS.md']);
+  t.document.activeElement = fieldOf('T-0040', 'f-raised-by', '', { 'data-f': 'raised-by' });
+  t.I.ACT['name-del'](elWith({ 'data-id': 'T-0040', 'data-f': 'raised-by', 'data-v': 'Ann Example' }));
+  await drained(t);
+  assert.equal(zIn(t, t.document.activeElement).defaultPrevented, true, 'a person');
+  await drained(t);
+  assert.equal(t.folder['TASKS.md'], before['TASKS.md']);
+  t.I.select('T-0041');
+  t.document.activeElement = fieldOf('T-0041', 'f-raised-by', '', { 'data-f': 'raised-by' });
+  t.I.CH['waiting-on'](fieldOf('T-0041', 'f-waiting-on', 'Cy Example'));
+  await drained(t);
+  assert.equal(zIn(t, t.document.activeElement).defaultPrevented, true, 'Waiting on, Tab, Ctrl Z in Raised by');
+  await drained(t);
+  for (const f of ['TASKS.md', 'INTERACTIONS.md']) assert.equal(t.folder[f], before[f], f);
+});
+
+test('Ctrl Z in a select or date that isn\'t a field of what the last edit changed does nothing', async () => {
+  const t = await inputOpened();
+  t.I.select('T-0040');
+  t.I.CH.p(fieldOf('T-0040', 'f-p', 'high', {}, { tagName: 'SELECT' }));
+  await drained(t);
+  for (const el of [elWith({}, { id: 'people-g', tagName: 'SELECT', type: 'select-one', value: '' }), elWith({}, { id: 'wb-sort', tagName: 'SELECT', type: 'select-one', value: '' }), fieldOf('T-0041', 'f-urg', '', {}, { tagName: 'SELECT' }), fieldOf('T-0041', 'f-due', '', {}, { type: 'date' })]) {
+    t.document.activeElement = el;
+    assert.equal(zIn(t, el).defaultPrevented, true, el.id + ': the browser does nothing either');
+    assert.equal(t.D.model.item('T-0040').meta.priority, 'high', el.id);
+    assert.ok(t.S.toasts.at(-1).undo, el.id + ': the Undo is still there');
+  }
+  const urg = fieldOf('T-0040', 'f-urg', 'this week', {}, { tagName: 'SELECT' });
+  t.document.activeElement = urg;
+  assert.equal(zIn(t, urg).defaultPrevented, true);
+  assert.equal(t.D.model.item('T-0040').meta.priority, 'medium', 'a select of the Item the edit was on undoes it');
+});
+
+test('the browser\'s own undo only ever changes the field the User is typing in', async () => {
+  const t = await inputOpened();
+  const raised = fieldOf('T-0041', 'f-raised-by', ''), waiting = fieldOf('T-0041', 'f-waiting-on', 'Cy');
+  const hist = (target) => { const ev = { target, inputType: 'historyUndo', defaultPrevented: false, preventDefault() { ev.defaultPrevented = true; } }; t.I.onBeforeInput(ev); return ev.defaultPrevented; };
+  t.document.activeElement = waiting;
+  typeIn(t, waiting);
+  assert.equal(hist(waiting), false, 'in the field typed in');
+  t.document.activeElement = raised;
+  t.I.onFocusOut({ target: waiting });
+  await null;
+  assert.equal(hist(waiting), true, 'Ctrl Z in Raised by never undoes the typing in Waiting on');
+  assert.equal(hist(raised), true, 'nor typing from before the field last got the focus');
+});
+
+test('the page\'s Undo leaves alone a focused field that isn\'t on what it changed', async () => {
+  const t = await inputOpened();
+  t.I.select('T-0040');
+  t.I.CH.p(fieldOf('T-0040', 'f-p', 'high', {}, { tagName: 'SELECT' }));
+  await drained(t);
+  const q = elWith({}, { id: 'pal-q', tagName: 'INPUT', type: 'text', value: '' });
+  t.document.activeElement = q;
+  zIn(t, q);
+  assert.equal(t.D.model.forced.has('pal-q'), false);
+});
+
+test('a field changed in steps gives one Undo that puts back every value any step changed', async () => {
+  const t = await inputOpened();
+  t.D.ops.commit(t.D.ops.OPS.meta('T-0040', { 'due-date': '2027-01-10', urgency: 'soon' }));
+  await drained(t);
+  const before = t.folder['TASKS.md'];
+  t.I.select('T-0040');
+  const el = fieldOf('T-0040', 'f-due', '', {}, { type: 'date', addEventListener() {} });
+  t.document.activeElement = el;
+  t.I.CH.due(el);
+  el.value = '2027-03-01';
+  t.I.CH.due(el);
+  assert.equal(t.S.toasts.filter(x => x.undo).length, 1);
+  await drained(t);
+  assert.notEqual(t.D.model.item('T-0040').meta.urgency, 'soon');
+  zIn(t, el);
+  await drained(t);
+  assert.equal(t.folder['TASKS.md'], before, 'the due date and the urgency');
+});
+
+test('the Undo of adding a sub-task takes off the new one, not an earlier one with the same words', async () => {
+  const t = await inputOpened();
+  t.D.ops.commit(t.D.ops.OPS.setSub('T-0040', 0, 'First step', true));
+  await drained(t);
+  const before = t.folder['TASKS.md'];
+  t.I.select('T-0040');
+  const el = fieldOf('T-0040', 'f-sub', 'First step', { 'data-kd': 'sub' });
+  el.closest = () => el;
+  t.I.onKey(keyOn('Enter', el));
+  await drained(t);
+  zIn(t);
+  await drained(t);
+  assert.equal(t.folder['TASKS.md'], before);
+});
+
+test('the Undo of an edit to a Person puts back only what that edit changed', async () => {
+  const t = await inputOpened();
+  t.I.select('P-0001');
+  t.I.CH.pf(fieldOf('P-0001', 'pf-title', 'Head buyer', { 'data-f': 'title' }));
+  await drained(t);
+  // something else writes to them in between
+  t.D.ops.commit(t.D.ops.OPS.patchPerson('Ann Example', { department: 'Buying' }, '2026-01-01'));
+  await drained(t);
+  t.D.ops.undoLast();
+  await drained(t);
+  const p = t.D.model.personOf('P-0001');
+  assert.equal(p.meta.title, 'Buyer');
+  assert.equal(p.meta.department, 'Buying', 'the write in between stays');
+  assert.doesNotMatch(t.folder['PEOPLE.md'], /Buyer → Head buyer/, 'and the history line the edit added goes');
+});
+
+test('the Undo of a Project from the Projects field deletes it only when that edit made it', async () => {
+  const t = await inputOpened();
+  t.I.select('T-0040');
+  // the files have it, though the page hasn't read them since
+  t.folder['PROJECTS.md'] = t.folder['PROJECTS.md'].replace('- Audit {', '- Brand new {id: PRJ-0009; type: project; status: active}\n- Audit {');
+  const before = t.folder['PROJECTS.md'];
+  const el = fieldOf('T-0040', 'f-prj', 'Brand new', { 'data-kd': 'prj' });
+  el.closest = () => el;
+  t.I.onKey(keyOn('Enter', el));
+  await drained(t);
+  assert.match(t.folder['TASKS.md'], /T-0040 [^\n]*projects: PRJ-0001, PRJ-0009/);
+  assert.ok(t.S.toasts.some(x => x.undo), 'the edit has a toast with an Undo, under the ones about what saving found');
+  zIn(t);
+  await drained(t);
+  assert.equal(t.folder['PROJECTS.md'], before, 'the Project stays');
+  assert.match(t.folder['TASKS.md'], /T-0040 [^\n]*projects: PRJ-0001;/);
+});
+
+test('the toasts of edits in the Side panel and Edit details read as sentences', async () => {
+  const said = async (id, edit) => { const t = await inputOpened(); t.I.select(id); edit(t); return t.S.toasts.at(-1).text; };
+  assert.equal(await said('SYS-0001', (t) => t.I.CH['e-parent'](fieldOf('SYS-0001', 'ef-parent', 'SYS-0002', {}, { tagName: 'SELECT' }))), 'Changed what SYS-0001 is part of.');
+  assert.equal(await said('T-0040', (t) => t.I.CH.asg(fieldOf('T-0040', 'f-asg', '2026-02-03T10:15', {}, { type: 'datetime-local' }))), 'Changed when T-0040 was assigned.');
+  assert.equal(await said('T-0040', (t) => t.I.ACT.status(elWith({ 'data-id': 'T-0040', 'data-v': 'in progress' }))), 'Set the status of T-0040 to “In progress”.');
+  assert.equal(await said('T-0040', (t) => t.I.CH.name(fieldOf('T-0040', 'f-people-involved', 'Bo Example, Cy Example', { 'data-f': 'people-involved' }))), 'Added Bo Example and Cy Example to T-0040.');
+});
+
+test('a focused field below the toasts, off the foot of a narrow window, is scrolled clear above them', () => {
+  const t = loadInput(), { D, document, element, window } = t;
+  const pane = { scrollTop: 100 };
+  window.innerWidth = 420;
+  element('.toasts', { getBoundingClientRect: () => ({ top: 622, bottom: 782, left: 16, right: 404 }) });
+  document.activeElement = { getBoundingClientRect: () => ({ top: 800, bottom: 834, left: 120, right: 404 }), closest: (s) => (s === '.main, .panel' ? pane : null) };
+  D.ops.toastShow('Tagged.', true); D.files.fire('afterDraw');
+  assert.equal(pane.scrollTop, 100 + 834 - 610);
+});
+
+test('clearing a due date an Item doesn\'t have, or setting the one it has, writes nothing and shows no toast', async () => {
+  const t = await inputOpened();
+  t.I.select('T-0040');
+  assert.equal(t.D.model.item('T-0040').meta['due-date'] || '', '', 'T-0040 has no due date');
+  const before = { ...t.folder }, n = t.S.toasts.length;
+  t.I.CH.due(fieldOf('T-0040', 'f-due', '', {}, { type: 'date' }));
+  t.I.CH['due-time'](fieldOf('T-0040', 'f-time', '', {}, { type: 'time' }));
+  await drained(t);
+  assert.equal(t.S.toasts.length, n, 'no toast');
+  assert.deepEqual(t.folder, before, 'nothing written');
+  t.I.CH.due(fieldOf('T-0040', 'f-due', '2027-03-01', {}, { type: 'date' }));
+  await drained(t);
+  const m = t.S.toasts.length, after = { ...t.folder };
+  t.I.CH.due(fieldOf('T-0040', 'f-due', '2027-03-01', {}, { type: 'date' }));
+  await drained(t);
+  assert.equal(t.S.toasts.length, m, 'the same date again shows no toast');
+  assert.deepEqual(t.folder, after);
+});
+
+test('typing still counts after the window loses the focus and gets it back, and after a redraw puts a new field in its place', async () => {
+  const t = await inputOpened();
+  t.I.select('T-0040');
+  t.I.CH.p(fieldOf('T-0040', 'f-p', 'high', {}, { tagName: 'SELECT' }));
+  await drained(t);
+  const title = fieldOf('T-0040', 'f-title', 'Order the widgets');
+  t.document.activeElement = title;
+  typeIn(t, title);
+  title.value = 'Order the widgets now';
+  // Alt Tab, devtools, the address bar: the field loses the focus but is still the page's focused element
+  t.I.onFocusOut({ target: title });
+  await null;
+  assert.equal(zIn(t, title).defaultPrevented, false, 'back in the window, Ctrl Z is still the field\'s own');
+  // a redraw that puts a new element with the same id in its place, and focuses that
+  const again = fieldOf('T-0040', 'f-title', 'Order the widgets now');
+  t.document.activeElement = again;
+  t.I.onFocusOut({ target: title });
+  await null;
+  assert.equal(zIn(t, again).defaultPrevented, false, 'the new field is the one typed in');
+  const ev = { target: again, inputType: 'historyUndo', defaultPrevented: false, preventDefault() { ev.defaultPrevented = true; } };
+  t.I.onBeforeInput(ev);
+  assert.equal(ev.defaultPrevented, false, 'and the browser\'s own undo works there');
+  // a real move to another field still ends it
+  const other = fieldOf('T-0040', 'f-desc', '');
+  t.document.activeElement = other;
+  t.I.onFocusOut({ target: again });
+  await null;
+  t.document.activeElement = again;
+  assert.equal(zIn(t, again).defaultPrevented, true, 'leaving for another field and coming back, it has had no typing');
+  assert.equal(t.D.model.item('T-0040').meta.priority, 'medium');
+});
+
+test('after an edit the field keeps the focus through, the browser\'s own undo stops at the value saved, and the next Ctrl Z undoes the edit', async () => {
+  const t = await inputOpened(), before = t.folder['SYSTEMS.md'];
+  t.I.select('SYS-0001');
+  const name = t.D.model.recOf('SYS-0001').name || t.D.model.labelOf('SYS-0001');
+  const el = fieldOf('SYS-0001', 'ef-name', name, {}, { addEventListener() {} });
+  const hist = () => { const ev = { target: el, inputType: 'historyUndo', defaultPrevented: false, preventDefault() { ev.defaultPrevented = true; } }; t.I.onBeforeInput(ev); return ev.defaultPrevented; };
+  t.document.activeElement = el;
+  typeIn(t, el); el.value = name + ' one';
+  t.I.CH['e-name'](el);
+  await drained(t);
+  assert.match(t.folder['SYSTEMS.md'], / one /);
+  typeIn(t, el); el.value = name + ' one two';
+  assert.equal(zIn(t, el).defaultPrevented, false, 'Ctrl Z takes back " two" as the browser does');
+  assert.equal(hist(), false);
+  el.value = name + ' one';
+  assert.equal(hist(), true, 'the browser\'s own undo goes no further back than the value saved');
+  assert.equal(zIn(t, el).defaultPrevented, true, 'the next Ctrl Z is the page\'s Undo of the rename');
+  await drained(t);
+  assert.equal(t.folder['SYSTEMS.md'], before);
+});
+
+test('entering the due date an Item already has writes nothing, even when its urgency was set by hand', async () => {
+  const t = await inputOpened();
+  t.D.ops.commit(t.D.ops.OPS.meta('T-0040', { 'due-date': '2027-03-01', urgency: 'soon' }));
+  await drained(t);
+  const before = t.folder['TASKS.md'], n = t.S.toasts.length;
+  t.I.select('T-0040');
+  t.I.CH.due(fieldOf('T-0040', 'f-due', '2027-03-01', {}, { type: 'date' }));
+  await drained(t);
+  assert.equal(t.S.toasts.length, n, 'no toast');
+  assert.equal(t.folder['TASKS.md'], before);
+});
+
+test('a toast\'s Undo is about the record that Undo puts back, whatever element or moment showed it', async () => {
+  const t = await inputOpened();
+  t.D.ops.toastShow('x', t.D.ops.OPS.meta('T-0041', { priority: 'low' }));
+  assert.equal(t.S.toasts.at(-1).of, 'T-0041', 'from the op');
+  const fn = Object.assign(() => null, { of: 'T-0040' });
+  t.D.ops.toastShow('y', fn);
+  assert.equal(t.S.toasts.at(-1).of, 'T-0040', 'from an Undo worked out when it runs');
+  // a field on T-0040 whose edit's Undo is about T-0041 is not stamped with T-0040
+  t.I.select('T-0040');
+  t.I.CH.p(fieldOf('T-0040', 'f-p', 'high', {}, { tagName: 'SELECT' }));
+  assert.equal(t.S.toasts.at(-1).of, 'T-0040');
+  t.I.select('P-0001');
+  t.I.CH.pf(fieldOf('P-0001', 'pf-title', 'Chief buyer', { 'data-f': 'title' }));
+  assert.equal(t.S.toasts.at(-1).of, 'P-0001', 'a Person\'s');
+});
+
+test('the toasts of sub-task and Prep estimate edits name the Item', async () => {
+  const said = async (id, edit) => { const t = await inputOpened(); t.I.select(id); await edit(t); return t.S.toasts.at(-1).text; };
+  assert.equal(await said('T-0040', (t) => t.D.ops.prepEstimate('T-0040', 'PT30M')), 'T-0040 now has a Prep estimate of 30m.');
+  const sub = await said('T-0040', async (t) => {
+    t.I.CH.sub(fieldOf('T-0040', 'sub-0', '', { 'data-i': '0' }, { type: 'checkbox', checked: true }));
+  });
+  assert.equal(sub, 'Ticked the sub-task “First step” on T-0040.');
+  assert.equal(await said('T-0040', (t) => { const el = fieldOf('T-0040', 'f-sub', 'Ring the supplier', { 'data-kd': 'sub' }); el.closest = () => el; t.I.onKey(keyOn('Enter', el)); }), 'Added the sub-task “Ring the supplier” to T-0040.');
+});
+
+test('typing taken all the way back by Ctrl Z leaves the page\'s Undo alone, and Ctrl Y redoes it', async () => {
+  const t = await inputOpened();
+  t.I.select('T-0040');
+  t.I.CH.p(fieldOf('T-0040', 'f-p', 'high', {}, { tagName: 'SELECT' }));
+  await drained(t);
+  const el = fieldOf('T-0040', 'f-desc', 'Some words', {}, { tagName: 'TEXTAREA', type: 'textarea' });
+  const hist = (inputType) => { const ev = { target: el, inputType, defaultPrevented: false, preventDefault() { ev.defaultPrevented = true; } }; t.I.onBeforeInput(ev); return ev.defaultPrevented; };
+  t.document.activeElement = el;
+  typeIn(t, el);
+  el.value = 'Some words';
+  assert.equal(zIn(t, el).defaultPrevented, false, 'the browser\'s, though the typing is all undone');
+  assert.equal(t.D.model.item('T-0040').meta.priority, 'high');
+  assert.equal(hist('historyRedo'), false, 'and its redo');
+  // after an edit it kept the focus through: the undo stops at the value saved, the redo doesn't
+  t.I.CH.desc(el);
+  typeIn(t, el);
+  el.value = 'Some words';
+  assert.equal(hist('historyUndo'), true);
+  assert.equal(hist('historyRedo'), false);
 });

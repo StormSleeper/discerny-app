@@ -18,6 +18,8 @@ async function boot() {
   document.addEventListener('input', function (ev) { var el = ev.target, k = el && el.getAttribute ? el.getAttribute('data-in') : null; if (k && D.input.IN[k]) D.input.IN[k](el, ev); });
   document.addEventListener('submit', function (ev) { var f = ev.target, k = f.getAttribute('data-sub'); if (k && D.input.SUB[k]) { ev.preventDefault(); D.input.SUB[k](f, ev); } });
   document.addEventListener('keydown', D.input.onKey);
+  document.addEventListener('beforeinput', D.input.onBeforeInput);
+  document.addEventListener('focusout', D.input.onFocusOut);
   document.addEventListener('scroll', function (ev) {
     var m = ev.target;
     if (!m || m.id !== 'main') return;
