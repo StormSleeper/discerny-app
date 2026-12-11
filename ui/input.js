@@ -93,14 +93,18 @@ function openLink(link, state) {
 }
 // where the Event is in the list the Calendar View would have it on, -1 when a filter hides it
 function calendarAt(id) { return D.model.calendarEvents(D.model.isArchived(id)).map(function (e) { return e.id; }).indexOf(id); }
-// on the Item's or Event's own View, shows its row and scrolls to it: clears the filters that hide it, saved as the User's own
-// clearing is, and loads Done or the archive as far as it. An Event is among the rest or in the archive, wherever it is.
+// scrolls to the Item's or Event's row on any View that has one. On its own View it shows the row first: clears the filters that
+// hide it, saved as the User's own clearing is, and loads Done or the archive as far as it. An Event is among the rest or in the
+// archive, wherever it is.
 function showRow(id) {
-  if (S.view !== homeOf(id)) return;
+  if (S.view === homeOf(id)) ownRow(id);
+  if (onThisView(id)) S.scrollRow = 'r-' + id;
+}
+function ownRow(id) {
   var i = D.model.item(id) || D.model.event(id), loadTo = function (n) { S.doneLimit = Math.max(S.doneLimit, 60 * Math.ceil((n + 1) / 60)); };
   if (S.view === 'calendar') {
     if (calendarAt(id) < 0) saveCf({ kind: '', prj: '' });
-    S.calOld = D.model.isArchived(id); S.scrollRow = 'r-' + id;
+    S.calOld = D.model.isArchived(id);
     if (S.calOld) loadTo(calendarAt(id));
   } else if (S.view === 'next') {
     // what Next actions draws with these filters, so a filter the row's grouping hides it under counts as hiding it
@@ -109,7 +113,7 @@ function showRow(id) {
     if (shows({ prj: '' })) saveNf({ prj: '' });
     else if (shows({ tag: '' })) saveNf({ tag: '' });
     else if (shows({ prj: '', tag: '' })) saveNf({ prj: '', tag: '' });
-  } else if (S.view === 'done') { loadTo(D.model.doneList().indexOf(i)); S.scrollRow = 'r-' + id; }
+  } else if (S.view === 'done') loadTo(D.model.doneList().indexOf(i));
 }
 // -> whether the View the Link names is the one that opened
 function openView(link) {
@@ -131,12 +135,14 @@ function land() {
   D.links.nav.landing = true;
   curBack = null;
   try { openLink(D.links.linkOfHash(location.hash), D.links.stateOfHash(location.hash)); } finally { D.links.nav.landing = false; }
-  if (curBack) { S.cur = S.scrollRow = curBack; curBack = null; D.render.render(); }
+  // the Item the Link names keeps the cursor when it took it, on its row, unless the User left the View on another row of it
+  if (curBack && !(S.sel && !D.links.nav.autoOpen && keyId(S.cur) === S.sel && keyId(curBack) !== S.sel)) { S.cur = S.scrollRow = curBack; D.render.render(); }
+  curBack = null;
 }
 
 /* ===================== navigation and selection ===================== */
 /* The row the cursor was on when the User left each View, so that Back, or any Link landing on the View, puts it there again:
-   land sets it once the Link has opened what it names. */
+   land sets it once the Link has opened what it names, unless that is an Item with a row there, which takes the cursor. */
 var curLeft = {}, curBack = null;
 // true from going to another View until the next draw, while the page still shows the last View's rows
 var pageStale = false;
@@ -1322,8 +1328,9 @@ D.files.install('afterDraw', function () {
     var cur = (pageRows().filter(function (x) { return x.id && x.id === keyId(S.cur); })[0] || {}).k;
     if (cur) { S.cur = cur; S.scrollRow = cur; D.render.render(); }
   }
+  // the row asked for, or the cursor's when it is on another row of the same ID, so the two stay together
   if (S.scrollRow) {
-    var r = document.querySelector(rowSel(S.scrollRow));
+    var r = document.querySelector(rowSel(S.cur && keyId(S.cur) === keyId(S.scrollRow) && rowAt(S.cur) ? S.cur : S.scrollRow));
     S.scrollRow = null;
     scrollTo(r, 'nearest');
   }

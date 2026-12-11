@@ -4393,6 +4393,105 @@ test('a Link to an old Done Item, bare or naming Done, loads Done as far as its 
   assert.equal(n.S.doneLimit, 60, 'one of the newest 60 loads no more');
 });
 
+// The page with an Item on every View that has rows, the page's rows those the View draws, and draw() -> what it scrolled to
+// since the last draw, the draws a Link makes as it lands included.
+const onEvery = (o) => {
+  const t = loadInput(o), C = t.D.core, day = (n) => t.D.model.addDays(t.D.model.todayStr(), n);
+  t.S.m.tasks = C.parse('# Tasks\n\n<!-- next-id: 9 -->\n' +
+    '- [ ] T-0001 Order the widgets {type: task; due-date: ' + day(0) + '; projects: PRJ-0001; people-involved: Bob Example}\n  - comment: {added-datetime: 2026-01-01 09:00; author: email; acknowledged: no}\n    News\n' +
+    '- [ ] T-0003 The quote {type: task; status: waiting; waiting-on: Bob Example; due-date: ' + day(2) + '}\n' +
+    '- [ ] T-0004 The newsletter {type: fyi}\n' +
+    '- [ ] T-0005 Fix the login {type: task}\n');
+  t.S.m.done = C.parse('# Done\n\n- [x] T-0006 Old work {type: task; done-date: ' + day(-3) + '}\n');
+  t.S.m.people = C.pParse('# People\n\n## Us\n- Ann Example {id: P-0001}\n- Bob Example {id: P-0002}\n');
+  t.S.m.systems = C.eParse('# Systems\n\n- Portal {id: SYS-0001; type: platform}\n');
+  t.S.m.rels = C.rParse('- T-0005 -> SYS-0001 {kind: concerns}\n');
+  t.S.m.calendar = C.evParse('# Calendar\n\n- EV-0001 Supplier review {kind: meeting; start-datetime: ' + day(1) + ' 10:00; end-datetime: ' + day(1) + ' 11:00; status: scheduled; people-involved: Bob Example}\n');
+  t.S.ver++;
+  const rows = () => [...t.D.views.viewFor().body.matchAll(/data-k="([^"]*)" data-row="([^"]*)"/g)].map(m => ({ k: m[1], row: m[2] }));
+  t.document.querySelectorAll = () => rows().map(r => ({ getAttribute: (a) => (a === 'data-k' ? r.k : r.row) }));
+  const find = t.document.querySelector;
+  t.document.querySelector = (sel) => {
+    const k = (sel.match(/^\.main \[data-k="([^"]*)"\]$/) || [])[1], id = (sel.match(/data-row="([^"]*)"/) || [])[1];
+    if (k && rows().some(r => r.k === k) || id && rows().some(r => r.row === id)) return find(sel) || t.element(sel);
+    return find(sel);
+  };
+  t.draw = () => { t.D.files.fire('afterDraw'); const s = t.scrolled.slice(); t.scrolled.length = 0; return s; };
+  return t;
+};
+
+test('a Link that names a View and an Item scrolls to the Item\'s row there, on every View with rows, and the cursor is on it', () => {
+  for (const [hash, k] of [
+    ['#/upcoming/T-0001', 'r-T-0001'], ['#/upcoming/EV-0001', 'r-EV-0001'], ['#/next-actions/T-0001', 'r-T-0001'], ['#/today/T-0001', 'r-T-0001'],
+    ['#/waiting-for/T-0003', 'r-T-0003'], ['#/fyi/T-0004', 'r-T-0004'], ['#/all-items/T-0005', 'r-T-0005'], ['#/inbox/T-0002', 'r-T-0002'],
+    ['#/inbox/T-0001', 'ack-T-0001'], ['#/done/T-0006', 'r-T-0006'], ['#/calendar/EV-0001', 'r-EV-0001'], ['#/PRJ-0001/T-0001', 'r-T-0001'],
+    ['#/P-0002/T-0003', 'r-T-0003'], ['#/SYS-0001/T-0005', 'r-T-0005'], ['#/T-0005', 'r-T-0005'],
+  ]) {
+    const t = onEvery({ hash });
+    t.I.land();
+    assert.ok(t.D.views.viewFor().body.includes('data-k="' + k + '"'), hash);
+    assert.equal(t.S.sel, hash.match(/(T|EV)-\d+/)[0], hash);
+    assert.deepEqual(t.draw(), ['.main [data-k="' + k + '"]'], hash);
+    assert.equal(t.S.cur, k, hash);
+  }
+});
+
+test('a Link to the View that is open, as Back and Forward land on, scrolls to the Item it names', () => {
+  const t = onEvery({ hash: '#/upcoming/T-0001' });
+  t.I.land();
+  t.draw();
+  for (const [hash, k] of [['#/upcoming/T-0003', 'r-T-0003'], ['#/upcoming/T-0001', 'r-T-0001']]) {
+    t.location.hash = hash;
+    t.I.land();
+    assert.deepEqual([t.draw(), t.S.cur], [['.main [data-k="' + k + '"]'], k], hash);
+  }
+});
+
+test('the Item a Link names takes the cursor from the row the User left the View on, when it has a row there', () => {
+  const t = onEvery({ hash: '#/inbox' });
+  t.I.land();
+  t.draw();
+  assert.equal(t.S.cur, 'r-T-0002', 'the first to clarify, opened');
+  for (const [hash, k] of [['#/projects', null], ['#/inbox/T-0001', 'ack-T-0001'], ['#/upcoming', null]]) {
+    t.location.hash = hash;
+    t.I.land();
+    if (k) assert.deepEqual([t.draw(), t.S.cur], [['.main [data-k="' + k + '"]'], k], hash);
+    else t.draw();
+  }
+  t.S.cur = 'r-T-0003';
+  for (const hash of ['#/projects', '#/upcoming/T-0004']) { t.location.hash = hash; t.I.land(); t.draw(); }
+  assert.deepEqual([t.S.sel, t.S.cur], ['T-0004', 'r-T-0003'], 'with no row there, the cursor goes back where the User left it');
+});
+
+test('the Item a Link names leaves the cursor on the row of it the User left the View on, when it has two', () => {
+  const t = onEvery({ hash: '#/inbox/EV-0001' });
+  const day = t.D.model.addDays(t.D.model.todayStr(), 1);
+  t.S.m.calendar = t.D.core.evParse('# Calendar\n\n- EV-0001 Supplier review {kind: meeting; start-datetime: ' + day + ' 10:00; end-datetime: ' + day + ' 11:00; status: scheduled; people-involved: Bob Example; acknowledged: no}\n');
+  t.S.ver++;
+  t.I.land();
+  const body = t.D.views.viewFor().body;
+  assert.ok(body.includes('data-k="ack-EV-0001"') && body.includes('data-k="prep-EV-0001"'), 'the Meeting has two rows on the Inbox');
+  t.draw();
+  t.S.cur = 'prep-EV-0001';
+  for (const hash of ['#/projects', '#/inbox/EV-0001']) { t.location.hash = hash; t.I.land(); }
+  assert.deepEqual([t.S.sel, t.S.cur, t.draw().at(-1)], ['EV-0001', 'prep-EV-0001', '.main [data-k="prep-EV-0001"]']);
+});
+
+test('a Link to an Item with no row on the View it names opens it and leaves the page where it is', () => {
+  for (const hash of ['#/fyi/T-0001', '#/waiting-for/T-0001', '#/all-items/T-0001?tag=Lab', '#/SYS-0001/T-0001']) {
+    const t = onEvery({ hash });
+    t.I.land();
+    assert.deepEqual([t.S.sel, t.S.panel, t.D.links.nav.offView], ['T-0001', true, 'T-0001'], hash);
+    assert.deepEqual(t.draw(), [], hash);
+  }
+  const t = onEvery({ hash: '#/fyi' });
+  t.I.land();
+  t.draw();
+  t.location.hash = '#/fyi/T-0001';
+  t.I.land();
+  assert.deepEqual(t.draw(), [], 'on the View that is open too');
+});
+
 test('when the Item\'s own View still shows no row for it, the notice says so, with no button to the View it is on', () => {
   const panel = (t) => { t.S.ver++; return t.D.views.vPanel(); };
   for (const hash of ['#/T-0001', '#/next-actions/T-0001']) {
