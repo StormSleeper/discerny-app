@@ -39,6 +39,7 @@ What's changed in Discerny, newest first. Each line is one build. A dated sectio
 - Undo puts a deleted or answered Task, Event, Proposal or Changes line back exactly where it was in its file, instead of in ID order or at the end.
 - Opening another record starts its Relationship search afresh, on All with Include done and archived cleared, instead of keeping the filter you set on the last record.
 - After an act or its Undo, the keyboard focus now stays where you can see it and use it: a toast no longer hides it in a narrow window, the toast's Undo button puts it back as Ctrl Z does, Acknowledge all leaves J and K on the row before the Meeting cards, and a Snooze by keyboard keeps it on a row, with Escape closing the Snooze choices and the choices wrapping in a narrow window.
+- Opening a Task or Meeting that isn't on the View, by a link or otherwise, leaves the keyboard cursor on your row, so closing the panel or deleting the item brings you back to where you were.
 
 ## 0.4.0.11 (2026-11-04)
 

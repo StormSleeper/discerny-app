@@ -80,7 +80,9 @@ function openLink(link, state) {
     else { go('today'); D.ops.toastShow(bare + ' isn’t in this Data folder, so here’s Today.'); openState(state, true); }
     return;
   }
-  var named = openView(parts[0]);
+  // a Link to the View that is open leaves the cursor where it is, for the Item it names to take or not
+  var cur = S.cur, here = S.view + '/' + (S.entity || ''), named = openView(parts[0]);
+  if (S.view + '/' + (S.entity || '') === here) S.cur = cur;
   tab = openState(state, !!it);
   if (!it) return;
   to = linkTarget(it);
@@ -136,12 +138,15 @@ function land() {
 /* The row the cursor was on when the User left each View, so that Back, or any Link landing on the View, puts it there again:
    land sets it once the Link has opened what it names. */
 var curLeft = {}, curBack = null;
+// true from going to another View until the next draw, while the page still shows the last View's rows
+var pageStale = false;
 function go(view, entity) {
   var changed = S.view !== view || S.entity !== (entity || null), here = S.view + '/' + (S.entity || '');
   if (changed && S.cur) curLeft[here] = S.cur;
   curBack = changed && D.links.nav.landing ? curLeft[view + '/' + (entity || '')] || null : null;
   if (changed && !D.links.nav.landing) D.links.nav.linkPush = true;
   S.view = view; S.entity = entity || null;
+  if (changed) pageStale = true;
   S.panel = false; S.sel = null; S.cur = null; S.dismissFor = null; S.dupFor = null; S.mergeFor = null; S.confirm = null; S.adding = null; S.linkQ = ''; S.tab = 'details'; S.editAsk = null; S.dialog = null;
   if (changed) { S.eq = ''; S.pq = ''; S.pf = 'all'; S.psort = 'name'; S.doneLimit = 60; }
   S.calOld = false;
@@ -173,14 +178,18 @@ function select(id, o) {
     S.subDraft = ''; S.cmtDraft = ''; S.cmtEdit = null; S.tagDraft = ''; S.waitFor = null; S.newPrj = ''; S.sysQ = ''; S.dismissFor = null; S.dupFor = null; S.mergeFor = null; S.mergeQ = ''; S.confirm = null; S.editAsk = null; S.linkLabel = ''; S.linkUrl = ''; freshLinkSearch();
   } else if (o.tab) S.tab = o.tab;
   S.sel = id; S.panel = true; D.links.nav.autoOpen = null;
-  if (inRows(id)) S.cur = rowOf(id, o.row);
+  // the cursor goes to its row, when it has one on the View; otherwise it stays where the User left it
+  if (inRows(id) && (o.row || hasRow(id))) S.cur = rowOf(id, o.row);
   if (off && !onThisView(id)) D.links.nav.offView = id;
   S.fresh.delete(id);
   if (o.focus === false) D.render.render();
   else D.render.focusLater(o.focus || '#panel-top');
 }
+// whether id has a row on the View: on the page, when it shows this View, or in what the next draw will put there
+function hasRow(id) { return !pageStale && pageRows().some(function (r) { return r.id === id; }) || onThisView(id); }
+// the focus goes back to the Item's row, or, when it has none on the View, to the row the cursor is on, or else the View's title
 function closePanel() {
-  var id = S.sel, back = id && inRows(id) ? rowFocus(rowOf(id)) : null;
+  var id = S.sel, k = id && inRows(id) ? rowOf(id) : null, back = !k ? null : rowAt(k) ? rowFocus(k) : rowAt(S.cur) ? rowFocus(S.cur) : '#page-title';
   S.panel = false; S.sel = null; S.waitFor = null; S.dismissFor = null; S.confirm = null; S.editAsk = null;
   if (back && document.querySelector(back)) D.render.focusLater(back);
   else D.render.render();
@@ -324,7 +333,7 @@ function targetId() {
 function toggleDone(id, viaKey) {
   var i = D.model.item(id), w = D.model.whereOf(id);
   if (!i) return;
-  var nb = viaKey ? rowNear(rowOf(id)) : null;
+  var on = !!rowAt(rowOf(id)), nb = viaKey && on ? rowNear(rowOf(id)) : null, before = lastToast();
   if (w === 'open') {
     var prevSt = i.meta.status || '', at = {};
     D.ops.commit(D.ops.OPS.complete(id, D.model.todayStr(), null, at), { toast: 'Done: ' + D.model.clip(i.title, 60), undo: D.ops.OPS.reopen(id, prevSt, null, at) });
@@ -333,7 +342,12 @@ function toggleDone(id, viaKey) {
     D.ops.commit(D.ops.OPS.reopen(id, '', gone, was));
     D.ops.toastShow('Reopened ' + id + '. It is back in ' + D.model.listName(D.model.item(id)) + '.', D.ops.OPS.complete(id, prevDone, gone, was));
   } else return;
-  if (viaKey) {
+  // done from the Side panel with no row on the View, like a delete: the cursor stays, and the focus goes to its row, or the View's title
+  if (viaKey && !on) {
+    if (S.panel && S.sel === id) { S.panel = false; S.sel = null; }
+    var sel = rowAt(S.cur) ? rowFocus(S.cur) : '#page-title';
+    focusShown(sel); undoGoes(shownSince(before), sel);
+  } else if (viaKey) {
     S.cur = nb ? nb.k : null;
     if (S.panel && S.sel === id) { if (nb && inRows(nb.id)) { select(nb.id, { move: true, row: nb.k, focus: rowFocus(nb.k) }); return; } S.panel = false; S.sel = null; }
     if (nb) D.render.focusLater(rowFocus(nb.k));
@@ -1223,6 +1237,7 @@ function clearOfToast() {
 }
 // The page-meaning half of drawing, set off by render after each frame.
 D.files.install('afterDraw', function () {
+  pageStale = false;
   scrollCalendar();
   // a cursor whose own row isn't on the page goes to its ID's first row there
   if (S.ready && S.m && S.cur && !rowAt(S.cur)) {

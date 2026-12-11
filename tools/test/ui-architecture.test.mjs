@@ -3765,6 +3765,80 @@ test('deleting from the Side panel what has no row on the View keeps the cursor,
   assert.deepEqual([S.cur, S.panel, ...focused], [null, false, '#page-title'], 'with the cursor on no row, the View\'s title');
 });
 
+test('opening from the Side panel what has no row on the View leaves the cursor on its row, and closing the panel puts the focus there', () => {
+  const rows = ['T-0001', 'T-0003'], t = loadInput({ rows }), { I, S, focused } = t;
+  withEvents(t); titled(t, rows);
+  S.view = 'next'; S.cur = 'r-T-0003';
+  I.ACT.open(elWith({ 'data-id': 'T-0004' }));
+  assert.deepEqual([S.sel, S.panel, S.cur], ['T-0004', true, 'r-T-0003']);
+  I.ACT.open(elWith({ 'data-id': 'EV-0005' }));
+  assert.deepEqual([S.sel, S.cur], ['EV-0005', 'r-T-0003'], 'an Event with no row too');
+  focused.length = 0;
+  I.closePanel();
+  assert.deepEqual([S.panel, S.cur, ...focused], [false, 'r-T-0003', '.main [data-k="r-T-0003"] .t']);
+  S.cur = null; I.select('T-0004'); focused.length = 0;
+  I.closePanel();
+  assert.deepEqual([S.cur, ...focused], [null, '#page-title'], 'with the cursor on no row, the View\'s title');
+});
+
+test('a Link to another View naming an Item with no row there leaves no cursor, though the last View\'s page still shows its row', () => {
+  const rows = ['T-0001', 'T-0003', 'T-0004'], t = loadInput({ rows }), { I, S, focused, location } = t;
+  withEvents(t); titled(t, rows);
+  S.view = 'all'; S.cur = 'r-T-0001';
+  location.hash = '#/next-actions/T-0004'; I.land();
+  assert.deepEqual([S.view, S.sel, S.cur], ['next', 'T-0004', null]);
+  rows.splice(rows.indexOf('T-0004'), 1); t.D.files.fire('afterDraw');
+  focused.length = 0;
+  I.closePanel();
+  assert.deepEqual(focused, ['#page-title']);
+  rows.push('T-0004'); S.view = 'all'; S.cur = 'r-T-0001';
+  I.ACT['home-view'](elWith({ 'data-id': 'T-0003' }));
+  assert.deepEqual([S.view, S.sel, S.cur], ['next', 'T-0003', 'r-T-0003'], 'Go to its View, where it has a row, still puts the cursor on it');
+});
+
+test('X on an Item in the Side panel with no row on the View keeps the cursor, and puts the focus on its row, or the View\'s title', () => {
+  const rows = ['T-0001', 'T-0003'], t = loadInput({ rows }), { I, S, D, focused } = t;
+  withEvents(t); titled(t, rows);
+  S.view = 'next'; S.cur = 'r-T-0003';
+  I.select('T-0004'); focused.length = 0;
+  I.onKey(keyOn('x'));
+  assert.equal(D.model.whereOf('T-0004'), 'done');
+  assert.deepEqual([S.cur, S.panel, focused.at(-1)], ['r-T-0003', false, '.main [data-k="r-T-0003"] .t']);
+  D.ops.undoLast();
+  assert.equal(D.model.whereOf('T-0004'), 'open');
+  assert.equal(S.cur, 'r-T-0003', 'Undo leaves the cursor on its row');
+  S.cur = null; I.select('T-0004'); focused.length = 0;
+  I.onKey(keyOn('x'));
+  assert.deepEqual([S.cur, S.panel, focused.at(-1)], [null, false, '#page-title'], 'with the cursor on no row, the View\'s title');
+});
+
+test('a Link to the View naming an Item with no row there leaves the cursor on its row, for a close or a delete from the panel', () => {
+  const rows = ['T-0001', 'T-0003'], t = loadInput({ rows }), { I, S, focused, location } = t;
+  withEvents(t); titled(t, rows);
+  S.view = 'next'; S.cur = 'r-T-0003';
+  location.hash = '#/next-actions/T-0004'; I.land();
+  assert.deepEqual([S.view, S.sel, S.panel, S.cur], ['next', 'T-0004', true, 'r-T-0003']);
+  focused.length = 0;
+  I.closePanel();
+  assert.deepEqual([S.cur, ...focused], ['r-T-0003', '.main [data-k="r-T-0003"] .t']);
+  location.hash = '#/next-actions/T-0004'; I.land();
+  focused.length = 0;
+  I.ACT.del(elWith({ 'data-id': 'T-0004' }));
+  assert.equal(t.D.model.item('T-0004'), null);
+  assert.deepEqual([S.cur, S.panel, ...focused], ['r-T-0003', false, '.main [data-k="r-T-0003"] .t']);
+});
+
+test('opening an Item that has a row on the View, from the Side panel or by a Link, still moves the cursor to it', () => {
+  const rows = ['T-0001', 'T-0003'], t = loadInput({ rows }), { I, S, location } = t;
+  withEvents(t); titled(t, rows);
+  S.view = 'next'; S.cur = 'r-T-0003';
+  I.ACT.open(elWith({ 'data-id': 'T-0001' }));
+  assert.equal(S.cur, 'r-T-0001');
+  I.closePanel();
+  location.hash = '#/next-actions/T-0003'; I.land();
+  assert.deepEqual([S.sel, S.cur], ['T-0003', 'r-T-0003']);
+});
+
 test('a delete or a removal that doesn\'t go through leaves the cursor and the focus where they were', () => {
   const rows = ['T-0001', 'T-0003', { k: 'r-EV-0005', row: 'EV-0005' }], t = loadInput({ rows }), { I, S, D, focused, element } = t;
   withEvents(t, { rels: '- T-0001 ~ T-0003 {kind: related}\n- T-0001 ~ T-0004 {kind: related}\n' }); titled(t, rows);
