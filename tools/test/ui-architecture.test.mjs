@@ -950,7 +950,7 @@ test('a sync job reads the folder into state', async () => {
 test('commit applies to the screen, redraws, then saves, and its undo takes it back', async () => {
   const t = await opened();
   const before = t.S.ver;
-  t.O.patch('T-0001', { urgency: 'soon' }, 'Changed.', t.O.OPS.meta('T-0001', { urgency: '' }));
+  t.O.patch('T-0001', { urgency: 'soon' }, 'Changed.', t.O.OPS.meta('T-0001', { urgency: '' }), 'changed the urgency of T-0001');
   assert.equal(t.D.model.item('T-0001').meta.urgency, 'soon', 'on screen at once');
   assert.equal(t.S.ver, before + 1);
   assert.deepEqual(t.events.slice(0, 3), ['redraw', 'redraw', 'redraw'], 'its toast, the commit and the queue starting');
@@ -960,7 +960,7 @@ test('commit applies to the screen, redraws, then saves, and its undo takes it b
   assert.equal(t.O.undoLast(), true);
   await drained(t);
   assert.doesNotMatch(t.folder['TASKS.md'], /urgency: soon/);
-  assert.equal(t.S.toasts.at(-1).text, 'Undone.');
+  assert.equal(t.S.toasts.at(-1).text, 'Undone: changed the urgency of T-0001');
 });
 
 test('a save is applied to what the file holds now, so an edit from outside stays', async () => {
@@ -1004,6 +1004,54 @@ test('undoLast says when there is nothing to undo', async () => {
   t.O.toastShow('No undo here');
   assert.equal(t.O.undoLast(), false);
   assert.equal(t.S.toasts.at(-1).text, 'Nothing to undo.', 'and tells the User so');
+});
+
+test('the toast after an Undo says what was undone, by the past-tense name its action gave it as it ran', async () => {
+  const t = await opened(), undone = (toast, name) => { t.O.commit(t.O.OPS.meta('T-0001', { urgency: 'soon' }), { toast, undo: t.O.OPS.meta('T-0001', { urgency: '' }), undone: name }); t.O.undoLast(); return t.S.toasts.at(-1).text; };
+  assert.equal(undone('Deleted the comment “Call J. Smith”.', 'deleted a comment on T-0001'), 'Undone: deleted a comment on T-0001', 'not cut from the User\'s text');
+  assert.equal(undone('Anya Volkova is a Priority person now.', 'made Anya Volkova a Priority person'), 'Undone: made Anya Volkova a Priority person', 'what was done, not the state it left');
+  assert.ok(undone('x', 'made ' + 'a very long name indeed '.repeat(8) + 'a Priority person').length <= 82, 'clipped to fit a narrow window');
+  assert.equal(undone('Changed.'), 'Undone.', 'with no name, no guess from the toast');
+  assert.equal(t.O.nameOf('T-0001'), 'T-0001 ' + t.D.model.clip(t.D.model.labelOf('T-0001'), 32), 'an Item is named by its ID and title');
+});
+
+test('every action that offers an Undo names itself for the toast after it', () => {
+  for (const file of ['ui/ops.js', 'ui/input.js']) {
+    const src = readRepo(file);
+    for (const line of src.split(/\r?\n/).filter(l => /\{ toast: /.test(l) && /undo: /.test(l))) assert.match(line, /undone: /, file + ': ' + line.trim().slice(0, 120));
+    for (const line of src.split(/\r?\n/).filter(l => /\btoastShow\(/.test(l) && !/function toastShow/.test(l) && /OPS\.|, undo\b/.test(l))) assert.match(line.replace(/'(?:[^'\\]|\\.)*'/g, "''"), /toastShow\([^;]*,[^;]*,[^;]*\)/, file + ': ' + line.trim().slice(0, 120));
+  }
+});
+
+test('an Undo that brings nothing back says so, writes nothing, and keeps its place in no history', async () => {
+  const t = await opened();
+  t.O.commit(t.O.OPS.meta('T-0001', { urgency: 'soon' }), { toast: 'Changed.', undo: t.O.owns(t.O.OPS.meta('T-0001', { urgency: '' }), 'T-0001'), undone: 'changed the urgency of T-0001' });
+  await drained(t);
+  // the Item is taken out of the file meanwhile, by an agent or another window
+  t.S.m.tasks.items = t.S.m.tasks.items.filter(i => i.id !== 'T-0001');
+  const ver = t.S.ver, writes = t.writes.length;
+  assert.equal(t.O.undoLast(), true, 'Ctrl Z is answered, by the toast');
+  await drained(t);
+  assert.equal(t.S.toasts.at(-1).text, 'Can’t undo: T-0001 is gone.');
+  assert.deepEqual([t.S.ver, t.writes.length], [ver, writes], 'nothing written');
+  t.O.commit(t.O.OPS.meta('T-0002', { urgency: 'soon' }), { toast: 'Changed.', undo: t.O.OPS.meta('T-0002', { urgency: 'soon' }), undone: 'changed the urgency of T-0002' });
+  await drained(t);
+  assert.equal(t.O.undoLast(), true, 'an Undo that changes nothing is answered too');
+  assert.equal(t.S.toasts.at(-1).text, 'Nothing to undo: your files already hold what was there before.');
+});
+
+test('each action in the Undo history keeps its toast\'s text and the place its Undo goes back to, which the page gives it', async () => {
+  const t = await opened();
+  t.O.patch('T-0001', { urgency: 'soon' }, 'Changed the urgency of T-0001.', t.O.OPS.meta('T-0001', { urgency: '' }));
+  const id = t.O.lastToastId(), at = { view: 'today', cur: 'r-T-0001', focus: ['#f-urg'] };
+  assert.deepEqual(t.O.undoable(), [{ id, of: 'T-0001', text: 'Changed the urgency of T-0001.', at: null }]);
+  t.O.undoPlace(id, at);
+  assert.deepEqual(t.O.undoable()[0].at, at);
+  t.O.patch('T-0001', { urgency: 'later' }, 'Changed the urgency of T-0001 again.', t.O.OPS.meta('T-0001', { urgency: 'soon' }));
+  const next = t.O.lastToastId();
+  t.O.undoPlace(next, { view: 'next' });
+  t.O.toastJoin(id, next);
+  assert.deepEqual(t.O.undoable().map(u => [u.id, u.at]), [[next, at]], 'two edits joined go back to where the first was made');
 });
 
 // Edits to T-0001's urgency, one after the other, each with its toast and Undo
@@ -2760,11 +2808,25 @@ function loadRender() {
   const element = (sel) => { found[sel] = { focus() { focused.push(sel); } }; };
   const location = { hash: '', replace() {} };
   const load = new Function('localStorage', 'location', 'document', 'window', 'requestAnimationFrame', 'console', `${CORE}\n${readRepo('ui/files.js')}\n${readRepo('ui/model.js')}\n${readRepo('ui/links.js')}\n${VIEW_FILES.map(readRepo).join('\n')}\n${readRepo('ui/render.js')}\n;return D;`);
-  const D = load({ getItem: () => null, setItem() {} }, location, document, { innerWidth: 1234 }, (f) => { frames.push(f); return frames.length; }, { error(e) { errors.push(e); } });
+  const window = { innerWidth: 1234 };
+  const D = load({ getItem: () => null, setItem() {} }, location, document, window, (f) => { frames.push(f); return frames.length; }, { error(e) { errors.push(e); } });
   const after = [];
   D.files.install('afterDraw', () => { after.push(D.model.S.focusSel); });
-  return { D, R: D.render, S: D.model.S, frames, template, after, element, found, focused, errors };
+  return { D, R: D.render, S: D.model.S, frames, template, after, element, found, focused, errors, document, window };
 }
+
+test('every draw gives the main column room under its end as tall as the toasts stand, so its last row can scroll clear of them', () => {
+  const { R, document, window, found } = loadRender(), props = {};
+  window.innerHeight = 900;
+  document.documentElement = { style: { setProperty: (k, v) => { props[k] = v; } } };
+  found['.toasts'] = { getBoundingClientRect: () => ({ top: 722, bottom: 782 }) };
+  R.renderNow();
+  assert.equal(props['--toast-room'], '190px', 'the toasts\' height from the window\'s foot, and 12px');
+  found['.toasts'] = { getBoundingClientRect: () => ({ top: 0, bottom: 0 }) };
+  R.renderNow();
+  assert.equal(props['--toast-room'], '0px', 'and none once they have gone');
+  assert.doesNotMatch(readRepo('ui/input.js'), /--toast-room/, 'input sets no layout');
+});
 
 test('render offers its interface on D.render, and keeps the morph private', () => {
   const { D, R } = loadRender();
@@ -5235,6 +5297,11 @@ test('Acknowledge all puts the cursor on the row before the cards, so J goes on 
   assert.equal(S.cur, 'prep-EV-0001');
   I.onKey(keyOn('j'));
   assert.equal(S.cur, 'prep-EV-0008', 'none skipped');
+  rows.splice(1, 0, ...cardRows());
+  for (const r of rows) element('.main [data-k="' + (r.k || 'r-' + r) + '"] .t');
+  S.cur = 'prep-EV-0008'; focused.length = 0;
+  ctrlZ(t);
+  assert.deepEqual([S.cur, focused.at(-1)], ['ack-EV-0002', '.main [data-k="ack-EV-0002"] .t'], 'its Undo puts the cursor and the focus on the first Meeting card');
   const first = [...cardRows(), ...preps()], u = newsEvents(loadInput({ rows: first }));
   u.S.view = 'inbox'; u.element('#page-title'); u.S.cur = 'ack-EV-0001';
   u.I.ACT['ev-ack-all'](elWith({}));
@@ -5249,86 +5316,124 @@ test('Acknowledge all puts the cursor on the row before the cards, so J goes on 
 const ctrlZ = (t) => t.I.onKey(keyOn('z', undefined, { ctrlKey: true }));
 const toastUndoBtn = (t) => t.I.ACT.undo(elWith({ 'data-v': String(t.S.toasts.filter(x => x.undo).at(-1).id) }));
 
-test('the toast\'s Undo after an acknowledge puts the focus where Ctrl Z does: on the next card\'s Acknowledged', () => {
+test('the Undo of an acknowledge, by Ctrl Z or the toast, puts the cursor and the focus back on the card that came back', () => {
   for (const undo of [ctrlZ, toastUndoBtn]) {
     const rows = ACK_ROWS(), t = newsEvents(loadInput({ rows })), { I, S, D, focused, element } = t;
     S.view = 'inbox';
+    titled(t, rows);
     for (const id of ['EV-0001', 'EV-0002', 'EV-0003', 'EV-0008', 'T-0001']) element(ACK_BTN(id));
-    element('#page-title'); element('#panel-top');
+    element('#panel-top');
     S.cur = 'ack-EV-0001';
     I.ACT['cmt-ack'](ackOn('EV-0001'));
     rows.splice(2, 1);
     assert.deepEqual([S.cur, focused.at(-1)], ['ack-EV-0003', ACK_BTN('EV-0003')]);
+    rows.splice(2, 0, { k: 'ack-EV-0001', row: 'EV-0001' });
     focused.length = 0;
     undo(t);
     assert.ok(D.model.newEvents().some(e => e.id === 'EV-0001'), 'undone');
-    assert.deepEqual([S.cur, focused.at(-1)], ['ack-EV-0003', ACK_BTN('EV-0003')], undo.name);
+    assert.deepEqual([S.cur, focused.at(-1)], ['ack-EV-0001', '.main [data-k="ack-EV-0001"] .t'], undo.name);
   }
 });
 
-test('the toast\'s Undo after deleting a Task puts the focus where Ctrl Z does: on the next row\'s title', () => {
+test('the Undo of a delete from the Side panel opens the panel on it again, with the cursor on its row', () => {
   for (const undo of [ctrlZ, toastUndoBtn]) {
-    const rows = ['T-0001', 'T-0003', 'T-0004'], t = loadInput({ rows }), { I, S, D, focused } = t;
-    withEvents(t); titled(t, rows);
+    const rows = ['T-0001', 'T-0003', 'T-0004'], t = loadInput({ rows }), { I, S, D, focused, element } = t;
+    withEvents(t); titled(t, rows); element('#panel-top');
     I.select('T-0003');
-    I.ACT.del(elWith({ 'data-id': 'T-0003' }));
+    I.ACT.del(elWith({ 'data-id': 'T-0003', 'data-act': 'del' }, { closest: (s) => (s === '.panel' ? {} : null) }));
     rows.splice(1, 1);
+    assert.deepEqual([S.panel, S.cur], [false, 'r-T-0004']);
+    rows.splice(1, 0, 'T-0003');
     focused.length = 0;
     undo(t);
     assert.ok(D.model.item('T-0003'), 'undone');
-    assert.deepEqual([S.cur, focused.at(-1)], ['r-T-0004', '.main [data-k="r-T-0004"] .t'], undo.name);
+    assert.deepEqual([S.panel, S.sel, S.cur, focused.at(-1)], [true, 'T-0003', 'r-T-0003', '#panel-top'], undo.name);
   }
 });
 
-test('with the focus on the page, Ctrl Z after an acknowledge or a delete leaves the focus and the cursor where they are', () => {
+test('Ctrl Z after the User has moved on still brings the cursor and the focus back to what came back', () => {
   const rows = ACK_ROWS(), t = newsEvents(loadInput({ rows })), { I, S, focused, element, document } = t;
   S.view = 'inbox';
+  titled(t, rows);
   for (const id of ['EV-0001', 'EV-0002', 'EV-0003', 'EV-0008']) element(ACK_BTN(id));
-  element('#page-title');
   S.cur = 'ack-EV-0001';
   I.ACT['cmt-ack'](ackOn('EV-0001'));
-  rows.splice(2, 1);
   // J moves on, and the focus with it
   S.cur = 'ack-EV-0008'; document.activeElement = element(ACK_BTN('EV-0008')); focused.length = 0;
   ctrlZ(t);
-  assert.deepEqual([S.cur, focused], ['ack-EV-0008', []]);
+  assert.deepEqual([S.cur, focused.at(-1)], ['ack-EV-0001', '.main [data-k="ack-EV-0001"] .t']);
   const r2 = ['T-0001', 'T-0003', 'T-0004'], u = loadInput({ rows: r2 });
   withEvents(u); titled(u, r2);
-  u.I.select('T-0003');
-  u.I.ACT.del(elWith({ 'data-id': 'T-0003' }));
-  r2.splice(1, 1);
+  u.S.cur = 'r-T-0003';
+  u.I.onKey(keyOn('x'));
+  assert.equal(u.S.cur, 'r-T-0004');
   u.S.cur = 'r-T-0001'; u.document.activeElement = u.element('.main [data-k="r-T-0001"] .t'); u.focused.length = 0;
   ctrlZ(u);
-  assert.deepEqual([u.S.cur, u.focused], ['r-T-0001', []], 'after a delete too');
+  assert.equal(u.D.model.whereOf('T-0003'), 'open', 'undone');
+  assert.deepEqual([u.S.cur, u.focused.at(-1)], ['r-T-0003', '.main [data-k="r-T-0003"] .t'], 'after X on a row too');
 });
 
-test('an older toast\'s Undo whose place for the focus has gone puts it on the cursor\'s row, or the View\'s title, in sight', () => {
+test('the Undo of an answer on a change card puts the cursor and the focus back on its first answer', () => {
+  const card = { k: 'c-rel|T-0001|P-0001', row: '' }, next = { k: 'c-priority|P-0002', row: '' }, rows = ['T-0002', card, next];
+  const t = loadInput({ rows }), { I, S, D, focused, element } = t;
+  withEvents(t);
+  for (const r of rows) element('.main [data-k="' + (r.k || 'r-' + r) + '"] ' + (r.row === '' ? '.right button' : '.t'));
+  D.ops.relYes = () => D.ops.commit(D.ops.OPS.addTag('T-0001', 'Lab'), { toast: 'Related T-0001 and P-0001.', undo: D.ops.OPS.removeTag('T-0001', 'Lab'), undone: 'related T-0001 and P-0001' });
+  const on = (r, v) => elWith({ 'data-v': v, 'data-act': 'chg-yes' }, { closest: (s) => (s === '[data-row]' ? { getAttribute: (a) => (a === 'data-k' ? r.k : r.row) } : null) });
+  S.view = 'inbox'; S.cur = card.k;
+  I.ACT['chg-yes'](on(card, 'line one'));
+  assert.equal(S.cur, next.k);
+  S.cur = 'r-T-0002'; focused.length = 0;
+  ctrlZ(t);
+  assert.deepEqual([S.cur, focused.at(-1), S.toasts.at(-1).text], [card.k, '.main [data-k="' + card.k + '"] .right button', 'Undone: related T-0001 and P-0001']);
+});
+
+test('the Undo of an edit in the Side panel goes back to its View, opens the panel on its Item and focuses the field', () => {
+  const rows = ['T-0001', 'T-0003'], t = loadInput({ rows }), { I, S, D, focused, element } = t;
+  withEvents(t); titled(t, rows); element('#f-urg'); element('#panel-top');
+  I.select('T-0003');
+  I.CH.urg(elWith({ 'data-id': 'T-0003' }, { id: 'f-urg', tagName: 'SELECT', value: 'soon', closest: (s) => (s === '.panel' ? {} : null) }));
+  assert.equal(D.model.item('T-0003').meta.urgency, 'soon');
+  I.go('next');
+  assert.deepEqual([S.view, S.panel], ['next', false]);
+  focused.length = 0;
+  ctrlZ(t);
+  assert.notEqual(D.model.item('T-0003').meta.urgency, 'soon', 'undone');
+  assert.deepEqual([S.view, S.panel, S.sel, S.cur, focused.at(-1)], ['today', true, 'T-0003', 'r-T-0003', '#f-urg']);
+});
+
+test('every handler of a click, change, typing, form or key keeps where its action was done, for its Undo', () => {
+  const { I } = loadInput();
+  for (const [name, table] of Object.entries({ ACT: I.ACT, CH: I.CH, IN: I.IN, SUB: I.SUB })) {
+    for (const [k, fn] of Object.entries(table)) assert.equal(fn.placed, true, name + '.' + k);
+  }
+  // the keys in fields, kept private, are wrapped where they are made
+  assert.match(readRepo('ui/input.js'), /\n\[IN, SUB, KD\]\.forEach\(function \(t\) \{ Object\.keys\(t\)\.forEach\(function \(k\) \{ t\[k\] = placed\(t\[k\]\); \}\); \}\);/);
+});
+
+test('an older toast\'s Undo whose place for the focus has gone puts it on the row the cursor goes back to, or the View\'s title, in sight', () => {
   const rows = ['T-0001', 'T-0003', 'T-0004'], t = loadInput({ rows }), { I, S, D, focused, document } = t;
   withEvents(t); titled(t, rows);
   const gone = new Set(), q = document.querySelector;
   document.querySelector = (s) => (gone.has(s) ? null : q(s));
-  I.select('T-0003');
-  I.ACT.del(elWith({ 'data-id': 'T-0003' }));
-  rows.splice(1, 1);
+  S.cur = 'r-T-0003';
+  I.onKey(keyOn('x'));
   const first = S.toasts.filter(x => x.undo).at(-1).id;
-  I.select('T-0004');
-  I.ACT.del(elWith({ 'data-id': 'T-0004' }));
-  rows.splice(1, 1); gone.add('.main [data-k="r-T-0004"] .t');
-  assert.equal(S.cur, 'r-T-0001');
+  rows.splice(1, 1); gone.add('.main [data-k="r-T-0003"] .t');
+  assert.equal(S.cur, 'r-T-0004');
   document.activeElement = { closest: (s) => (s === '.toasts' ? {} : null) }; focused.length = 0;
   I.ACT.undo(elWith({ 'data-v': String(first) }));
-  assert.ok(D.model.item('T-0003'), 'undone');
-  assert.deepEqual(focused.at(-1), '.main [data-k="r-T-0001"] .t');
+  assert.equal(D.model.whereOf('T-0003'), 'open', 'undone');
+  assert.deepEqual([S.cur, focused.at(-1)], ['r-T-0003', '#page-title'], 'its row isn\'t drawn: the title');
   t.scrolled.length = 0; D.files.fire('afterDraw');
-  assert.deepEqual(t.scrolled, ['.main [data-k="r-T-0001"] .t'], 'and scrolled into view');
+  assert.deepEqual(t.scrolled, ['#page-title'], 'and scrolled into view');
 });
 
 test('an act\'s Undo entry is its own toast\'s, whatever toast comes after it', () => {
   const rows = ['T-0001', 'T-0003', 'T-0004'], t = loadInput({ rows }), { I, S, D, focused, document } = t;
   withEvents(t); titled(t, rows);
-  I.select('T-0003');
-  I.ACT.del(elWith({ 'data-id': 'T-0003' }));
-  rows.splice(1, 1);
+  S.cur = 'r-T-0003';
+  I.onKey(keyOn('x'));
   const mine = S.toasts.filter(x => x.undo).at(-1).id;
   D.ops.commit(D.ops.OPS.addTag('T-0001', 'Lab'), { toast: 'Tagged.', undo: D.ops.OPS.removeTag('T-0001', 'Lab') });
   S.cur = 'r-T-0001';
@@ -5337,7 +5442,7 @@ test('an act\'s Undo entry is its own toast\'s, whatever toast comes after it', 
   assert.deepEqual(focused, ['.main [data-k="r-T-0001"] .t'], 'the newer toast names no place: the cursor\'s row');
   focused.length = 0;
   I.ACT.undo(elWith({ 'data-v': String(mine) }));
-  assert.deepEqual(focused.at(-1), '.main [data-k="r-T-0004"] .t', 'the delete\'s own toast still puts it where the delete left it');
+  assert.deepEqual([S.cur, focused.at(-1)], ['r-T-0003', '.main [data-k="r-T-0003"] .t'], 'the X\'s own toast still puts it back where the X was');
 });
 
 test('an Undo that names no place for the focus, pressed on the toast, puts it on the cursor\'s row, or the View\'s title', () => {
@@ -5381,11 +5486,11 @@ test('a Snooze from a row puts the cursor and focus on the next row, and its Und
     undo(t);
     assert.deepEqual([t.S.cur, t.focused.at(-1)], ['r-T-0003', '.main [data-k="r-T-0003"] .t'], name);
   }
-  // once the User has moved on, Ctrl Z leaves the cursor and the focus there
+  // once the User has moved on, Ctrl Z still brings them back
   const t = snoozed();
   t.S.cur = 'r-T-0001'; t.document.activeElement = t.document.querySelector('.main [data-k="r-T-0001"] .t');
   ctrlZ(t);
-  assert.deepEqual([t.S.cur, t.focused], ['r-T-0001', []], 'moved on');
+  assert.deepEqual([t.S.cur, t.focused.at(-1)], ['r-T-0003', '.main [data-k="r-T-0003"] .t'], 'moved on');
 });
 
 test('Ctrl Z after the toasts have gone still undoes, newest first, and brings the focus back as it would have', () => {
@@ -5434,6 +5539,36 @@ test('when a toast shows over the focused element, its pane scrolls it clear abo
   document.activeElement = { getBoundingClientRect: () => ({ top: 700, bottom: 730, left: 600, right: 900 }), closest: () => null };
   toast(1600);
   assert.equal(pane.scrollTop, 140, 'nor when it is in neither pane');
+});
+
+test('J or K moving the cursor to a row under a toast scrolls the row clear above it, at any width', () => {
+  for (const vw of [420, 1400]) {
+    const rows = ['T-0001', 'T-0003'], t = loadInput({ rows }), { I, D, document, element, window } = t;
+    withEvents(t); titled(t, rows);
+    const w = Math.min(600, vw - 32), pane = { scrollTop: 100 }, props = {};
+    window.innerWidth = vw; window.innerHeight = 900;
+    document.documentElement.style = { setProperty: (k, v) => { props[k] = v; } };
+    element('.toasts', { getBoundingClientRect: () => ({ top: 722, bottom: 782, left: (vw - w) / 2, right: (vw + w) / 2 }) });
+    const row = { getBoundingClientRect: () => ({ top: 700, bottom: 760, left: 20, right: vw - 20 }) };
+    const at = { getBoundingClientRect: () => ({ top: 710, bottom: 740, left: 40, right: 200 }), closest: (s) => (s === '.main, .panel' ? pane : s === '.main [data-row]' ? row : null) };
+    D.ops.toastShow('Done.', true); D.files.fire('afterDraw');
+    I.onKey(keyOn('j'));
+    document.activeElement = at;
+    D.files.fire('afterDraw');
+    assert.equal(pane.scrollTop, 150, vw + ': the whole row, 12px above the toast');
+    D.files.fire('afterDraw');
+    assert.equal(pane.scrollTop, 150, vw + ': once, not on every draw');
+    assert.equal(props['--toast-room'], undefined, vw + ': the room under the rows is render\'s to set');
+  }
+  assert.match(readRepo('ui/discerny.css'), /#app:has\(\.toast\) \.main::after\{content:'';display:block;height:var\(--toast-room,0\)\}/);
+});
+
+test('a toast\'s Undo button says Ctrl Z does the same, on one line', () => {
+  const t = loadInput(), { D, S } = t;
+  D.ops.toastShow('Changed the urgency of T-0001.', D.ops.OPS.meta('T-0001', { urgency: '' }));
+  assert.match(D.views.page(), /<button type="button" class="undo" data-act="undo" data-v="\d+">Undo \(Ctrl Z\)<\/button>/);
+  assert.match(readRepo('ui/discerny.css'), /\.toast \.undo\{flex:none;white-space:nowrap;/);
+  assert.ok(S.toasts.length);
 });
 
 test('Escape with the Snooze choices open closes them and puts the focus back on Snooze…, in sight, leaving the panel open', () => {
@@ -6185,7 +6320,7 @@ test('picking a Parent for a Project shows a toast with an Undo, and Ctrl Z in t
   assert.equal(zIn(t, el).defaultPrevented, true, 'Ctrl Z in the select is the page\'s Undo');
   await drained(t);
   assert.equal(t.folder['PROJECTS.md'], before);
-  assert.equal(t.S.toasts.at(-1).text, 'Undone.');
+  assert.equal(t.S.toasts.at(-1).text, 'Undone: changed the parent of PRJ-0002');
 });
 
 test('renaming a System shows a toast with an Undo, and Ctrl Z puts SYSTEMS.md back', async () => {
@@ -6526,21 +6661,23 @@ test('Ctrl Z in the empty field the focus lands in after a chip is taken off, or
   for (const f of ['TASKS.md', 'INTERACTIONS.md']) assert.equal(t.folder[f], before[f], f);
 });
 
-test('Ctrl Z in a select or date that isn\'t a field of what the last edit changed does nothing', async () => {
+test('Ctrl Z in any select or date is the page\'s Undo, whatever it is on, and goes back through the history a press at a time', async () => {
   const t = await inputOpened();
+  t.I.select('T-0041');
+  t.I.CH.urg(fieldOf('T-0041', 'f-urg', 'soon', {}, { tagName: 'SELECT' }));
   t.I.select('T-0040');
   t.I.CH.p(fieldOf('T-0040', 'f-p', 'high', {}, { tagName: 'SELECT' }));
   await drained(t);
-  for (const el of [elWith({}, { id: 'people-g', tagName: 'SELECT', type: 'select-one', value: '' }), elWith({}, { id: 'wb-sort', tagName: 'SELECT', type: 'select-one', value: '' }), fieldOf('T-0041', 'f-urg', '', {}, { tagName: 'SELECT' }), fieldOf('T-0041', 'f-due', '', {}, { type: 'date' })]) {
-    t.document.activeElement = el;
-    assert.equal(zIn(t, el).defaultPrevented, true, el.id + ': the browser does nothing either');
-    assert.equal(t.D.model.item('T-0040').meta.priority, 'high', el.id);
-    assert.ok(t.S.toasts.at(-1).undo, el.id + ': the Undo is still there');
-  }
-  const urg = fieldOf('T-0040', 'f-urg', 'this week', {}, { tagName: 'SELECT' });
-  t.document.activeElement = urg;
-  assert.equal(zIn(t, urg).defaultPrevented, true);
-  assert.equal(t.D.model.item('T-0040').meta.priority, 'medium', 'a select of the Item the edit was on undoes it');
+  const was = t.D.model.item('T-0041').meta.urgency;
+  const other = [elWith({}, { id: 'people-g', tagName: 'SELECT', type: 'select-one', value: '' }), fieldOf('T-0041', 'f-due', '', {}, { type: 'date' })];
+  t.document.activeElement = other[0];
+  assert.equal(zIn(t, other[0]).defaultPrevented, true, 'a select on no Item');
+  assert.equal(t.D.model.item('T-0040').meta.priority, 'medium', 'undoes the newest action, on another Item');
+  t.document.activeElement = other[1];
+  assert.equal(zIn(t, other[1]).defaultPrevented, true, 'a date on another Item');
+  assert.notEqual(t.D.model.item('T-0041').meta.urgency, was, 'then the one before it');
+  assert.equal(zIn(t, other[1]).defaultPrevented, true);
+  assert.equal(t.S.toasts.at(-1).text, 'Nothing to undo.', 'and with none left, says so');
 });
 
 test('the browser\'s own undo only ever changes the field the User is typing in', async () => {
@@ -6952,3 +7089,199 @@ test('every other View counts the sections it shows, and only those with somethi
   m.tasks = C.parse('# Tasks\n\n<!-- next-id: 9 -->\n- [ ] T-0001 Order the widgets {type: task}\n  - comment: {added-datetime: 2026-01-01 09:00; author: email; acknowledged: no}\n    News\n'); t.S.ver++;
   assert.equal(viewOf(t, 'inbox').sub, '1 item with new comments');
 });
+
+// ---------------------------------------------------------------- where an Undo leaves the focus, and what it keeps
+
+// a control in the Side panel, on a line (a Relationship, a chip, a sub-task, a Comment) holding the controls others too, in a field or
+// section holding box
+const inPanel = (attrs, { others = [], box = null } = {}) => {
+  const line = { querySelectorAll: () => [...others, el] };
+  const el = elWith(attrs, { closest: (s) => (s === '.panel' ? {} : s === '.lrow, .tag, .subrow, .cmt' ? (others.length ? line : null) : s === '.f, section' ? box : null) });
+  return el;
+};
+const fieldBox = (id) => ({ querySelector: (s) => (s === '.in[id]' ? { id } : null) });
+
+test('after the Undo of a delete from the Side panel the focus is on what came back, the panel\'s top, never on Delete, and in sight', () => {
+  for (const [act, id, rows] of [['del', 'T-0003', ['T-0001', 'T-0003', 'T-0004']], ['ev-del', 'EV-0005', ['T-0001', 'T-0003']]]) {
+    for (const undo of [ctrlZ, toastUndoBtn]) {
+      const t = loadInput({ rows }), { I, S, D, focused, element, scrolled } = t;
+      withEvents(t); titled(t, rows); element('#panel-top');
+      element('.panel [data-act="' + act + '"][data-id="' + id + '"]');
+      I.select(id);
+      I.ACT[act](inPanel({ 'data-act': act, 'data-id': id }));
+      assert.equal(D.model.labelOf(id), null, act + ' deleted');
+      focused.length = 0; scrolled.length = 0;
+      undo(t);
+      assert.deepEqual([S.sel, S.panel, focused.at(-1)], [id, true, '#panel-top'], act + ' ' + undo.name);
+      D.files.fire('afterDraw');
+      assert.deepEqual(scrolled, ['#panel-top'], act + ': scrolled into view');
+    }
+  }
+});
+
+test('after the Undo of a removal in the Side panel the focus is on what came back: its line, or the field it is in', () => {
+  const rows = ['T-0001', 'T-0003'], t = loadInput({ rows }), { I, D, focused, element } = t;
+  withEvents(t, { rels: '- T-0001 ~ T-0003 {kind: related}\n- T-0001 -> SYS-0001 {kind: concerns}\n' }); titled(t, rows); element('#panel-top');
+  I.select('T-0001');
+  const raw = D.model.relsOf('T-0001').filter(r => r.other === 'T-0003')[0].raw;
+  const open = elWith({ 'data-act': 'any', 'data-id': 'T-0003' }), sel = '.panel [data-act="any"][data-id="T-0003"]';
+  element(sel); element('.panel [data-act="rel-del"][data-v="' + raw + '"]');
+  I.ACT['rel-del'](inPanel({ 'data-act': 'rel-del', 'data-v': raw }, { others: [open] }));
+  assert.equal(D.model.relsOf('T-0001').length, 1);
+  focused.length = 0; ctrlZ(t);
+  assert.equal(D.model.relsOf('T-0001').length, 2, 'undone');
+  assert.equal(focused.at(-1), sel, 'a Relationship: its title');
+  D.ops.commit(D.ops.OPS.addTag('T-0001', 'Lab'), { toast: 'Tagged.', undo: D.ops.OPS.removeTag('T-0001', 'Lab'), undone: 'tagged T-0001' });
+  element('#f-tag'); element('.panel [data-act="tag-del"][data-id="T-0001"][data-v="Lab"]');
+  I.ACT['tag-del'](inPanel({ 'data-act': 'tag-del', 'data-id': 'T-0001', 'data-v': 'Lab' }, { box: fieldBox('f-tag') }));
+  focused.length = 0; ctrlZ(t);
+  assert.equal(focused.at(-1), '#f-tag', 'a tag, with nothing else on its chip: the field');
+});
+
+test('after the Undo of a Relationship or System picked from a search the focus is on that search', () => {
+  for (const [act, sel, other] of [['link-add', '#f-linkq', 'T-0003'], ['sys-add', '#f-sys', 'SYS-0001']]) {
+    const rows = ['T-0001', 'T-0003'], t = loadInput({ rows }), { I, D, focused, element } = t;
+    withEvents(t); titled(t, rows); element('#panel-top'); element(sel);
+    element('.panel [data-act="' + act + '"][data-v="' + other + '"]');
+    I.select('T-0001');
+    I.ACT[act](inPanel({ 'data-act': act, 'data-v': other }));
+    assert.equal(D.model.relsOf('T-0001').length, 1, act);
+    focused.length = 0; ctrlZ(t);
+    assert.deepEqual([D.model.relsOf('T-0001').length, focused.at(-1)], [0, sel], act);
+  }
+});
+
+test('after the Undo of a Prep estimate the focus is on the Prep estimate', () => {
+  const rows = ['T-0001'], t = loadInput({ rows }), { I, D, focused, element } = t;
+  withEvents(t); titled(t, rows); element('#panel-top'); element('#f-prep');
+  I.select('T-0001');
+  const el = elWith({ 'data-id': 'T-0001', 'data-ch': 'prep-est' }, { id: 'f-prep', tagName: 'SELECT', value: 'PT2H', closest: (s) => (s === '.panel' ? {} : null) });
+  I.CH['prep-est'](el);
+  assert.equal(D.model.item('T-0001').meta['prep-estimate-duration'], 'PT2H');
+  I.go('next'); focused.length = 0;
+  ctrlZ(t);
+  assert.deepEqual([D.model.item('T-0001').meta['prep-estimate-duration'] || '', focused.at(-1)], ['', '#f-prep']);
+  assert.equal(t.S.toasts.at(-1).text, 'Undone: set the Prep estimate of T-0001');
+});
+
+test('a Merge picked in the Side panel puts the focus on the Item merged into, and its Undo on the one that came back', () => {
+  for (const undo of [ctrlZ, toastUndoBtn]) {
+    const rows = ['T-0001', 'T-0003', 'T-0004'], t = loadInput({ rows }), { I, S, D, focused, element } = t;
+    withEvents(t); titled(t, rows); element('#panel-top');
+    I.select('T-0003'); S.mergeFor = 'T-0003';
+    focused.length = 0;
+    I.ACT['merge-pick'](inPanel({ 'data-act': 'merge-pick', 'data-v': 'T-0004' }));
+    assert.equal(D.model.item('T-0004'), null, 'merged');
+    assert.deepEqual([S.sel, focused.at(-1)], ['T-0003', '#panel-top'], 'on the Item merged into');
+    rows.splice(2, 1);
+    I.select('T-0001'); rows.splice(2, 0, 'T-0004'); focused.length = 0;
+    undo(t);
+    assert.ok(D.model.item('T-0004'), 'undone');
+    assert.deepEqual([S.sel, S.cur, focused.at(-1)], ['T-0004', 'r-T-0004', '#panel-top'], 'on the duplicate that came back ' + undo.name);
+  }
+});
+
+test('deleting a Comment puts the focus on the next one\'s Delete, or on the Comments box after the last', () => {
+  const t = loadInput({ rows: ['T-0001'] }), { I, D, focused, element } = t;
+  withEvents(t);
+  const C = (n) => '  - comment: {added-datetime: 2026-01-0' + n + ' 09:00; author: user}\n    Note ' + n + '\n';
+  t.S.m.tasks = D.core.parse('# Tasks\n\n<!-- next-id: 9 -->\n- [ ] T-0001 Order the widgets {type: task}\n' + C(1) + C(2) + C(3));
+  t.S.ver++;
+  const delSel = (k) => '.panel [data-act="cmt-del"][data-id="T-0001"][data-v="' + k + '"]';
+  for (const k of [0, 1, 2]) element(delSel(k));
+  element('#f-cmt');
+  // the Comments as drawn, oldest first, then the box to add one
+  const box = { querySelector: () => null, nextElementSibling: null };
+  const cmt = (k, next) => ({ querySelector: (s) => (s === '[data-act="cmt-del"]' ? elWith({ 'data-v': String(k) }) : null), nextElementSibling: next });
+  const del = (k, line) => { focused.length = 0; I.ACT['cmt-del'](elWith({ 'data-id': 'T-0001', 'data-v': String(k) }, { closest: (s) => (s === '.cmt' ? line : s === '.panel' ? {} : null) })); return focused.at(-1); };
+  I.select('T-0001');
+  assert.equal(del(1, cmt(1, cmt(2, box))), delSel(1), 'the next, moved up one');
+  assert.equal(D.model.commentAt('T-0001', 1).v, 'Note 3');
+  assert.equal(del(1, cmt(1, box)), '#f-cmt', 'after the last, the Comments box');
+});
+
+test('an Undo keeps what the User has typed and not sent, and it is back when its Item opens again', () => {
+  const rows = ['T-0001', 'T-0003', 'T-0004'], t = loadInput({ rows }), { I, S, D, element } = t;
+  withEvents(t); titled(t, rows); element('#panel-top'); element('#f-urg');
+  const urg = (id, v) => I.CH.urg(elWith({ 'data-id': id }, { id: 'f-urg', tagName: 'SELECT', value: v, closest: (s) => (s === '.panel' ? {} : null) }));
+  I.select('T-0003');
+  urg('T-0003', 'soon');
+  I.select('T-0001');
+  Object.assign(S, { cmtDraft: 'Half a comment', subDraft: 'Half a step', tagDraft: 'lab', newPrj: 'Gadg' });
+  ctrlZ(t);
+  assert.notEqual(D.model.item('T-0003').meta.urgency, 'soon', 'undone');
+  assert.deepEqual([S.sel, S.cmtDraft], ['T-0003', ''], 'not shown on the Item the Undo opened');
+  I.select('T-0001');
+  assert.deepEqual([S.cmtDraft, S.subDraft, S.tagDraft, S.newPrj], ['Half a comment', 'Half a step', 'lab', 'Gadg'], 'back on its own Item');
+  urg('T-0001', 'soon');
+  S.cmtDraft = 'More';
+  ctrlZ(t);
+  assert.equal(S.cmtDraft, 'More', 'and kept by an Undo on the same Item');
+});
+
+test('an Undo of something gone since says so, and leaves the page where it is', () => {
+  const rows = ['T-0001', 'T-0003'], t = loadInput({ rows }), { I, S, focused, element } = t;
+  withEvents(t); titled(t, rows); element('#panel-top'); element('#f-urg');
+  I.select('T-0003');
+  I.CH.urg(elWith({ 'data-id': 'T-0003' }, { id: 'f-urg', tagName: 'SELECT', value: 'soon', closest: (s) => (s === '.panel' ? {} : null) }));
+  I.go('next');
+  S.m.tasks.items = S.m.tasks.items.filter(i => i.id !== 'T-0003'); S.ver++;
+  const ver = S.ver; focused.length = 0;
+  ctrlZ(t);
+  assert.deepEqual([S.view, S.panel, S.ver, focused], ['next', false, ver, []]);
+  assert.equal(S.toasts.at(-1).text, 'Can’t undo: T-0003 is gone.');
+});
+
+test('the hint beside Delete task and Delete meeting says Ctrl Z undoes it', () => {
+  const src = readRepo('ui/views-panel.js');
+  assert.equal((src.match(/<span class="hint">Ctrl Z undoes it\.<\/span>/g) || []).length, 2);
+  assert.doesNotMatch(src, /undo for a few seconds/);
+});
+
+// Each action that offers an Undo, after what it needs is set up: Ctrl Z puts every file back as it was, and the toast after it names it.
+const UNDO_TABLE = [
+  ['Quick add', null, (t) => { t.S.qa = 'Call the bank'; t.I.ACT['qa-add'](elWith({})); }, /^added T-0042 Call the bank$/, 'loose'],
+  ['reopen from Done', (t) => t.I.ACT['done-now'](elWith({ 'data-id': 'T-0041' })), (t) => t.I.ACT.reopen(elWith({ 'data-id': 'T-0041' })), /^reopened T-0041 Wait for parts$/],
+  ['a tag added', (t) => t.I.select('T-0040'), (t) => t.I.onKey(keyOn('Enter', fieldOf('T-0040', 'f-tag', 'lab', { 'data-kd': 'tag' }, { closest() { return this; } }))), /^tagged T-0040 “lab”$/],
+  ['a tag removed', null, (t) => t.I.ACT['tag-del'](elWith({ 'data-id': 'T-0040', 'data-v': 'audit' })), /^took the tag “audit” off T-0040$/],
+  ['a dependency added', (t) => { t.I.select('T-0040'); t.S.tab = 'links'; t.S.linkMode = 'blocked'; }, (t) => t.I.addLink('T-0040', 'T-0041'), /^made T-0040 depend on T-0041$/],
+  ['a dependency removed', (t) => { t.I.select('T-0040'); t.S.tab = 'links'; t.S.linkMode = 'blocked'; t.I.addLink('T-0040', 'T-0041'); }, (t) => t.I.ACT['dep-del'](elWith({ 'data-id': 'T-0040', 'data-v': 'T-0041' })), /^made T-0040 stop depending on T-0041$/],
+  ['a Person checked', null, (t) => t.I.ACT['check-person'](elWith({ 'data-id': 'P-0002' })), /^marked Bo Example as checked$/],
+  ['a Person marked as left', null, (t) => t.I.ACT['p-st'](elWith({ 'data-id': 'P-0002', 'data-v': 'left' })), /^marked Bo Example as left$/],
+  ['a Person removed', null, (t) => t.I.ACT['p-remove'](elWith({ 'data-id': 'P-0003' })), /^removed Cy Example from People$/],
+  ['a Record renamed', (t) => t.I.select('SYS-0001'), (t) => t.I.CH['e-name'](fieldOf('SYS-0001', 'ef-name', 'General ledger')), /SYS-0001/],
+  ['a Record deleted', null, (t) => t.I.ACT['e-del-yes'](elWith({ 'data-id': 'SYS-0002' })), /^deleted SYS-0002 Payroll$/],
+  ['a chase', null, (t) => t.I.ACT.chase(elWith({ 'data-id': 'T-0041' })), /T-0041/],
+  ['the panel\'s Undo of a change', async (t) => {
+    t.folder['TASKS.md'] += '- [ ] T-0039 Ship it {type: task; due-date: 2027-01-08}\n  - comment: {added-datetime: 2026-01-01 09:00; author: email; acknowledged: no; changed: due-date; from: 2027-01-01; to: 2027-01-08}\n    Slips a week\n';
+    t.D.ops.applyLoaded(await t.D.ops.loadAll());
+  }, (t) => t.I.ACT['chg-undo'](elWith({ 'data-id': 'T-0039', 'data-v': 'due-date' })), /T-0039/],
+  ['Done', null, (t) => t.I.ACT['done-now'](elWith({ 'data-id': 'T-0040' })), /^completed T-0040 Book the audit$/],
+  ['Accept and done', async (t) => {
+    t.folder['INBOX.md'] = t.folder['INBOX.md'].replace('# Inbox\n\n', '# Inbox\n\n- [ ] T-0039 Proposed thing {type: task; interaction: none; received-datetime: 2026-01-01 09:00}\n\n');
+    t.D.ops.applyLoaded(await t.D.ops.loadAll());
+  }, (t) => t.I.ACT['done-now'](elWith({ 'data-id': 'T-0039' })), /T-0039/, 'loose'],
+  ['a Comment added', (t) => t.I.select('T-0040'), (t) => { t.S.cmtDraft = 'Called them'; t.I.ACT['cmt-add'](elWith({ 'data-id': 'T-0040' })); }, /^added a comment to T-0040$/],
+  ['a sub-task added', (t) => t.I.select('T-0040'), (t) => t.I.onKey(keyOn('Enter', fieldOf('T-0040', 'f-sub', 'Second step', { 'data-kd': 'sub' }, { closest() { return this; } }))), /^added a sub-task to T-0040$/],
+];
+/* 'loose': an ID once given is never given again, so the next-id counter stays moved on; and a proposal put back may stand
+   in another place in its file with its fields in another order, which reads the same */
+const loosely = (x) => x.split('\n').filter(l => l.trim() && !/^<!-- next-id/.test(l)).map(l => l.replace(/\{([^}]*)\}$/, (m, b) => '{' + b.split('; ').sort().join('; ') + '}')).sort().join('\n');
+for (const [what, setup, act, name, loose] of UNDO_TABLE) {
+  test('Ctrl Z takes back ' + what + ', every file as it was, and the toast after it names it', async () => {
+    const t = await inputOpened();
+    if (setup) { await setup(t); await drained(t); }
+    const before = { ...t.folder };
+    act(t);
+    undoable(t, what);
+    await drained(t);
+    assert.ok(Object.keys(before).some(k => t.folder[k] !== before[k]), what + ' is saved');
+    t.I.onKey(keyOn('z', undefined, { ctrlKey: true }));
+    await drained(t);
+    const text = t.S.toasts.at(-1).text;
+    assert.match(text, /^Undone: /, what);
+    assert.match(text.slice('Undone: '.length), name, what + ': ' + text);
+    assert.ok(text.length <= 82, what + ': fits a narrow window');
+    for (const k of Object.keys(before)) assert.equal(loose ? loosely(t.folder[k]) : t.folder[k], loose ? loosely(before[k]) : before[k], what + ': ' + k);
+  });
+}

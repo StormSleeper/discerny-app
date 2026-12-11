@@ -1263,12 +1263,16 @@ OPS.restoreEnt = function (kind, snap) {
 
 /* ===================== saving a change ===================== */
 function commit(job, opts) {
-  opts = opts || {};
   try { job.fn(S.m); } catch (e) { console.error('Could not apply change on screen', e); }
+  queue(job, opts);
+}
+// a change already made on screen: it goes on to be saved, with its toast
+function queue(job, opts) {
+  opts = opts || {};
   S.ver++;
   applyAliasNews();
   D.files.Q.jobs.push(job);
-  if (opts.toast) toastShow(opts.toast, opts.undo || null);
+  if (opts.toast) toastShow(opts.toast, opts.undo || null, opts.undone);
   D.files.fire('redraw');
   D.files.kick();
 }
@@ -1368,17 +1372,20 @@ function applyAliasNews() {
 }
 
 /* ===================== toasts and undo ===================== */
-/* The Undo history: the newest UNDO_MAX actions of this session, oldest first, each { id, undo, of }, its id that of the toast that
-   told of it. It outlives the toasts: Ctrl Z walks back through it after they have gone. Each Undo is saved, as any change is, to what
-   the files hold then, so it puts back only what its action changed. */
+/* The Undo history: the newest UNDO_MAX actions of this session, oldest first, each { id, undo, of, text, undone, at }, its id that of
+   the toast that told of it, and text what that toast said. It outlives the toasts: Ctrl Z walks back through it after they have gone.
+   Each Undo is saved, as any change is, to what the files hold then, so it puts back only what its action changed. at is where the
+   action was done, as the page gives it with undoPlace: the View, the row the cursor was on and what had the focus, which its Undo
+   goes back to. */
 var toastSeq = 0, UNDO_MAX = 20, undoHistory = [];
 // The record an Undo puts back: one given with owns, or the first ID in its op's label. Ctrl Z in a select or date of that record runs it.
 function owns(undo, id) { undo.of = id; return undo; }
 function ownerOf(undo) { var m = undo && !undo.of && typeof undo.label === 'string' ? undo.label.match(/\b[A-Z]{1,4}-\d{4,}\b/) : null; return undo ? undo.of || (m ? m[0] : null) : null; }
 function entryOf(id) { return undoHistory.filter(function (h) { return h.id === id; })[0] || null; }
-function toastShow(text, undo) {
+// undone, when given, is what the toast after its Undo names: "Undone: " and it
+function toastShow(text, undo, undone) {
   var id = ++toastSeq, x = { id: id, text: text, undo: !!undo };
-  if (undo) undoHistory = undoHistory.concat([{ id: id, undo: undo, of: ownerOf(undo) }]).slice(-UNDO_MAX);
+  if (undo) undoHistory = undoHistory.concat([{ id: id, undo: undo, of: ownerOf(undo), text: text, undone: undone || '', at: null }]).slice(-UNDO_MAX);
   S.toasts = S.toasts.concat([x]).slice(-3);
   setTimeout(function () { toastDrop(id); }, undo ? 9000 : 5000);
   D.files.fire('redraw');
@@ -1390,15 +1397,26 @@ function toastDrop(id) {
   S.toasts = S.toasts.filter(function (t) { return t.id !== id; });
   if (S.toasts.length !== n) D.files.fire('redraw');
 }
-// undoes action id, once: it leaves the history, and its toast goes
+// undoes action id, once: it leaves the history, and its toast goes. When the Undo would change nothing, as what it puts back is gone
+// from the files or is there already, it writes nothing and says so. Says whether it changed anything.
 function toastUndo(id) {
   var h = entryOf(id);
   undoHistory = undoHistory.filter(function (x) { return x !== h; });
   toastDrop(id);
-  if (!h) return;
+  if (!h) return false;
   var job = typeof h.undo === 'function' ? h.undo() : h.undo;
-  if (job) commit(job, { toast: 'Undone.' });
+  if (!job) return false;
+  var keys = job.keys || [], was = keys.map(function (k) { return JSON.stringify(S.m[k]); });
+  try { job.fn(S.m); } catch (e) { console.error('Could not apply change on screen', e); }
+  if (keys.every(function (k, n) { return JSON.stringify(S.m[k]) === was[n]; })) {
+    toastShow(h.of && D.model.labelOf(h.of) === null ? 'Can’t undo: ' + h.of + ' is gone.' : 'Nothing to undo: your files already hold what was there before.');
+    return false;
+  }
+  queue(job, { toast: undoneText(h) });
+  return true;
 }
+// What an Undo undid, as its toast says it: "Undone: " and the name its action gave it, short enough for a narrow window
+function undoneText(h) { return h.undone ? 'Undone: ' + D.model.clip(h.undone, 72) : 'Undone.'; }
 // Toast newer is for an edit that goes on from toast older's: its Undo goes back to before them both, by newer's Undo and then older's,
 // so whatever either changed goes back; and older goes
 function toastJoin(older, newer) {
@@ -1409,6 +1427,7 @@ function toastJoin(older, newer) {
     var jobs = [ua, ub].map(function (u) { return typeof u === 'function' ? u() : u; }).filter(Boolean);
     return jobs.length > 1 ? OPS.each(jobs) : jobs[0];
   }, a.of);
+  a.at = b.at || a.at;
   undoHistory = undoHistory.filter(function (x) { return x !== b; });
   toastDrop(older);
 }
@@ -1419,14 +1438,19 @@ function undoLast() {
   toastUndo(h.id);
   return true;
 }
-// what the page asks of the history: the newest toast's id, so far, and the actions in it, newest last, each { id, of }
+// what the page asks of the history: the newest toast's id, so far, and the actions in it, newest last, each { id, of, text, at }
 function lastToastId() { return toastSeq; }
-function undoable() { return undoHistory.map(function (h) { return { id: h.id, of: h.of }; }); }
+function undoable() { return undoHistory.map(function (h) { return { id: h.id, of: h.of, text: h.text, at: h.at }; }); }
+// where the page says action id was done, for its Undo to go back to
+function undoPlace(id, at) { var h = entryOf(id); if (h) h.at = at; }
 // an action whose save found it couldn't be made: its toast goes, and it leaves the history
 function forget(id) { undoHistory = undoHistory.filter(function (h) { return h.id !== id; }); toastDrop(id); }
 
 /* ===================== answers and actions that only commit ===================== */
-function patch(id, p, toast, undo) { commit(OPS.meta(id, p), toast ? { toast: toast, undo: undo } : null); }
+// undone names the action for the toast after its Undo, as "Undone: " says it
+function patch(id, p, toast, undo, undone) { commit(OPS.meta(id, p), toast ? { toast: toast, undo: undo, undone: undone } : null); }
+// an Item, Event or Record as an Undo's toast names it: its ID, and its title or name when it has one, short enough for a narrow window
+function nameOf(id) { var l = D.model.labelOf(id); return id + (l ? ' ' + D.model.clip(l, 32) : ''); }
 // a patch that sets an Item's due date and time from one value, as dueOf gives it ('' clears both)
 function duePatch(v) { var m = {}; setDue(m, v); return { 'due-date': m['due-date'] || '', 'due-time': m['due-time'] || '' }; }
 // a due date and time as a toast says it: "Tue 15 Dec, 10:00", or a time the page can't read with its note, "Tue 15 Dec (not a time: 25:00)"
@@ -1436,46 +1460,46 @@ function snoozeItem(id, days) {
   if (!i || !D.model.canSnooze(i) || !days) return;
   var was = dueOf(i.meta), today = D.model.todayStr(), hours = D.model.hoursSet(), due = snooze(was, days, today, hours);
   S.snoozeFor = null;
-  patch(id, duePatch(due), 'Snoozed ' + id + ' to ' + dueWords(due) + '.', OPS.meta(id, { 'due-date': i.meta['due-date'] || '', 'due-time': i.meta['due-time'] || '' }));
+  patch(id, duePatch(due), 'Snoozed ' + id + ' to ' + dueWords(due) + '.', OPS.meta(id, { 'due-date': i.meta['due-date'] || '', 'due-time': i.meta['due-time'] || '' }), 'snoozed ' + nameOf(id));
 }
 // Answers to change Proposals. Each says what it did, with an undo; a No is for good.
 function relYes(line) {
   var c = D.model.changeByLine(line), r = c && D.model.relOf(c), st = {};
   if (!r || !D.model.exists(c.a) || !D.model.exists(c.b)) return;
-  commit(OPS.relYes(c, r.line, st), { toast: r.type === 'prepares' ? r.from + ' prepares for ' + r.to + '.' : 'Related ' + c.a + ' and ' + c.b + '.', undo: OPS.relUnyes(c, r.line, st) });
+  commit(OPS.relYes(c, r.line, st), { toast: r.type === 'prepares' ? r.from + ' prepares for ' + r.to + '.' : 'Related ' + c.a + ' and ' + c.b + '.', undo: OPS.relUnyes(c, r.line, st), undone: r.type === 'prepares' ? 'made ' + r.from + ' prepare for ' + r.to : 'related ' + c.a + ' and ' + c.b });
 }
 function involvedYes(line) {
   var c = D.model.changeByLine(line), st = {};
   if (!c || c.type !== 'involved' || !D.model.exists(c.item) || !D.model.personById(c.id)) return;
-  commit(OPS.involvedYes(c, st), { toast: 'Added ' + c.name + ' to ' + c.item + '.', undo: OPS.involvedUnyes(c, st) });
+  commit(OPS.involvedYes(c, st), { toast: 'Added ' + c.name + ' to ' + c.item + '.', undo: OPS.involvedUnyes(c, st), undone: 'added ' + c.name + ' to ' + c.item });
 }
 function changeNo(line) {
   var c = D.model.changeByLine(line);
   if (!c) return;
   var what = c.type === 'relationship' ? c.a + ' and ' + c.b + ' won’t be proposed as related again.' : c.type === 'involved' ? c.name + ' won’t be proposed as involved in ' + c.item + ' again.' : c.type === 'priority' ? c.name + ' won’t be proposed as a Priority person for ' + D.model.plural(D.model.pauseDays(), 'day') + '.' : c.email + ' won’t be proposed again.';
-  var st = {};
-  commit(OPS.changeNo(c, st), { toast: 'No: ' + what, undo: OPS.changeUnno(c, noLine(c), st) });
+  var st = {}, to = c.type === 'relationship' ? 'relating ' + c.a + ' and ' + c.b : c.type === 'involved' ? c.name + ' in ' + c.item : c.type === 'priority' ? c.name + ' as a Priority person' : c.email;
+  commit(OPS.changeNo(c, st), { toast: 'No: ' + what, undo: OPS.changeUnno(c, noLine(c), st), undone: 'the No to ' + to });
 }
 function emailYes(line) {
   var c = D.model.changeByLine(line), st = {};
   if (!c || c.type !== 'email' || !D.model.personById(c.id)) return;
-  commit(OPS.emailYes(c, D.model.todayStr(), st), { toast: 'Added ' + c.email + ' to ' + c.name + '.', undo: OPS.emailUnyes(c, st, D.model.todayStr()) });
+  commit(OPS.emailYes(c, D.model.todayStr(), st), { toast: 'Added ' + c.email + ' to ' + c.name + '.', undo: OPS.emailUnyes(c, st, D.model.todayStr()), undone: 'added ' + c.email + ' to ' + c.name });
 }
 function prioYes(line) {
   var c = D.model.changeByLine(line), st = {};
   if (!c || c.type !== 'priority' || !D.model.personById(c.id)) return;
-  commit(OPS.prioYes(c, st), { toast: c.name + ' is a Priority person now.', undo: OPS.prioUnyes(c, st) });
+  commit(OPS.prioYes(c, st), { toast: c.name + ' is a Priority person now.', undo: OPS.prioUnyes(c, st), undone: 'made ' + c.name + ' a Priority person' });
 }
 function promotePerson(id) {
   var p = D.model.personById(id), st = {};
   if (!p || D.model.prioOf(p) !== 'off') return;
-  commit(OPS.promote(id, st), { toast: p.name + ' is a Priority person now.', undo: OPS.unpromote(id, st) });
+  commit(OPS.promote(id, st), { toast: p.name + ' is a Priority person now.', undo: OPS.unpromote(id, st), undone: 'made ' + p.name + ' a Priority person' });
 }
 function demotePerson(id) {
   var p = D.model.personById(id), st = {};
   if (!p || D.model.prioOf(p) !== 'on') return;
   var line = noLine({ type: 'priority', id: D.model.rid(id) });
-  commit(OPS.demote(id, line, st), { toast: p.name + ' is no longer a Priority person, and won’t be proposed as one for ' + D.model.plural(D.model.pauseDays(), 'day') + '.', undo: OPS.undemote(id, line, st) });
+  commit(OPS.demote(id, line, st), { toast: p.name + ' is no longer a Priority person, and won’t be proposed as one for ' + D.model.plural(D.model.pauseDays(), 'day') + '.', undo: OPS.undemote(id, line, st), undone: 'stopped ' + p.name + ' being a Priority person' });
 }
 // Undo on a Skill's latest change to a field puts back the value from before its first unacknowledged change, and acknowledges them all
 function undoChange(id, field) {
@@ -1483,7 +1507,7 @@ function undoChange(id, field) {
   if (!u) return;
   var st = {}, word = D.model.CHANGE_WORD[field] || field;
   if (field === 'waiting-on' && !u.value && D.model.isWaiting(x)) { toastShow(id + ' is still waiting, so it needs someone to wait on. Undo its status first, or name someone else.'); return; }
-  commit(OPS.fieldUndo(id, field, u.value, u.which, D.model.todayStr(), st), { toast: word + ' is ' + D.model.changeVal(field, u.value) + ' again on ' + id + '.', undo: OPS.fieldRedo(id, field, u.which, st) });
+  commit(OPS.fieldUndo(id, field, u.value, u.which, D.model.todayStr(), st), { toast: word + ' is ' + D.model.changeVal(field, u.value) + ' again on ' + id + '.', undo: OPS.fieldRedo(id, field, u.which, st), undone: 'put back the ' + word + ' of ' + id });
 }
 // Mark done on news that an Item is finished: it is completed as Done does, and its Comments to acknowledge are acknowledged
 function markDoneAck(id) {
@@ -1493,7 +1517,7 @@ function markDoneAck(id) {
   var steps = (w === 'inbox' ? [OPS.accept(id, [], st)] : []).concat([OPS.complete(id, D.model.todayStr(), null, at), OPS.ack(id, which, false, sa)]);
   var back = [OPS.ack(id, which, true, sa), OPS.reopen(id, i.meta.status || '', null, at)].concat(w === 'inbox' ? [OPS.unaccept(id, [], st)] : []);
   commit(op('Mark done ' + id, keys, function (M) { steps.forEach(function (s) { s.fn(M); }); }),
-    { toast: 'Done: ' + D.model.clip(i.title, 60), undo: op('Undo done ' + id, keys, function (M) { back.forEach(function (s) { s.fn(M); }); }) });
+    { toast: 'Done: ' + D.model.clip(i.title, 60), undo: op('Undo done ' + id, keys, function (M) { back.forEach(function (s) { s.fn(M); }); }), undone: 'completed ' + nameOf(id) });
 }
 // Acknowledges Meetings waiting in the Inbox, with their Comments: those named, or all of them. One Undo brings them all back.
 function ackMeetings(ids) {
@@ -1503,9 +1527,9 @@ function ackMeetings(ids) {
     var cs = commentsOf(e), which = cs.filter(toAck).map(function (c) { return [cs.indexOf(c), c.v]; }), st = {};
     return { go: OPS.ack(e.id, which, false, st), back: OPS.ack(e.id, which, true, st) };
   });
-  var what = list.length > 1 ? D.model.plural(list.length, 'meeting') : D.model.clip(list[0].title, 60);
+  var what = list.length > 1 ? D.model.plural(list.length, 'meeting') : D.model.clip(list[0].title, 60), name = list.length > 1 ? what : nameOf(list[0].id);
   commit(op('Acknowledge ' + what, keys, function (M) { step.forEach(function (s) { s.go.fn(M); }); }),
-    { toast: 'Acknowledged ' + what + '.', undo: op('Undo acknowledge ' + what, keys, function (M) { step.forEach(function (s) { s.back.fn(M); }); }) });
+    { toast: 'Acknowledged ' + what + '.', undo: op('Undo acknowledge ' + what, keys, function (M) { step.forEach(function (s) { s.back.fn(M); }); }), undone: 'acknowledged ' + name });
 }
 // Deletes an Event the calendar never held. The mail and chats it came from won't propose it again, but the calendar still can.
 function deleteEvent(id) {
@@ -1513,10 +1537,10 @@ function deleteEvent(id) {
   if (!D.model.canDelete(e)) return;
   var refs = ignorable(getSub(e, 'feed-key').map(function (b) { return b.v; })).filter(function (r) { return !/^cal(id)?\|/i.test(r); });
   var lines = refs.map(function (r) { return ignoredLine(r, D.model.todayStr(), 'deleted by user (' + id + ')'); });
-  var job = OPS.delEvent(id, lines, st), said;
+  var job = OPS.delEvent(id, lines, st), said, name = 'deleted ' + nameOf(id);
   job.saved = function () { if (st.stays) { forget(said); toastShow(id + ' is in your calendar now, so it wasn’t deleted.'); } };
   commit(job);
-  said = toastShow('Deleted ' + id + '.' + (lines.length ? ' It won’t be proposed again from mail or chat.' : ''), OPS.undelEvent(lines, st));
+  said = toastShow('Deleted ' + id + '.' + (lines.length ? ' It won’t be proposed again from mail or chat.' : ''), OPS.undelEvent(lines, st), name);
 }
 function personAdd(line, priority) {
   var c = D.model.changeByLine(line), st = {};
@@ -1524,7 +1548,7 @@ function personAdd(line, priority) {
   var o = { priority: priority, intro: !!S.introOn[changeKey(c)], date: D.model.todayStr(), now: D.model.nowStamp() };
   commit(OPS.personAdd(c, o, st));
   delete S.introOn[changeKey(c)];
-  toastShow('Added ' + c.name + ' to People' + (priority ? ' as a Priority person' : '') + (st.task ? ', with ' + st.task + ' to set up an introduction meeting' : '') + '.', OPS.personUnadd(c, o, st));
+  toastShow('Added ' + c.name + ' to People' + (priority ? ' as a Priority person' : '') + (st.task ? ', with ' + st.task + ' to set up an introduction meeting' : '') + '.', OPS.personUnadd(c, o, st), 'added ' + c.name + ' to People');
 }
 function chase(id) {
   var i = D.model.item(id);
@@ -1532,15 +1556,15 @@ function chase(id) {
   if (D.model.asksFor(id).some(function (n) { return /^Draft a short, polite chaser/.test(n.text); })) { toastShow('A chaser for ' + id + ' is already queued for the agent.'); return; }
   var who = D.model.waitingOn(i) || 'them';
   var line = aLine(id, D.model.nowStamp(), 'Draft a short, polite chaser to ' + who + ' about: ' + D.model.waitTitle(i) + '. Ask for an update or a firm date.');
-  commit(OPS.addAsk(line), { toast: 'Queued for the agent: a chaser to ' + who + '.', undo: OPS.removeAsk(line) });
+  commit(OPS.addAsk(line), { toast: 'Queued for the agent: a chaser to ' + who + '.', undo: OPS.removeAsk(line), undone: 'queued a chaser for ' + id });
 }
-function gotIt(id) { var i = D.model.item(id); if (!i) return; patch(id, { status: '' }, 'Marked as received. ' + id + ' is back in ' + (i.meta.type === 'fyi' ? 'FYI' : 'Next actions') + '.', OPS.meta(id, { status: 'waiting' })); }
-function acknowledge(id) { var i = D.model.item(id), at = {}; if (!i) return; commit(OPS.complete(id, D.model.todayStr(), null, at), { toast: 'Filed ' + id + ' as read.', undo: OPS.reopen(id, i.meta.status || '', null, at) }); }
+function gotIt(id) { var i = D.model.item(id); if (!i) return; patch(id, { status: '' }, 'Marked as received. ' + id + ' is back in ' + (i.meta.type === 'fyi' ? 'FYI' : 'Next actions') + '.', OPS.meta(id, { status: 'waiting' }), 'marked ' + id + ' as received'); }
+function acknowledge(id) { var i = D.model.item(id), at = {}; if (!i) return; commit(OPS.complete(id, D.model.todayStr(), null, at), { toast: 'Filed ' + id + ' as read.', undo: OPS.reopen(id, i.meta.status || '', null, at), undone: 'filed ' + id + ' as read' }); }
 function makeTask(id) {
   var i = D.model.item(id);
   if (!i) return;
   var prev = { type: i.meta.type || '', urgency: i.meta.urgency || '', priority: i.meta.priority || '' }, due = dueOf(i.meta);
-  patch(id, { type: 'task', urgency: D.model.isDay(due) ? D.model.urgFor(due) : 'this week', priority: i.meta.priority && i.meta.priority !== 'low' ? i.meta.priority : 'medium' }, id + ' is now a task in Next actions.', OPS.meta(id, prev));
+  patch(id, { type: 'task', urgency: D.model.isDay(due) ? D.model.urgFor(due) : 'this week', priority: i.meta.priority && i.meta.priority !== 'low' ? i.meta.priority : 'medium' }, id + ' is now a task in Next actions.', OPS.meta(id, prev), 'made ' + id + ' a task');
 }
 function setItemDue(id, date, time) {
   var i = D.model.item(id);
@@ -1554,7 +1578,7 @@ function setItemDue(id, date, time) {
   // nothing to change (a clear of a due date it doesn't have, or the one it has again) writes nothing and says nothing, even where the
   // urgency the date would give isn't the one set by hand
   if (p['due-date'] === was['due-date'] && p['due-time'] === was['due-time']) return;
-  patch(id, p, due ? id + ' is now due ' + dueWords(due) + '.' : 'Cleared the due date on ' + id + '.', OPS.meta(id, was));
+  patch(id, p, due ? id + ' is now due ' + dueWords(due) + '.' : 'Cleared the due date on ' + id + '.', OPS.meta(id, was), (due ? 'set the due date of ' : 'cleared the due date of ') + id);
 }
 // The due time alone, from its field or its Clear. A due date the file holds that isn't a real day stays as written, for the User to change
 // in its own field, and clearing a time the page can't read clears only that; with no due date at all, a time sets one for today.
@@ -1563,7 +1587,7 @@ function setItemDueTime(id, time) {
   if (!i) return;
   if ((d && !realDay(d)) || (!time && timeNote(i.meta['due-time']))) {
     if (time === (i.meta['due-time'] || '')) return;
-    patch(id, { 'due-time': time }, (time ? 'Changed the due time of ' : 'Cleared the due time on ') + id + '.', OPS.meta(id, { 'due-time': i.meta['due-time'] || '' }));
+    patch(id, { 'due-time': time }, (time ? 'Changed the due time of ' : 'Cleared the due time on ') + id + '.', OPS.meta(id, { 'due-time': i.meta['due-time'] || '' }), (time ? 'changed the due time of ' : 'cleared the due time of ') + id);
     return;
   }
   if (!d) { if (!time) return; d = D.model.todayStr(); }
@@ -1573,7 +1597,7 @@ function saveComment(id, k) {
   var c = D.model.commentAt(id, k), text = cleanText(S.cmtEditText);
   S.cmtEdit = null;
   if (!c || !text || text === c.v) { D.files.fire('redraw'); return; }
-  commit(OPS.editComment(id, k, c.v, text), { toast: 'Comment updated.', undo: OPS.editComment(id, k, text, c.v) });
+  commit(OPS.editComment(id, k, c.v, text), { toast: 'Comment updated.', undo: OPS.editComment(id, k, text, c.v), undone: 'edited a comment on ' + id });
 }
 
 // Prep required: the Prep task for a Meeting, due at its start, raised by its organiser unless that is the User. Never for one whose start
@@ -1599,7 +1623,7 @@ function prepRequired(evId, estimate) {
   if (!PREP_ESTIMATES.some(function (e) { return e.value === estimate; })) return;
   var st = { no: /^no$/i.test(ev.meta.prep || '') };
   commit(OPS.prepRequired(prepSpec(ev, estimate), ev.id, st));
-  toastShow('Made ' + st.out.id + ' to prepare for ' + D.model.clip(ev.title, 60) + '.', OPS.prepUnrequired(st, ev.id));
+  toastShow('Made ' + st.out.id + ' to prepare for ' + D.model.clip(ev.title, 60) + '.', OPS.prepUnrequired(st, ev.id), 'made ' + st.out.id + ' to prepare for ' + ev.id);
 }
 // A Task's Prep estimate, from its panel. One set where there is no booked time yet starts it at none, as Prep required does; clearing one
 // clears the booked time with it, as a Task without an estimate isn't a Prep task, and says so with an Undo that puts back both.
@@ -1609,13 +1633,13 @@ function prepEstimate(id, value) {
   var est = i.meta['prep-estimate-duration'] || '', booked = i.meta['prep-booked-duration'] || '';
   if (value === est) return;
   var was = OPS.meta(id, { 'prep-estimate-duration': est, 'prep-booked-duration': booked });
-  if (value) { patch(id, booked ? { 'prep-estimate-duration': value } : { 'prep-estimate-duration': value, 'prep-booked-duration': 'PT0M' }, id + ' now has a Prep estimate of ' + (D.model.durWords(value) || value) + '.', was); return; }
-  patch(id, { 'prep-estimate-duration': '', 'prep-booked-duration': '' }, 'Cleared the Prep estimate on ' + id + '.', was);
+  if (value) { patch(id, booked ? { 'prep-estimate-duration': value } : { 'prep-estimate-duration': value, 'prep-booked-duration': 'PT0M' }, id + ' now has a Prep estimate of ' + (D.model.durWords(value) || value) + '.', was, 'set the Prep estimate of ' + id); return; }
+  patch(id, { 'prep-estimate-duration': '', 'prep-booked-duration': '' }, 'Cleared the Prep estimate on ' + id + '.', was, 'cleared the Prep estimate of ' + id);
 }
 function prepNo(evId) {
   var ev = D.model.event(evId);
   if (!ev || !D.model.isMeeting(ev) || ev.meta.prep === 'no') return;
-  commit(OPS.meta(ev.id, { prep: 'no' }), { toast: 'No prep needed for ' + D.model.clip(ev.title, 60) + '. You won’t be asked again.', undo: OPS.meta(ev.id, { prep: '' }) });
+  commit(OPS.meta(ev.id, { prep: 'no' }), { toast: 'No prep needed for ' + D.model.clip(ev.title, 60) + '. You won’t be asked again.', undo: OPS.meta(ev.id, { prep: '' }), undone: 'said ' + nameOf(ev.id) + ' needs no prep' });
 }
 
 D.ops = {
@@ -1623,8 +1647,8 @@ D.ops = {
   op: op, LOG_KEYS: LOG_KEYS, ignorable: ignorable, dismissLine: dismissLine, OPS: OPS,
   commit: commit,
   applyLoaded: applyLoaded,
-  toastShow: toastShow, owns: owns, toastDrop: toastDrop, toastUndo: toastUndo, toastJoin: toastJoin, undoLast: undoLast, lastToastId: lastToastId, undoable: undoable,
-  patch: patch, snoozeItem: snoozeItem, relYes: relYes, involvedYes: involvedYes, changeNo: changeNo, emailYes: emailYes, prioYes: prioYes,
+  toastShow: toastShow, owns: owns, toastDrop: toastDrop, toastUndo: toastUndo, toastJoin: toastJoin, undoLast: undoLast, lastToastId: lastToastId, undoable: undoable, undoPlace: undoPlace,
+  patch: patch, nameOf: nameOf, snoozeItem: snoozeItem, relYes: relYes, involvedYes: involvedYes, changeNo: changeNo, emailYes: emailYes, prioYes: prioYes,
   promotePerson: promotePerson, demotePerson: demotePerson, undoChange: undoChange, markDoneAck: markDoneAck, ackMeetings: ackMeetings, deleteEvent: deleteEvent,
   personAdd: personAdd, chase: chase, gotIt: gotIt, acknowledge: acknowledge, makeTask: makeTask,
   setItemDue: setItemDue, setItemDueTime: setItemDueTime, saveComment: saveComment, prepRequired: prepRequired, prepNo: prepNo, prepEstimate: prepEstimate

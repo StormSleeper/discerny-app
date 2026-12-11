@@ -182,6 +182,7 @@ function select(id, o) {
     if (off) showRow(id);
     S.tab = o.tab || 'details';
     S.subDraft = ''; S.cmtDraft = ''; S.cmtEdit = null; S.tagDraft = ''; S.waitFor = null; S.newPrj = ''; S.sysQ = ''; S.dismissFor = null; S.dupFor = null; S.mergeFor = null; S.mergeQ = ''; S.confirm = null; S.editAsk = null; S.linkLabel = ''; S.linkUrl = ''; freshLinkSearch();
+    draftsBack(id);
   } else if (o.tab) S.tab = o.tab;
   S.sel = id; S.panel = true; D.links.nav.autoOpen = null;
   // the cursor goes to its row, when it has one on the View; otherwise it stays where the User left it
@@ -246,14 +247,11 @@ function rowNear(k, gone) {
 // rows still show id; what it gives is called once the delete is done, with whether it went through.
 function afterDelete(id) {
   var k = rowOf(id), on = !!rowAt(k), nb = rowNear(k, id);
-  var before = lastToast();
   return function (done) {
     if (!done) return;
     if (!on) nb = rowAt(S.cur);
     S.cur = nb ? nb.k : null;
-    var sel = nb ? rowFocus(nb.k) : '#page-title';
-    focusShown(sel);
-    undoGoes(shownSince(before), sel);
+    focusShown(nb ? rowFocus(nb.k) : '#page-title');
   };
 }
 // focusLater, and the next draw scrolls what took the focus into view, as preventScroll leaves it where it was
@@ -270,36 +268,107 @@ function rowOf(id, k) {
 function rowFocus(k) { var r = rowAt(k); return rowSel(k) + ' ' + (r && !r.id ? '.right button' : '.t'); }
 // the key of the row a click on id was in, when that row is id's own
 function rowFrom(el, id) { var row = el && el.closest ? el.closest('[data-row]') : null; return row && row.getAttribute('data-row') === id ? row.getAttribute('data-k') : null; }
-/* Undo, by Ctrl Z or the toast's own button, goes through undo(). With the focus on the page, it stays where it is, unless the act
-   names, with undoGoes, a place for its Undo to bring the focus back to (a Snooze, the snoozed row) and the focus is still where the
-   act left it. With the focus on the toast, or nowhere, it goes where Ctrl Z just after the act would have left it: that place, or
-   else where the act left it; and when that is gone from the page, to the cursor's row, or the View's title. */
-var undoAt = {};
+/* Undo, by Ctrl Z or the toast's own button, goes through undo(). Each action's entry in the Undo history keeps where it was done, which
+   placed gives it: the View, the Item the Side panel was open on, the row the cursor was on and what had the focus there. Its Undo goes
+   back there, wherever the User has gone since, so the cursor and the focus are on what came back, never on a row next to it, and Enter
+   acts on that. When what had the focus is gone from the page, it goes to the cursor's row, or the panel, or the View's title. */
 // the newest toast's ID so far, so an act can tell the toasts it shows from those before it
 function lastToast() { return D.ops.lastToastId(); }
 // the act's own entry in the Undo history: the first shown since toast `before`, while it ran
 function shownSince(before) { var u = D.ops.undoable().filter(function (x) { return x.id > before; })[0]; return u ? u.id : 0; }
-// what the Undo of toast id does with the focus: left is where the act left it; back, with the cursor cur, where the Undo brings it
-function undoGoes(id, left, back, cur) {
-  var kept = D.ops.undoable();
-  Object.keys(undoAt).forEach(function (k) { if (!kept.some(function (x) { return String(x.id) === k; })) delete undoAt[k]; });
-  if (id) undoAt[id] = { left: left, back: back, cur: cur };
+// what had the focus: a field by its id; a button by what it does and to what
+function focusOf(el, pane) {
+  if (!el || !el.getAttribute) return null;
+  if (el.id) return '#' + el.id;
+  var a = el.getAttribute('data-act');
+  if (!a) return null;
+  return ['data-act', 'data-id', 'data-v', 'data-i', 'data-f'].reduce(function (s, k) { var v = el.getAttribute(k); return v === null || v === undefined ? s : s + '[' + k + '="' + String(v).replace(/["\\]/g, '\\$&') + '"]'; }, pane + ' ');
 }
-// focuses sel and shows it, once the Undo is drawn; when it isn't there, the cursor's row, or the View's title
-function focusFound(sel) {
-  if (sel && !document.querySelector(sel)) D.render.renderNow();
-  if (!sel || !document.querySelector(sel)) sel = rowAt(S.cur) ? rowFocus(S.cur) : '#page-title';
-  focusShown(sel);
+// The controls whose action takes away what they are on, or their Item: deleting, completing, merging, dismissing, removing. After its
+// Undo the focus never goes back to one, where Enter would do it again: it goes to what came back.
+var GONE = ['del', 'ev-del', 'e-del', 'e-del-yes', 'done', 'done-now', 'dismiss', 'dup-pick', 'merge-pick', 'cmt-del', 'sub-del', 'rel-del', 'dep-del', 'tag-del', 'name-del', 'prj-del', 'ask-del', 'e-link-del', 'p-remove', 'cmt-done', 'cmt-ack', 'ack', 'gotit', 'chg-no', 'prep-no'];
+function gone(el) { return !!(el && el.getAttribute && GONE.indexOf(el.getAttribute('data-act') || el.getAttribute('data-ch')) >= 0); }
+// the search a pick was made from, as its Undo takes the pick away
+var PICKED_FROM = { 'link-add': '#f-linkq', 'sys-add': '#f-sys' };
+// What to focus in the Side panel after the Undo of an action on a: a, unless it did away with something; then what came back, by the
+// first other control on its line (a Relationship's title, a chip's name, a Comment's Edit), or the field it is in.
+function panelFocus(a) {
+  var act = a.getAttribute ? a.getAttribute('data-act') : null;
+  if (PICKED_FROM[act]) return [PICKED_FROM[act], focusOf(a, '.panel')];
+  if (!gone(a)) return [focusOf(a, '.panel')];
+  var line = a.closest('.lrow, .tag, .subrow, .cmt'), box = a.closest('.f, section'), out = [];
+  var mine = line && line.querySelectorAll ? [].slice.call(line.querySelectorAll('[data-act], input[id]')).filter(function (x) { return x !== a && !gone(x); })[0] : null;
+  if (mine) out.push(focusOf(mine, '.panel'));
+  var field = box && box.querySelector ? box.querySelector('.in[id]') : null;
+  if (field) out.push('#' + field.id);
+  return out;
+}
+// Where an action on el is done, as its Undo goes back to it: { view, entity, sel, tab, cur, focus }, focus the selectors to try in turn.
+// On a row, the row, and its title (a change card's first answer); in the Side panel, the panel's Item's row, and el (or what it took
+// away), or the panel's top.
+function placeOf(el) {
+  var a = el && el.closest ? el : null, row = a ? a.closest('[data-row]') : null, k = row ? row.getAttribute('data-k') : null;
+  var inPanel = !!(a && a.closest('.panel')), sel = S.panel ? S.sel : null, cur = k || S.cur, focus = [];
+  if (inPanel) {
+    if (sel && inRows(sel) && rowAt(rowOf(sel))) cur = rowOf(sel);
+    focus = panelFocus(a).concat('#panel-top');
+  } else if (k) focus = [rowFocus(k)];
+  else if (a && a !== document.body && !gone(a)) focus = [focusOf(a, '.main')];
+  if (!inPanel && !k && cur && rowAt(cur)) focus.push(rowFocus(cur));
+  if (sel) focus.push('#panel-top');
+  return { view: S.view, entity: S.entity || null, sel: sel, tab: S.tab, cur: cur || null, focus: focus.filter(Boolean) };
+}
+// fn, a handler (el, ev): any action it puts in the Undo history that doesn't say where it was done is given where el is
+function placed(fn) {
+  var w = function (el) {
+    var before = lastToast(), at = placeOf(el && el.closest ? el : document.activeElement), r = fn.apply(this, arguments);
+    D.ops.undoable().forEach(function (u) { if (u.id > before && !u.at) D.ops.undoPlace(u.id, at); });
+    return r;
+  };
+  w.placed = true;
+  return w;
+}
+// focuses the first of sels on the page and shows it, once the Undo is drawn; with none there, the cursor's row, or the View's title
+function focusFound(sels) {
+  var find = function () { return (sels || []).filter(function (s) { return s && document.querySelector(s); })[0]; };
+  if (sels && sels.length && !find()) D.render.renderNow();
+  focusShown(find() || (rowAt(S.cur) ? rowFocus(S.cur) : '#page-title'));
+}
+/* What the User has typed and not yet sent, which going to a View or opening another Item clears. An Undo that takes the page away from
+   them keeps them, by the Item or Record they were typed on, and they are back when it opens again. */
+var DRAFTS = ['cmtDraft', 'subDraft', 'tagDraft', 'linkLabel', 'linkUrl', 'newPrj', 'cmtEdit', 'cmtEditText', 'editAsk', 'editAskText'];
+var draftsFor = {};
+function draftsOn() { return S.panel ? S.sel : S.entity || null; }
+function keepDrafts() {
+  var on = draftsOn(), d = {};
+  if (!on || !DRAFTS.some(function (k) { return S[k]; })) return;
+  DRAFTS.forEach(function (k) { d[k] = S[k]; });
+  draftsFor[on] = d;
+}
+function draftsBack(id) { var d = id && draftsFor[id]; if (!d) return; delete draftsFor[id]; DRAFTS.forEach(function (k) { S[k] = d[k]; }); }
+// back to where an action was done: its View, the panel open on what it was, the cursor on its row and the focus on what had it. A Record
+// page that has gone since is left as it is.
+function placeBack(at) {
+  keepDrafts();
+  var to = !at.entity || D.model.exists(at.entity);
+  if (to && (S.view !== at.view || (S.entity || null) !== at.entity)) { go(at.view, at.entity); D.render.renderNow(); }
+  if (at.sel && D.model.exists(at.sel) && (!S.panel || S.sel !== at.sel)) select(at.sel, { move: true, tab: at.tab, focus: false });
+  draftsBack(draftsOn());
+  S.cur = at.cur;
+  if (at.cur) S.scrollRow = at.cur;
+  focusFound(at.focus);
 }
 function undo(id) {
-  var at = undoAt[id], a = document.activeElement, away = !a || a === document.body || !!(a.closest && a.closest('.toasts'));
-  var still = !!(at && at.back && a && at.left && document.querySelector(at.left) === a);
-  delete undoAt[id];
-  if (a && a.id && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && onUndone(a, id)) D.model.forceClear(a.id);
-  D.ops.toastUndo(id);
-  if (!away && !still) return;
-  if (at && at.back && at.cur !== undefined) S.cur = at.cur;
-  focusFound(at ? at.back || at.left : null);
+  var u = D.ops.undoable().filter(function (x) { return x.id === id; })[0], at = u ? u.at : null;
+  var a = document.activeElement, away = !a || a === document.body || !!(a.closest && a.closest('.toasts'));
+  var mine = !!(a && a.id && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && onUndone(a, id));
+  if (mine) D.model.forceClear(a.id);
+  // when nothing came back, the toast says why, and the page stays as it is
+  if (!D.ops.toastUndo(id)) return;
+  if (at) placeBack(at);
+  else if (away) focusFound(null);
+  // a draw on the way back clears what it forced: the field the User is in still shows the value put back
+  if (mine) D.model.forceClear(a.id);
 }
 // Ctrl Z: the newest action in the Undo history; with none, the toast says so
 function undoLast() {
@@ -324,6 +393,7 @@ function moveCursor(step) {
   var r = rows[Math.max(0, Math.min(rows.length - 1, k))];
   S.cur = r.k;
   S.scrollRow = r.k;
+  curMoved = true;
   scrollTo(document.querySelector(rowSel(r.k)), 'nearest');
   if (S.panel && S.sel && inRows(S.sel) && inRows(r.id)) { select(r.id, { move: true, row: r.k, focus: rowFocus(r.k) }); return; }
   D.render.focusLater(rowFocus(r.k));
@@ -343,20 +413,19 @@ function targetId() {
 function toggleDone(id, viaKey) {
   var i = D.model.item(id), w = D.model.whereOf(id);
   if (!i) return;
-  var on = !!rowAt(rowOf(id)), nb = viaKey && on ? rowNear(rowOf(id)) : null, before = lastToast();
+  var on = !!rowAt(rowOf(id)), nb = viaKey && on ? rowNear(rowOf(id)) : null;
   if (w === 'open') {
     var prevSt = i.meta.status || '', at = {};
-    D.ops.commit(D.ops.OPS.complete(id, D.model.todayStr(), null, at), { toast: 'Done: ' + D.model.clip(i.title, 60), undo: D.ops.OPS.reopen(id, prevSt, null, at) });
+    D.ops.commit(D.ops.OPS.complete(id, D.model.todayStr(), null, at), { toast: 'Done: ' + D.model.clip(i.title, 60), undo: D.ops.OPS.reopen(id, prevSt, null, at), undone: 'completed ' + D.ops.nameOf(id) });
   } else if (w === 'done') {
     var prevDone = i.meta['done-date'] || D.model.todayStr(), gone = {}, was = {};
     D.ops.commit(D.ops.OPS.reopen(id, '', gone, was));
-    D.ops.toastShow('Reopened ' + id + '. It is back in ' + D.model.listName(D.model.item(id)) + '.', D.ops.OPS.complete(id, prevDone, gone, was));
+    D.ops.toastShow('Reopened ' + id + '. It is back in ' + D.model.listName(D.model.item(id)) + '.', D.ops.OPS.complete(id, prevDone, gone, was), 'reopened ' + D.ops.nameOf(id));
   } else return;
   // done from the Side panel with no row on the View, like a delete: the cursor stays, and the focus goes to its row, or the View's title
   if (viaKey && !on) {
     if (S.panel && S.sel === id) { S.panel = false; S.sel = null; }
-    var sel = rowAt(S.cur) ? rowFocus(S.cur) : '#page-title';
-    focusShown(sel); undoGoes(shownSince(before), sel);
+    focusShown(rowAt(S.cur) ? rowFocus(S.cur) : '#page-title');
   } else if (viaKey) {
     S.cur = nb ? nb.k : null;
     if (S.panel && S.sel === id) { if (nb && inRows(nb.id)) { select(nb.id, { move: true, row: nb.k, focus: rowFocus(nb.k) }); return; } S.panel = false; S.sel = null; }
@@ -370,13 +439,12 @@ function toggleDone(id, viaKey) {
 function acknowledged(el, id, ack) {
   var onPanel = !!(el.closest && el.closest('.panel')), k = onPanel ? 'ack-' + id : rowFrom(el, id), ev = kindOf(id) === 'EV', rows = pageRows(), at = rows.map(function (r) { return r.k; }).indexOf(k);
   var cards = rows.filter(function (r) { return r.k.indexOf('ack-') === 0 && (kindOf(r.id) === 'EV') === ev; }), n = cards.map(function (r) { return r.k; }).indexOf(k);
-  var next = n < 0 ? null : cards[n + 1] || cards[n - 1] || null, near = at > 0 ? rows[at - 1] : rowNear(k), before = lastToast();
+  var next = n < 0 ? null : cards[n + 1] || cards[n - 1] || null, near = at > 0 ? rows[at - 1] : rowNear(k);
   ack();
   // from the panel, the cursor moves on only when it was on the card
   if (at >= 0 && (!onPanel || S.cur === k)) S.cur = next ? next.k : near ? near.k : null;
   var sel = onPanel ? '#panel-top' : next && at >= 0 ? rowSel(next.k) + ' [data-act="cmt-ack"]' : '#page-title';
   if (onPanel) D.render.focusLater(sel); else focusShown(sel);
-  undoGoes(shownSince(before), sel);
 }
 // A prep answer takes its question away, so the focus moves on to the next question, or else the nearest row, or else the title; one
 // given on the Meeting's panel stays in the panel.
@@ -412,7 +480,7 @@ function accept(id) {
   var nx = nextInbox(id), st = {};
   S.dismissFor = null;
   D.ops.commit(D.ops.OPS.accept(id, rl, st));
-  D.ops.toastShow('Accepted ' + id + ' into ' + D.model.listName(D.model.item(id)) + (rl.length ? ', related to ' + rl.length + ' item' + (rl.length > 1 ? 's' : '') : '') + '.', D.ops.OPS.unaccept(id, rl, st));
+  D.ops.toastShow('Accepted ' + id + ' into ' + D.model.listName(D.model.item(id)) + (rl.length ? ', related to ' + rl.length + ' item' + (rl.length > 1 ? 's' : '') : '') + '.', D.ops.OPS.unaccept(id, rl, st), 'accepted ' + D.ops.nameOf(id));
   afterTriage(id, nx);
 }
 // An open Item, or a Proposal, which this accepts too, becomes the first Task of a new Deliverable.
@@ -422,7 +490,7 @@ function convert(id) {
   var inbox = w === 'inbox', rl = inbox ? tickedLines(i) : [], nx = inbox ? nextInbox(id) : null, st = {};
   S.dismissFor = null;
   D.ops.commit(D.ops.OPS.convert(id, rl, D.model.nowStamp(), st));
-  D.ops.toastShow('Made ' + st.id + '. ' + (inbox ? 'Accepted ' + id + ' as' : id + ' is now') + ' its first task, to define its scope.', D.ops.OPS.unconvert(id, rl, st));
+  D.ops.toastShow('Made ' + st.id + '. ' + (inbox ? 'Accepted ' + id + ' as' : id + ' is now') + ' its first task, to define its scope.', D.ops.OPS.unconvert(id, rl, st), 'converted ' + id + ' into ' + st.id);
   if (inbox) afterTriage(id, nx);
 }
 // a Proposal done in two minutes: accepted and marked done in one step, keeping its ID
@@ -433,7 +501,7 @@ function acceptDone(id) {
   var un = D.ops.OPS.unaccept(id, [], st), ro = D.ops.OPS.reopen(id, '', null, at);
   S.dismissFor = null;
   D.ops.commit(D.ops.op('Accept and complete ' + id, ['tasks', 'inbox', 'rels', 'done'].concat(D.ops.LOG_KEYS), function (M) { a.fn(M); c.fn(M); }));
-  D.ops.toastShow('Done: ' + D.model.clip(i.title, 60), D.ops.op('Undo done ' + id, ['tasks', 'done', 'inbox', 'rels'].concat(D.ops.LOG_KEYS), function (M) { ro.fn(M); un.fn(M); }));
+  D.ops.toastShow('Done: ' + D.model.clip(i.title, 60), D.ops.op('Undo done ' + id, ['tasks', 'done', 'inbox', 'rels'].concat(D.ops.LOG_KEYS), function (M) { ro.fn(M); un.fn(M); }), 'completed ' + D.ops.nameOf(id));
   afterTriage(id, nx);
 }
 function doneNow(id) {
@@ -450,31 +518,37 @@ function dismiss(id, reason) {
   if (reason === 'Duplicate') { S.dupFor = id; S.dupQ = ''; D.model.forceClear('f-dupq'); D.render.focusLater('#f-dupq'); return; }
   var why = String(reason || 'not actionable').toLowerCase();
   var lines = D.ops.ignorable(getSub(i, 'feed-key').map(function (b) { return b.v.trim(); })).map(function (r) { return D.ops.dismissLine(i, r, why); });
-  var text = serItem(i), nx = nextInbox(id), st = {};
+  var text = serItem(i), nx = nextInbox(id), st = {}, name = 'dismissed ' + D.ops.nameOf(id);
   S.dismissFor = null;
   D.ops.commit(D.ops.OPS.dismiss(id, lines, st));
-  D.ops.toastShow('Dismissed ' + id + ' (' + why + '). This message won’t be proposed again; later news on the thread may be.', D.ops.OPS.undismiss(text, lines, st));
+  D.ops.toastShow('Dismissed ' + id + ' (' + why + '). This message won’t be proposed again; later news on the thread may be.', D.ops.OPS.undismiss(text, lines, st), name);
   afterTriage(id, nx);
 }
 // Merge: did folded into sid, which keeps its ID. Dismissing a Proposal as Duplicate is a Merge with the Proposal as did.
 function mergeItems(sid, did) {
   var s = D.model.item(sid), d = D.model.item(did);
   if (!canMerge(s, d)) return;
-  var st = {}, triage = D.model.whereOf(did) === 'inbox' && S.dupFor === did, nx = triage ? nextInbox(did) : null;
+  var st = {}, triage = D.model.whereOf(did) === 'inbox' && S.dupFor === did, nx = triage ? nextInbox(did) : null, before = lastToast();
+  // its Undo brings did back, so the cursor and the focus go to did: its panel, when the panel was open, else its row
+  var dk = rowAt(rowOf(did)) ? rowOf(did) : null, back = triage ? null : { view: S.view, entity: S.entity || null, sel: S.panel ? did : null, tab: S.tab, cur: dk || S.cur || null, focus: (S.panel ? ['#panel-top'] : []).concat(dk ? [rowFocus(dk)] : []) };
   S.mergeFor = null; S.mergeQ = ''; S.dismissFor = null; S.dupFor = null; S.dupQ = '';
   D.model.forceClear('f-mergeq');
-  D.ops.commit(D.ops.OPS.merge(sid, did, D.model.nowStamp(), st), { toast: 'Merged ' + did + ' into ' + sid + '. ' + did + ' now finds ' + sid + '.', undo: D.ops.OPS.unmerge(sid, did, st) });
+  D.ops.commit(D.ops.OPS.merge(sid, did, D.model.nowStamp(), st), { toast: 'Merged ' + did + ' into ' + sid + '. ' + did + ' now finds ' + sid + '.', undo: D.ops.OPS.unmerge(sid, did, st), undone: 'merged ' + did + ' into ' + sid });
+  if (back && shownSince(before)) D.ops.undoPlace(shownSince(before), back);
   if (triage) { afterTriage(did, nx); return; }
   if (S.sel === did) select(sid, { move: true });
+  // the pick has gone with the list it was in: the focus goes to the Item merged into
+  if (S.panel && S.sel === sid) focusShown('#panel-top');
+  else if (rowAt(rowOf(sid))) { S.cur = rowOf(sid); focusShown(rowFocus(S.cur)); }
 }
 function deleteTask(id) {
   var i = D.model.item(id);
   if (!i || D.model.whereOf(id) !== 'open') return;
   var refs = D.ops.ignorable(getSub(i, 'feed-key').map(function (b) { return b.v; }));
   var lines = refs.map(function (r) { return ignoredLine(r, D.model.todayStr(), 'deleted by user (' + id + ')'); });
-  var text = serItem(i), st = {}, after = afterDelete(id);
+  var text = serItem(i), st = {}, after = afterDelete(id), name = 'deleted ' + D.ops.nameOf(id);
   if (S.sel === id) { S.panel = false; S.sel = null; }
-  D.ops.commit(D.ops.OPS.del(id, lines, st), { toast: 'Deleted ' + id + '.' + (lines.length ? ' It won’t be proposed again.' : ''), undo: D.ops.OPS.undel(text, lines, st) });
+  D.ops.commit(D.ops.OPS.del(id, lines, st), { toast: 'Deleted ' + id + '.' + (lines.length ? ' It won’t be proposed again.' : ''), undo: D.ops.OPS.undel(text, lines, st), undone: name });
   after(!D.model.item(id));
 }
 function addQuick() {
@@ -485,7 +559,7 @@ function addQuick() {
   D.ops.commit(D.ops.OPS.addTask({ title: it0.title, meta: it0.meta, date: D.model.todayStr(), description: it0.description, newProjects: q.prjNew }, out));
   S.qa = ''; S.qaType = null; S.qaUrg = ''; S.qaDesc = ''; S.qaMore = false; D.model.forceClear('qa-in'); D.model.forceClear('qa-desc');
   var it = out.id ? D.model.item(out.id) : null;
-  if (it) D.ops.toastShow('Added ' + out.id + ' to ' + D.model.listName(it) + ' · ' + D.model.when(it).label + (q.prjNew.length ? ' · new project ' + q.prjNew.join(', ') : ''), D.ops.OPS.removeAdded(out.id, out));
+  if (it) D.ops.toastShow('Added ' + out.id + ' to ' + D.model.listName(it) + ' · ' + D.model.when(it).label + (q.prjNew.length ? ' · new project ' + q.prjNew.join(', ') : ''), D.ops.OPS.removeAdded(out.id, out), 'added ' + D.ops.nameOf(out.id));
   D.render.render();
 }
 function addCommentFrom(id) {
@@ -496,7 +570,7 @@ function addCommentFrom(id) {
   D.model.forceClear('f-cmt');
   // the new Comment's place once added: after every other Comment
   var x = D.model.recOf(id), k = x ? commentsOf(x).length : 0;
-  D.ops.commit(D.ops.OPS.comment(id, c), { toast: 'Added a comment to ' + id + '.', undo: D.ops.OPS.delComment(id, k, text) });
+  D.ops.commit(D.ops.OPS.comment(id, c), { toast: 'Added a comment to ' + id + '.', undo: D.ops.OPS.delComment(id, k, text), undone: 'added a comment to ' + id });
   D.render.focusLater('#f-cmt');
 }
 function queueAsk(id) {
@@ -505,12 +579,12 @@ function queueAsk(id) {
   var line = aLine(id, D.model.nowStamp(), text);
   S.composer[id] = '';
   D.model.forceClear('f-composer');
-  D.ops.commit(D.ops.OPS.addAsk(line), { toast: 'Queued for the agent on ' + id + '.', undo: D.ops.OPS.removeAsk(line) });
+  D.ops.commit(D.ops.OPS.addAsk(line), { toast: 'Queued for the agent on ' + id + '.', undo: D.ops.OPS.removeAsk(line), undone: 'queued a note for the agent on ' + id });
 }
 function addSystem(id, sys) {
   var r = id ? relLine(id, sys) : null, st = {};
   if (!r || r.err) { if (r) D.ops.toastShow(r.err); return; }
-  D.ops.commit(D.ops.OPS.addRel(r.line, st), { toast: 'Relationship added.', undo: D.ops.OPS.removeRel(r.line, st) });
+  D.ops.commit(D.ops.OPS.addRel(r.line, st), { toast: 'Relationship added.', undo: D.ops.OPS.removeRel(r.line, st), undone: 'related ' + id + ' and ' + sys });
   S.sysQ = ''; D.model.forceClear('f-sys');
   D.render.focusLater('#f-sys');
 }
@@ -518,11 +592,11 @@ function addLink(id, other) {
   var mode = D.views.linkMode(id);
   if (mode === 'blocked') {
     if (D.model.dependsOn(other, id)) { D.ops.toastShow(other + ' already depends on ' + id + '. That would make a loop.'); return; }
-    D.ops.commit(D.ops.OPS.addDep(id, other), { toast: id + ' now depends on ' + other + '.', undo: D.ops.OPS.removeDep(id, other) });
+    D.ops.commit(D.ops.OPS.addDep(id, other), { toast: id + ' now depends on ' + other + '.', undo: D.ops.OPS.removeDep(id, other), undone: 'made ' + id + ' depend on ' + other });
   } else {
     var r = relLine(id, other, mode === 'prepares' ? mode : ''), st = {}, had = D.model.relsOf(id).some(function (x) { return x.other === other; });
     if (r.err) { D.ops.toastShow(r.err); return; }
-    D.ops.commit(D.ops.OPS.addRel(r.line, st), { toast: 'Relationship ' + (had ? 'changed.' : 'added.'), undo: D.ops.OPS.removeRel(r.line, st) });
+    D.ops.commit(D.ops.OPS.addRel(r.line, st), { toast: 'Relationship ' + (had ? 'changed.' : 'added.'), undo: D.ops.OPS.removeRel(r.line, st), undone: (had ? 'changed how ' + id + ' and ' + other + ' are related' : 'related ' + id + ' and ' + other) });
   }
   S.linkQ = ''; D.model.forceClear('f-linkq');
   D.render.focusLater('#f-linkq');
@@ -537,7 +611,7 @@ function addEntityLink(id) {
   if (!url) { D.ops.toastShow('Type the URL first.'); D.render.focusLater('#ef-lu'); return; }
   if (!/^[a-z][a-z0-9+.-]*:/i.test(url)) url = 'https://' + url;
   var v = '[' + (label || url) + '](' + url + ')';
-  D.ops.commit(D.ops.OPS.addEntLink(kindOf(id), id, v), { toast: 'URL added.', undo: D.ops.OPS.removeEntLink(kindOf(id), id, v) });
+  D.ops.commit(D.ops.OPS.addEntLink(kindOf(id), id, v), { toast: 'URL added.', undo: D.ops.OPS.removeEntLink(kindOf(id), id, v), undone: 'added a URL to ' + id });
   S.linkLabel = ''; S.linkUrl = ''; D.model.forceClear('ef-ll'); D.model.forceClear('ef-lu');
 }
 function setTheme(t) {
@@ -624,20 +698,18 @@ var ACT = {
     if (!i) return;
     if (v === 'waiting' && !i.meta['waiting-on']) { S.waitFor = id; S.tab = 'details'; D.render.focusLater('#f-waiting-on'); return; }
     S.waitFor = null;
-    if (v === (i.meta.status || '')) D.render.render(); else D.ops.patch(id, { status: v }, 'Set the status of ' + id + ' to “' + STATUS_LABEL[v] + '”.', D.ops.OPS.meta(id, { status: i.meta.status || '' }));
+    if (v === (i.meta.status || '')) D.render.render(); else D.ops.patch(id, { status: v }, 'Set the status of ' + id + ' to “' + STATUS_LABEL[v] + '”.', D.ops.OPS.meta(id, { status: i.meta.status || '' }), 'set the status of ' + id);
   },
   accept: function (el) { accept(did(el)); },
   convert: function (el) { convert(did(el)); },
   'done-now': function (el) { doneNow(did(el)); },
   // A Snooze from a row moves the cursor and focus on, as the row leaves; its Undo puts them back on the snoozed row.
   snooze: function (el) {
-    var id = did(el), k = rowFrom(el, id), nb = k ? rowNear(k, id) : null, back = k ? rowFocus(k) : null, before = lastToast();
+    var id = did(el), k = rowFrom(el, id), nb = k ? rowNear(k, id) : null, before = lastToast();
     D.ops.snoozeItem(id, +dvv(el));
-    var mine = shownSince(before), sel = nb ? rowFocus(nb.k) : '#page-title';
-    if (!k || !mine) return;
+    if (!k || !shownSince(before)) return;
     S.cur = nb ? nb.k : null;
-    focusShown(sel);
-    undoGoes(mine, sel, back, k);
+    focusShown(nb ? rowFocus(nb.k) : '#page-title');
   },
   'snooze-open': function (el) { var id = did(el); S.snoozeFor = S.snoozeFor === id ? null : id; if (S.snoozeFor) D.render.focusLater('.main [data-row="' + id + '"] .reasons button'); else D.render.render(); },
   'snooze-cancel': function () { snoozeClose(); },
@@ -672,22 +744,27 @@ var ACT = {
   'asg-clear': function (el) { metaEdit(did(el), { 'received-datetime': '', 'received-date': '' }, 'Cleared when # was assigned.'); },
   'qa-add': function () { addQuick(); },
   'qa-type': function () { var q = D.model.parseQuick(S.qa || '', S.qaType); S.qaType = D.model.QA_TYPES[(D.model.QA_TYPES.indexOf(q.ty) + 1) % D.model.QA_TYPES.length]; D.render.render(); },
-  'prj-del': function (el) { var id = did(el), v = dvv(el); D.ops.commit(D.ops.OPS.setPrj(id, v, false), { toast: 'Removed ' + id + ' from ' + (D.model.labelOf(v) || v) + '.', undo: D.ops.OPS.setPrj(id, v, true) }); D.render.focusLater('#f-prj'); },
+  'prj-del': function (el) { var id = did(el), v = dvv(el); D.ops.commit(D.ops.OPS.setPrj(id, v, false), { toast: 'Removed ' + id + ' from ' + (D.model.labelOf(v) || v) + '.', undo: D.ops.OPS.setPrj(id, v, true), undone: 'took ' + id + ' off ' + v }); D.render.focusLater('#f-prj'); },
   'name-del': function (el) {
     var id = did(el), v = dvv(el), f = el.getAttribute('data-f');
-    D.ops.commit(D.ops.OPS.removeName(id, f, v), { toast: 'Removed ' + v + ' from ' + id + '.', undo: D.ops.OPS.addName(id, f, v) });
+    D.ops.commit(D.ops.OPS.removeName(id, f, v), { toast: 'Removed ' + v + ' from ' + id + '.', undo: D.ops.OPS.addName(id, f, v), undone: 'took ' + v + ' off ' + id });
     D.render.focusLater('#f-' + f);
   },
-  'tag-del': function (el) { var id = did(el), t = dvv(el), i = D.model.item(id); if (!i) return; D.ops.commit(D.ops.OPS.removeTag(id, t), { toast: 'Removed the tag “' + t + '” from ' + id + '.', undo: tagsBack(i) }); D.render.focusLater('#f-tag'); },
+  'tag-del': function (el) { var id = did(el), t = dvv(el), i = D.model.item(id); if (!i) return; D.ops.commit(D.ops.OPS.removeTag(id, t), { toast: 'Removed the tag “' + t + '” from ' + id + '.', undo: tagsBack(i), undone: 'took the tag “' + D.model.clip(t, 24) + '” off ' + id }); D.render.focusLater('#f-tag'); },
   'cmt-add': function (el) { addCommentFrom(did(el)); },
   'cmt-edit': function (el) { var id = did(el), k = +dvv(el), c = D.model.commentAt(id, k); if (!c || c.f.author !== 'user') return; S.cmtEdit = id + '|' + k; S.cmtEditText = c.v; D.render.render(); D.render.focusLater('#cmt-edit'); },
   'cmt-cancel': function () { S.cmtEdit = null; D.render.render(); },
   'cmt-save': function (el) { D.ops.saveComment(did(el), +dvv(el)); },
+  // The focus goes on to the next Comment's Delete, or to the Comments box after the last. Those after it in the file move up one.
   'cmt-del': function (el) {
     var id = did(el), k = +dvv(el), c = D.model.commentAt(id, k);
     if (!c || D.model.wasTask(D.model.recOf(id), c)) return;
+    var nx = el.closest && el.closest('.cmt'), next = null;
+    for (nx = nx ? nx.nextElementSibling : null; nx && !next; nx = nx.nextElementSibling) next = nx.querySelector ? nx.querySelector('[data-act="cmt-del"]') : null;
+    var j = next ? +next.getAttribute('data-v') : -1;
     S.cmtEdit = null;
-    D.ops.commit(D.ops.OPS.delComment(id, k, c.v), { toast: 'Deleted the comment “' + D.model.clip(c.v, 40) + '”.', undo: D.ops.OPS.putComment(id, k, { f: Object.assign({}, c.f), v: c.v }) });
+    D.ops.commit(D.ops.OPS.delComment(id, k, c.v), { toast: 'Deleted the comment “' + D.model.clip(c.v, 40) + '”.', undo: D.ops.OPS.putComment(id, k, { f: Object.assign({}, c.f), v: c.v }), undone: 'deleted a comment on ' + id });
+    focusShown(j < 0 ? '#f-cmt' : '.panel [data-act="cmt-del"][data-id="' + id + '"][data-v="' + (j > k ? j - 1 : j) + '"]');
   },
   'cmt-ack': function (el) {
     var id = did(el), x = D.model.recOf(id);
@@ -695,29 +772,31 @@ var ACT = {
     if (kindOf(id) === 'EV') { acknowledged(el, id, function () { D.ops.ackMeetings([id]); }); return; }
     var list = commentsOf(x), which = list.filter(toAck).map(function (c) { return [list.indexOf(c), c.v]; });
     var st = {};
-    if (which.length) acknowledged(el, id, function () { D.ops.commit(D.ops.OPS.ack(id, which, false, st), { toast: 'Acknowledged ' + D.model.plural(which.length, 'comment') + ' on ' + id + '.', undo: D.ops.OPS.ack(id, which, true, st) }); });
+    if (which.length) acknowledged(el, id, function () { D.ops.commit(D.ops.OPS.ack(id, which, false, st), { toast: 'Acknowledged ' + D.model.plural(which.length, 'comment') + ' on ' + id + '.', undo: D.ops.OPS.ack(id, which, true, st), undone: 'acknowledged ' + D.model.plural(which.length, 'comment') + ' on ' + id }); });
   },
   // Like acknowledging the last card one at a time: the cursor goes to the row before the Meeting cards, or after them when none
-  // is before, and the focus to the View's title, where the Undo puts it back.
-  'ev-ack-all': function () {
+  // is before, and the focus to the View's title. Its Undo puts the cursor and the focus on the first card.
+  'ev-ack-all': function (el) {
     var ids = D.model.newEvents().map(function (e) { return e.id; }), rows = pageRows(), before = lastToast(), at = -1, end = -1;
     rows.forEach(function (r, n) { if (r.k === 'ack-' + r.id && ids.indexOf(r.id) >= 0) { if (at < 0) at = n; end = n; } });
+    var back = placeOf(el);
+    if (at >= 0) { back.cur = rows[at].k; back.focus = [rowFocus(rows[at].k)]; }
     D.ops.ackMeetings();
+    if (shownSince(before)) D.ops.undoPlace(shownSince(before), back);
     if (at >= 0) { var nb = rows[at - 1] || rows[end + 1]; S.cur = nb ? nb.k : null; }
     focusShown('#page-title');
-    undoGoes(shownSince(before), '#page-title');
   },
   'sub-del': function (el) {
     var id = did(el), k = +el.getAttribute('data-i'), i = D.model.item(id), s = i ? D.model.subsOf(i)[k] : null;
     if (!s) return;
-    D.ops.commit(D.ops.OPS.removeSub(id, k, s.v), { toast: 'Removed sub-task “' + D.model.clip(s.v, 40) + '”', undo: D.ops.OPS.insertSub(id, k, { v: s.v, x: s.x }) });
+    D.ops.commit(D.ops.OPS.removeSub(id, k, s.v), { toast: 'Removed sub-task “' + D.model.clip(s.v, 40) + '”', undo: D.ops.OPS.insertSub(id, k, { v: s.v, x: s.x }), undone: 'took a sub-task off ' + id });
     D.render.focusLater('#f-sub');
   },
   'add-person': function (el) {
     var name = D.model.personName(dvv(el));
     if (!name) return;
     if (D.model.personByName(name)) { D.ops.toastShow(name + ' is already in People.'); return; }
-    D.ops.commit(did(el) ? D.ops.OPS.addPersonOn(name, did(el), D.model.todayStr()) : D.ops.OPS.addPerson(name, 'Other'), { toast: 'Added ' + name + ' to People. Fill in their details.', undo: D.ops.OPS.removePerson(name) });
+    D.ops.commit(did(el) ? D.ops.OPS.addPersonOn(name, did(el), D.model.todayStr()) : D.ops.OPS.addPerson(name, 'Other'), { toast: 'Added ' + name + ' to People. Fill in their details.', undo: D.ops.OPS.removePerson(name), undone: 'added ' + name + ' to People' });
     var p = D.model.personByName(name);
     if (p && p.meta.id && (S.view === 'people' || !S.panel)) select(p.meta.id);
   },
@@ -731,14 +810,14 @@ var ACT = {
     D.ops.deleteEvent(id);
     after(!D.model.event(id));
   },
-  'dep-del': function (el) { var id = did(el), d = dvv(el); D.ops.commit(D.ops.OPS.removeDep(id, d), { toast: id + ' no longer depends on ' + d + '.', undo: D.ops.OPS.addDep(id, d) }); },
+  'dep-del': function (el) { var id = did(el), d = dvv(el); D.ops.commit(D.ops.OPS.removeDep(id, d), { toast: id + ' no longer depends on ' + d + '.', undo: D.ops.OPS.addDep(id, d), undone: 'made ' + id + ' stop depending on ' + d }); },
   // The focus goes on to the next remove button in the same list, the Relationships or an Item's Systems, or to its search after the last.
   'rel-del': function (el) {
     var raw = dvv(el), chip = !!(el.closest && el.closest('[data-k="row-f-sys"]'));
     var list = D.model.relsOf(S.sel).filter(function (r) { return r.type !== 'books' && (!chip || kindOf(r.other) === 'SYS'); }).map(function (r) { return r.raw; });
     var at = list.indexOf(raw), next = at < 0 ? null : list[at + 1];
     if (at < 0) return;
-    D.ops.commit(D.ops.OPS.removeRel(raw), { toast: 'Relationship removed.', undo: D.ops.OPS.addRel(raw) });
+    D.ops.commit(D.ops.OPS.removeRel(raw), { toast: 'Relationship removed.', undo: D.ops.OPS.addRel(raw), undone: 'unrelated ' + (raw.match(/\b[A-Z]{1,4}-\d{4,}\b/g) || []).join(' and ') });
     if (D.model.relsOf(S.sel).some(function (r) { return r.raw === raw; })) return;
     focusShown(next ? '.panel [data-k="' + (chip ? 'row-f-sys' : 'sec-linked') + '"] [data-act="rel-del"][data-v="' + next.replace(/["\\]/g, '\\$&') + '"]' : chip ? '#f-sys' : '#f-linkq');
   },
@@ -765,9 +844,9 @@ var ACT = {
     var text = String(S.editAskText || '').trim();
     if (!text) { D.render.render(); return; }
     var nl = aLine(n.id, n.ts, text);
-    if (nl !== n.raw) D.ops.commit(D.ops.OPS.editAsk(n.raw, nl), { toast: 'Note for the agent updated.', undo: D.ops.OPS.editAsk(nl, n.raw) }); else D.render.render();
+    if (nl !== n.raw) D.ops.commit(D.ops.OPS.editAsk(n.raw, nl), { toast: 'Note for the agent updated.', undo: D.ops.OPS.editAsk(nl, n.raw), undone: 'edited a note for the agent on ' + n.id }); else D.render.render();
   },
-  'ask-del': function (el) { var raw = dvv(el); D.ops.commit(D.ops.OPS.removeAsk(raw), { toast: 'Removed a note for the agent.', undo: D.ops.OPS.addAsk(raw) }); },
+  'ask-del': function (el) { var raw = dvv(el); D.ops.commit(D.ops.OPS.removeAsk(raw), { toast: 'Removed a note for the agent.', undo: D.ops.OPS.addAsk(raw), undone: 'removed a note for the agent' }); },
   'draft-open': function (el) { select(did(el), { tab: 'claude' }); },
   undo: function (el) { undo(+dvv(el)); },
   'toast-x': function (el) { D.ops.toastDrop(+dvv(el)); },
@@ -799,12 +878,12 @@ var ACT = {
     var p = D.model.personOf(did(el));
     if (!p) return;
     var prev = p.meta['checked-date'] || '';
-    D.ops.commit(D.ops.OPS.patchPerson(p.name, { 'checked-date': D.model.todayStr() }, D.model.todayStr()), { toast: p.name + ' marked as checked today.', undo: D.ops.OPS.patchPerson(p.name, { 'checked-date': prev }, D.model.todayStr()) });
+    D.ops.commit(D.ops.OPS.patchPerson(p.name, { 'checked-date': D.model.todayStr() }, D.model.todayStr()), { toast: p.name + ' marked as checked today.', undo: D.ops.OPS.patchPerson(p.name, { 'checked-date': prev }, D.model.todayStr()), undone: 'marked ' + p.name + ' as checked' });
   },
   'p-st': function (el) {
     var p = D.model.personOf(did(el)), v = dvv(el);
     if (!p || (p.meta.status || '') === v) return;
-    D.ops.commit(D.ops.OPS.patchPerson(p.name, { status: v }, D.model.todayStr()), { toast: v === 'left' ? p.name + ' marked as left.' : p.name + ' is active again.', undo: D.ops.OPS.patchPerson(p.name, { status: p.meta.status || '' }, D.model.todayStr()) });
+    D.ops.commit(D.ops.OPS.patchPerson(p.name, { status: v }, D.model.todayStr()), { toast: v === 'left' ? p.name + ' marked as left.' : p.name + ' is active again.', undo: D.ops.OPS.patchPerson(p.name, { status: p.meta.status || '' }, D.model.todayStr()), undone: 'marked ' + p.name + (v === 'left' ? ' as left' : ' as active') });
   },
   'p-remove': function (el) {
     var p = D.model.personOf(did(el));
@@ -812,20 +891,20 @@ var ACT = {
     var text = pSerItem(p), grp = p.grp, idx = S.m.people.people.indexOf(p), name = p.name, st = {};
     S.panel = false; S.sel = null;
     if (S.view === 'person' && S.entity === did(el)) go('people');
-    D.ops.commit(D.ops.OPS.removePerson(name, st), { toast: 'Removed ' + name + ' from People.', undo: D.ops.OPS.restorePerson(text, grp, idx, st) });
+    D.ops.commit(D.ops.OPS.removePerson(name, st), { toast: 'Removed ' + name + ' from People.', undo: D.ops.OPS.restorePerson(text, grp, idx, st), undone: 'removed ' + name + ' from People' });
   },
   'e-del': function (el) { S.confirm = 'del:' + did(el); D.render.render(); },
   'e-del-no': function () { S.confirm = null; D.render.render(); },
   'e-del-yes': function (el) {
     var id = did(el), kind = kindOf(id);
     if (!D.model.entById(id)) return;
-    var snap = D.model.entSnapshot(id);
+    var snap = D.model.entSnapshot(id), name = 'deleted ' + D.ops.nameOf(id);
     S.confirm = null; S.panel = false; S.sel = null;
     if (S.entity === id) go(kind === 'PRJ' ? 'projects' : 'systems');
-    D.ops.commit(D.ops.OPS.deleteEnt(kind, id), { toast: 'Deleted ' + id + '.', undo: D.ops.OPS.restoreEnt(kind, snap) });
+    D.ops.commit(D.ops.OPS.deleteEnt(kind, id), { toast: 'Deleted ' + id + '.', undo: D.ops.OPS.restoreEnt(kind, snap), undone: name });
   },
   'e-link-add': function (el) { addEntityLink(did(el)); },
-  'e-link-del': function (el) { var id = did(el), v = dvv(el); D.ops.commit(D.ops.OPS.removeEntLink(kindOf(id), id, v), { toast: 'URL removed.', undo: D.ops.OPS.addEntLink(kindOf(id), id, v) }); },
+  'e-link-del': function (el) { var id = did(el), v = dvv(el); D.ops.commit(D.ops.OPS.removeEntLink(kindOf(id), id, v), { toast: 'URL removed.', undo: D.ops.OPS.addEntLink(kindOf(id), id, v), undone: 'removed a URL from ' + id }); },
   pick: function () { pickFolder(); },
   // From a folder refused after it was open, switching reloads the page so nothing of it carries over.
   refolder: function () { if (S.m || D.files.srv) changeFolder(); else pickFolder(); },
@@ -861,7 +940,7 @@ function restoreDue(el, id) {
 function same(a, b) { return a.length === b.length && a.every(function (x, k) { return x === b[k]; }); }
 var CH = {
   done: function (el) { var id = did(el), had = document.activeElement === el, nb = rowNear(rowOf(id, rowFrom(el, id))); toggleDone(id); if (had && nb) D.render.focusLater(rowSel(nb.k) + ' input[type="checkbox"], ' + rowFocus(nb.k)); },
-  title: function (el) { var id = did(el), i = D.model.item(id), v = D.model.cleanTitle(el.value); if (!i) return; if (!v) { D.model.forceClear(el.id); D.render.render(); return; } if (v !== i.title) D.ops.commit(D.ops.OPS.title(id, v), { toast: 'Renamed ' + id + '.', undo: D.ops.OPS.title(id, i.title) }); },
+  title: function (el) { var id = did(el), i = D.model.item(id), v = D.model.cleanTitle(el.value); if (!i) return; if (!v) { D.model.forceClear(el.id); D.render.render(); return; } if (v !== i.title) D.ops.commit(D.ops.OPS.title(id, v), { toast: 'Renamed ' + id + '.', undo: D.ops.OPS.title(id, i.title), undone: 'renamed ' + id }); },
   // A date the field can't take, such as 31/02/2027 or one half typed, comes as '' with badInput: the file is left alone. Once the User
   // leaves the field, one still holding it shows the saved date again, and one emptied clears the due date.
   due: function (el) { var id = did(el), i = D.model.item(id); if (!i) return; if (el.validity && el.validity.badInput) { restoreDue(el, id); return; } D.ops.setItemDue(id, el.value, i.meta['due-time'] || ''); },
@@ -873,8 +952,8 @@ var CH = {
   'waiting-on': function (el) { waitingOnFrom(el); },
   name: function (el) { addNamesFrom(el); },
   asg: function (el) { var v = el.value ? el.value.replace('T', ' ').slice(0, 16) : ''; metaEdit(did(el), { 'received-datetime': v, 'received-date': '' }, 'Changed when # was assigned.'); },
-  desc: function (el) { var id = did(el), r = D.model.recIn(S.m, id); if (r && cleanText(el.value) !== descOf(r.x)) D.ops.commit(D.ops.OPS.desc(id, el.value), { toast: 'Changed the description of ' + id + '.', undo: D.ops.OPS.desc(id, descOf(r.x)) }); },
-  sub: function (el) { var id = did(el), k = +el.getAttribute('data-i'), i = D.model.item(id), s = i ? D.model.subsOf(i)[k] : null; if (s) D.ops.commit(D.ops.OPS.setSub(id, k, s.v, el.checked), { toast: (el.checked ? 'Ticked' : 'Unticked') + ' the sub-task “' + D.model.clip(s.v, 40) + '” on ' + id + '.', undo: D.ops.OPS.setSub(id, k, s.v, s.x) }); },
+  desc: function (el) { var id = did(el), r = D.model.recIn(S.m, id); if (r && cleanText(el.value) !== descOf(r.x)) D.ops.commit(D.ops.OPS.desc(id, el.value), { toast: 'Changed the description of ' + id + '.', undo: D.ops.OPS.desc(id, descOf(r.x)), undone: 'changed the description of ' + id }); },
+  sub: function (el) { var id = did(el), k = +el.getAttribute('data-i'), i = D.model.item(id), s = i ? D.model.subsOf(i)[k] : null; if (s) D.ops.commit(D.ops.OPS.setSub(id, k, s.v, el.checked), { toast: (el.checked ? 'Ticked' : 'Unticked') + ' the sub-task “' + D.model.clip(s.v, 40) + '” on ' + id + '.', undo: D.ops.OPS.setSub(id, k, s.v, s.x), undone: (el.checked ? 'ticked' : 'unticked') + ' a sub-task on ' + id }); },
   'link-done': function (el) { S.linkDone = el.checked; D.render.render(); },
   suggest: function (el) { S.suggestOn[did(el) + '|' + dvv(el)] = el.checked; D.render.render(); },
   intro: function (el) { S.introOn[dvv(el)] = el.checked; D.render.render(); },
@@ -887,13 +966,13 @@ var CH = {
     var o = {}; o[k] = v;
     personEdit(p, o, 'Changed the ' + (PF_WORD[k] || k) + ' of ' + p.name + '.');
   },
-  'p-ext': function (el) { var p = D.model.personOf(did(el)); if (p) personEdit(p, { external: el.checked ? 'yes' : '' }, p.name + (el.checked ? ' is now outside the company.' : ' is now inside the company.')); },
-  'e-name': function (el) { var id = did(el), e = D.model.entById(id), v = D.model.cleanName(el.value); if (!e) return; if (!v) { D.model.forceClear(el.id); D.render.render(); return; } if (v !== e.name) D.ops.commit(D.ops.OPS.renameEnt(kindOf(id), id, v), { toast: 'Renamed ' + id + '.', undo: D.ops.OPS.renameEnt(kindOf(id), id, e.name) }); },
+  'p-ext': function (el) { var p = D.model.personOf(did(el)); if (p) personEdit(p, { external: el.checked ? 'yes' : '' }, p.name + (el.checked ? ' is now outside the company.' : ' is now inside the company.'), 'marked ' + p.name + (el.checked ? ' as outside' : ' as inside') + ' the company'); },
+  'e-name': function (el) { var id = did(el), e = D.model.entById(id), v = D.model.cleanName(el.value); if (!e) return; if (!v) { D.model.forceClear(el.id); D.render.render(); return; } if (v !== e.name) D.ops.commit(D.ops.OPS.renameEnt(kindOf(id), id, v), { toast: 'Renamed ' + id + '.', undo: D.ops.OPS.renameEnt(kindOf(id), id, e.name), undone: 'renamed ' + id }); },
   'e-type': function (el) { entEdit(did(el), { type: el.value }, 'Changed the type of #.'); },
   'e-st': function (el) { entEdit(did(el), { status: el.value }, 'Changed the status of #.'); },
   'e-parent': function (el) { var id = did(el), kind = kindOf(id), o = {}; o[D.model.EDEF[kind].pk] = el.value; entEdit(id, o, kind === 'PRJ' ? 'Changed the parent of #.' : 'Changed what # is part of.'); },
   'e-owner': function (el) { var e = D.model.entById(did(el)), v = D.model.cleanName(el.value); if (e && v !== (e.meta.owner || '')) entEdit(did(el), { owner: v }, 'Changed the owner of #.'); },
-  'e-grp': function (el) { var id = did(el), e = D.model.entById(id), v = D.model.cleanName(el.value); if (e && v !== e.grp) D.ops.commit(D.ops.OPS.entGroup(kindOf(id), id, v), { toast: 'Changed the group of ' + id + '.', undo: D.ops.OPS.entGroup(kindOf(id), id, e.grp, entsIn(id).ents.indexOf(e), (entsIn(id).gorder || []).slice()) }); },
+  'e-grp': function (el) { var id = did(el), e = D.model.entById(id), v = D.model.cleanName(el.value); if (e && v !== e.grp) D.ops.commit(D.ops.OPS.entGroup(kindOf(id), id, v), { toast: 'Changed the group of ' + id + '.', undo: D.ops.OPS.entGroup(kindOf(id), id, e.grp, entsIn(id).ents.indexOf(e), (entsIn(id).gorder || []).slice()), undone: 'changed the group of ' + id }); },
   pgroup: function (el) { S.pgroup = el.value; D.model.lsSet('discerny-pgroup', S.pgroup); D.render.render(); },
   psort: function (el) { S.psort = el.value; D.render.render(); },
   'wb-sort': function (el) { setWb({ sort: el.value }); },
@@ -907,22 +986,23 @@ var CH = {
   addType: function (el) { S.addType = el.value; }
 };
 // Each edit in the Side panel says what it did, with an Undo that puts back what was there
-// toast is what it says, with # for the ID
+// toast is what it says, with # for the ID: one sentence of the page's own words, which names it for its Undo too
+function undoneOf(toast) { return toast.charAt(0).toLowerCase() + toast.slice(1).replace(/\.$/, ''); }
 function metaEdit(id, p, toast, keys) {
   var i = D.model.recOf(id), was = {};
   if (!i) return;
   (keys || Object.keys(p)).forEach(function (k) { was[k] = i.meta[k] || ''; });
-  D.ops.patch(id, p, toast.replace('#', id), D.ops.OPS.meta(id, was));
+  D.ops.patch(id, p, toast.replace('#', id), D.ops.OPS.meta(id, was), undoneOf(toast.replace('#', id)));
 }
 function entEdit(id, o, toast) {
   var e = D.model.entById(id), was = {};
   if (!e) return;
   Object.keys(o).forEach(function (k) { was[k] = e.meta[k] || ''; });
-  D.ops.commit(D.ops.OPS.patchEnt(kindOf(id), id, o), { toast: toast.replace('#', id), undo: D.ops.OPS.patchEnt(kindOf(id), id, was) });
+  D.ops.commit(D.ops.OPS.patchEnt(kindOf(id), id, o), { toast: toast.replace('#', id), undo: D.ops.OPS.patchEnt(kindOf(id), id, was), undone: undoneOf(toast.replace('#', id)) });
 }
 var PF_WORD = { company: 'organisation', title: 'job title', manager: 'manager', department: 'department', group: 'group' };
 // an edit to a Person also notes its history and when they were checked: its Undo takes back those, and the fields it changed
-function personEdit(p, o, toast) { var st = {}; D.ops.commit(D.ops.OPS.patchPerson(p.name, o, D.model.todayStr(), st), { toast: toast, undo: D.ops.owns(D.ops.OPS.unpatchPerson(p.name, st, S.m.people.people.indexOf(p), (S.m.people.gorder || []).slice()), p.meta.id) }); }
+function personEdit(p, o, toast, undone) { var st = {}; D.ops.commit(D.ops.OPS.patchPerson(p.name, o, D.model.todayStr(), st), { toast: toast, undo: D.ops.owns(D.ops.OPS.unpatchPerson(p.name, st, S.m.people.people.indexOf(p), (S.m.people.gorder || []).slice()), p.meta.id), undone: undone || undoneOf(toast) }); }
 function andList(xs) { return xs.length < 2 ? xs.join('') : xs.slice(0, -1).join(', ') + ' and ' + xs[xs.length - 1]; }
 function entsIn(id) { return S.m[D.model.EDEF[kindOf(id)].key]; }
 function tagsBack(i) { return D.ops.OPS.meta(i.id, { tags: i.meta.tags || '' }); }
@@ -970,8 +1050,11 @@ function fieldEdited(el, before) {
   if (on && el.addEventListener) el.addEventListener('blur', function () { if (fieldAt && fieldAt.el === el) fieldAt = null; }, { once: true });
 }
 function editOf(fn) { return function (el, ev) { var before = lastToast(); fn(el, ev); fieldEdited(el, before); }; }
-function pageUndoIn(t) { return stepsField(t) ? onUndone(t) : !typedSince(t); }
+// A select, a date or a time has no typing of its own: Ctrl Z there is always the page's Undo, whatever Item it is on
+function pageUndoIn(t) { return stepsField(t) || !typedSince(t); }
 ['title', 'due', 'due-time', 'urg', 'p', 'prep-est', 'ty', 'waiting-on', 'name', 'asg', 'desc', 'sub', 'pf', 'p-ext', 'e-name', 'e-type', 'e-st', 'e-parent', 'e-owner', 'e-grp'].forEach(function (k) { CH[k] = editOf(CH[k]); });
+// placed before a change is held, so one saved later still goes back to where it was made
+[ACT, CH].forEach(function (t) { Object.keys(t).forEach(function (k) { t[k] = placed(t[k]); }); });
 /* A date, a time or a date and time the User types into changes with each part typed (01:00, 11:00, 11:04, 11:45 on the way to
    11:45). Once a key is pressed in it, its change waits, and is saved once: on Enter, or as the focus leaves it. Ctrl Z or Escape
    before then puts back what it showed. A browser may fire the change as the cursor moves on to the next part, with the focus
@@ -981,13 +1064,15 @@ function typedIn(el) { return !!el && el.tagName === 'INPUT' && /^(date|time|dat
 // the held change is in t, or in the field t was drawn in place of
 function heldOn(t) { return !!held && !!t && (held.el === t || (held.el.isConnected === false && !!t.id && held.el.id === t.id)); }
 function holdWhileTyped(fn) {
-  return function (el, ev) {
+  var w = function (el, ev) {
     if (!typedIn(el) || keyedIn !== el) { fn(el, ev); return; }
     if (held && !heldOn(el)) saveHeld();
     if (held && held.el === el) return;
     held = { el: el, fn: fn };
     if (el.addEventListener) el.addEventListener('blur', function () { if (held && held.el === el) saveHeld(); }, { once: true });
   };
+  w.placed = fn.placed;
+  return w;
 }
 // saves the field's held change, if there is one
 function saveHeld() { var h = held; held = null; if (h) h.fn(h.el); return !!h; }
@@ -1000,14 +1085,14 @@ function addPrjFrom(el, mayCreate) {
   var hit = D.model.resolvePrj(text);
   if (!hit && !mayCreate) return;
   S.newPrj = ''; D.model.forceClear(el.id);
-  if (hit) { if (prjOf(i).indexOf(hit.meta.id) < 0) D.ops.commit(D.ops.OPS.setPrj(id, hit.meta.id, true), { toast: 'Added ' + id + ' to ' + D.model.labelOf(hit.meta.id) + '.', undo: D.ops.OPS.setPrj(id, hit.meta.id, false) }); else D.render.render(); return; }
+  if (hit) { if (prjOf(i).indexOf(hit.meta.id) < 0) D.ops.commit(D.ops.OPS.setPrj(id, hit.meta.id, true), { toast: 'Added ' + id + ' to ' + D.model.labelOf(hit.meta.id) + '.', undo: D.ops.OPS.setPrj(id, hit.meta.id, false), undone: 'added ' + id + ' to ' + hit.meta.id }); else D.render.render(); return; }
   var name = D.model.cleanName(text), out = {};
   D.ops.commit(D.ops.OPS.newPrjOnTask(id, name, out));
   // its Undo takes the Project away again, and it off the Item; one the files had already only comes off the Item. Saving runs the op again
   // on the files, so out says by then what this edit did there
   var undo = D.ops.owns(function () { return out.made ? D.ops.OPS.deleteEnt('PRJ', out.id) : D.ops.OPS.setPrj(id, out.id, false); }, id);
-  if (out.made) D.ops.toastShow('Created project “' + name + '” (' + out.id + ') and added ' + id + ' to it.', undo);
-  else if (out.added) D.ops.toastShow('Added ' + id + ' to ' + name + '.', undo);
+  if (out.made) D.ops.toastShow('Created project “' + name + '” (' + out.id + ') and added ' + id + ' to it.', undo, 'added ' + id + ' to a new project, ' + out.id);
+  else if (out.added) D.ops.toastShow('Added ' + id + ' to ' + name + '.', undo, 'added ' + id + ' to ' + out.id);
 }
 // a name as People has it, whatever case it was typed in
 function typedName(t) {
@@ -1024,7 +1109,7 @@ function waitingOnFrom(el) {
   if (!v || (!asked && v === i.meta['waiting-on'])) { D.model.forceClear(el.id); D.render.render(); return; }
   var p = asked ? { status: 'waiting', 'waiting-on': v } : { 'waiting-on': v }, was = {}, st = {};
   Object.keys(p).forEach(function (k) { was[k] = i.meta[k] || ''; });
-  D.ops.commit(D.ops.OPS.meta(id, p, st), { toast: id + ' is waiting on ' + v + '.', undo: D.ops.OPS.unmeta(id, was, st) });
+  D.ops.commit(D.ops.OPS.meta(id, p, st), { toast: id + ' is waiting on ' + v + '.', undo: D.ops.OPS.unmeta(id, was, st), undone: 'set ' + id + ' waiting on ' + v });
 }
 // one or more names, by commas, for raised-by or people-involved
 function addNamesFrom(el) {
@@ -1032,7 +1117,7 @@ function addNamesFrom(el) {
   D.model.forceClear(el.id);
   if (!names.length) { D.render.render(); return; }
   var sts = names.map(function () { return {}; });
-  D.ops.commit(D.ops.OPS.each(names.map(function (n, k) { return D.ops.OPS.addName(id, f, n, sts[k]); })), { toast: 'Added ' + andList(names) + ' to ' + id + '.', undo: D.ops.OPS.each(names.map(function (n, k) { return D.ops.OPS.removeName(id, f, n, sts[k]); }).reverse()) });
+  D.ops.commit(D.ops.OPS.each(names.map(function (n, k) { return D.ops.OPS.addName(id, f, n, sts[k]); })), { toast: 'Added ' + andList(names) + ' to ' + id + '.', undo: D.ops.OPS.each(names.map(function (n, k) { return D.ops.OPS.removeName(id, f, n, sts[k]); }).reverse()), undone: 'added ' + andList(names) + ' to ' + id });
 }
 function addTagFrom(el) {
   var id = did(el), t = cleanTag(el.value);
@@ -1040,7 +1125,7 @@ function addTagFrom(el) {
   D.model.forceClear(el.id);
   if (!t) { D.render.render(); return; }
   var i = D.model.item(id);
-  if (i && tagsOf(i).indexOf(t) < 0) D.ops.commit(D.ops.OPS.addTag(id, t), { toast: 'Tagged ' + id + ' “' + t + '”.', undo: tagsBack(i) }); else D.render.render();
+  if (i && tagsOf(i).indexOf(t) < 0) D.ops.commit(D.ops.OPS.addTag(id, t), { toast: 'Tagged ' + id + ' “' + t + '”.', undo: tagsBack(i), undone: 'tagged ' + id + ' “' + D.model.clip(t, 24) + '”' }); else D.render.render();
 }
 
 /* ===================== typing (drafts kept in state so a redraw never loses them) ===================== */
@@ -1103,7 +1188,7 @@ var SUB = {
     var name = D.model.personName(S.addName), grp = D.model.cleanName(S.addGrp) || 'Other';
     if (!name) { D.render.focusLater('#add-name'); return; }
     if (D.model.personByName(name)) { D.ops.toastShow(name + ' is already in People.'); return; }
-    D.ops.commit(D.ops.OPS.addPerson(name, grp), { toast: 'Added ' + name + ' to People.', undo: D.ops.OPS.removePerson(name) });
+    D.ops.commit(D.ops.OPS.addPerson(name, grp), { toast: 'Added ' + name + ' to People.', undo: D.ops.OPS.removePerson(name), undone: 'added ' + name + ' to People' });
     S.adding = null; S.addName = ''; S.addGrp = '';
     var p = D.model.personByName(name);
     if (p && p.meta.id) select(p.meta.id, { focus: '#pf-company' }); else D.render.render();
@@ -1137,7 +1222,7 @@ var KD = {
     var t = String(el.value || '').trim(), id = did(el);
     if (!t || !D.model.item(id)) return;
     S.subDraft = ''; D.model.forceClear(el.id);
-    D.ops.commit(D.ops.OPS.addSub(id, t), { toast: 'Added the sub-task “' + D.model.clip(t, 40) + '” to ' + id + '.', undo: D.ops.OPS.removeSub(id, D.model.subsOf(D.model.item(id)).length, t) });
+    D.ops.commit(D.ops.OPS.addSub(id, t), { toast: 'Added the sub-task “' + D.model.clip(t, 40) + '” to ' + id + '.', undo: D.ops.OPS.removeSub(id, D.model.subsOf(D.model.item(id)).length, t), undone: 'added a sub-task to ' + id });
   },
   name: function (el, ev) { if (ev.key === 'Enter') { ev.preventDefault(); addNamesFrom(el); } },
   tag: function (el, ev) { if (ev.key === 'Enter') { ev.preventDefault(); addTagFrom(el); } },
@@ -1170,6 +1255,7 @@ var KD = {
   'e-link': function (el, ev) { if (ev.key === 'Enter') { ev.preventDefault(); addEntityLink(did(el)); } }
 };
 ['name', 'tag', 'prj', 'sub'].forEach(function (k) { KD[k] = editOf(KD[k]); });
+[IN, SUB, KD].forEach(function (t) { Object.keys(t).forEach(function (k) { t[k] = placed(t[k]); }); });
 // closes the Snooze choices, putting the focus back on the Snooze… that opened them
 function snoozeClose() {
   var id = S.snoozeFor;
@@ -1227,8 +1313,7 @@ function onKey(ev) {
   var typing = isTyping(t);
   // an empty Relationship or System search has nothing of its own to undo, and is where the focus goes after removing the last one
   if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && !ev.altKey && (ev.key === 'z' || ev.key === 'Z')) {
-    if (!typing || ((t.id === 'f-linkq' || t.id === 'f-sys') && !t.value) || pageUndoIn(t)) { if (undoLast()) { ev.preventDefault(); if (typedAs(t)) typed = null; } return; }
-    if (stepsField(t)) { ev.preventDefault(); return; }
+    if (!typing || ((t.id === 'f-linkq' || t.id === 'f-sys') && !t.value) || pageUndoIn(t)) { if (undoLast() || stepsField(t)) { ev.preventDefault(); if (typedAs(t)) typed = null; } return; }
   }
   if (typing || ev.ctrlKey || ev.metaKey || ev.altKey) return;
   var key = ev.key.length === 1 ? ev.key.toLowerCase() : ev.key;
@@ -1245,8 +1330,8 @@ function onKey(ev) {
     case 'ArrowDown': if (!onButton && t === document.body) { ev.preventDefault(); moveCursor(1); } return;
     case 'ArrowUp': if (!onButton && t === document.body) { ev.preventDefault(); moveCursor(-1); } return;
     case 'Enter': { var r = !onButton && rowAt(S.cur); if (r && r.id) { ev.preventDefault(); if (inRows(r.id)) select(r.id, { row: r.k }); else goAny(r.id); } return; }
-    case 'x': { var id = targetId(); if (id && kindOf(id) === 'T' && (D.model.whereOf(id) === 'open' || D.model.whereOf(id) === 'done')) { ev.preventDefault(); toggleDone(id, true); } return; }
-    case 'a': { var a = targetId(); if (a && D.model.whereOf(a) === 'inbox') { ev.preventDefault(); accept(a); } return; }
+    case 'x': { var id = targetId(); if (id && kindOf(id) === 'T' && (D.model.whereOf(id) === 'open' || D.model.whereOf(id) === 'done')) { ev.preventDefault(); placed(function () { toggleDone(id, true); })(t); } return; }
+    case 'a': { var a = targetId(); if (a && D.model.whereOf(a) === 'inbox') { ev.preventDefault(); placed(function () { accept(a); })(t); } return; }
     case 'd': { var d = targetId(); if (d && D.model.whereOf(d) === 'inbox') { ev.preventDefault(); S.dismissFor = d; S.dupFor = null; S.dismissAt = S.panel && S.sel === d ? 'panel' : 'row'; if (!S.panel) S.cur = rowOf(d); D.render.focusLater(S.dismissAt === 'panel' ? '.panel .reasons .chipbtn' : '.main [data-row="' + d + '"] .reasons .chipbtn'); } return; }
     case 'c': { var c = targetId(); if (c && inRows(c)) { ev.preventDefault(); select(c, { tab: 'claude', focus: '#f-composer' }); } return; }
   }
@@ -1341,18 +1426,21 @@ D.input = {
   addLink: addLink, ACT: ACT, CH: CH, IN: IN, SUB: SUB, onKey: onKey, onBeforeInput: onBeforeInput, onFocusOut: onFocusOut, openFolder: openFolder,
   saveHeld: saveHeld
 };
-// When a toast shows over the focused element, as in a narrow window, its pane scrolls it clear above the toast, once. The
-// layout and the toast's place stay as they are.
-var toastSeen = 0;
+// When a toast shows over the focused element, as in a narrow window, its pane scrolls it clear above the toast, once; and so does J or
+// K moving the cursor to a row under a toast showing. The layout and the toast's place stay as they are.
+var toastSeen = 0, curMoved = false;
 function clearOfToast() {
-  var t = S.toasts[S.toasts.length - 1];
-  if (!t || t.id <= toastSeen) return;
-  toastSeen = t.id;
+  var t = S.toasts[S.toasts.length - 1], moved = curMoved;
+  curMoved = false;
+  if (!t || (t.id <= toastSeen && !moved)) return;
+  toastSeen = Math.max(toastSeen, t.id);
   var a = document.activeElement, b = document.querySelector('.toasts');
   if (!a || a === document.body || !a.getBoundingClientRect || !a.closest || !b) return;
-  var pane = a.closest('.main, .panel');
+  var pane = a.closest('.main, .panel'), row = a.closest('.main [data-row]');
   if (!pane) return;
-  var f = a.getBoundingClientRect(), tb = b.getBoundingClientRect(), d = f.bottom - (tb.top - 12);
+  var f = (row && row.getBoundingClientRect ? row : a).getBoundingClientRect(), tb = b.getBoundingClientRect(), d = f.bottom - (tb.top - 12);
+  // never so far that its top, such as the Side panel's title, goes up out of the pane
+  if (pane.getBoundingClientRect) d = Math.min(d, f.top - pane.getBoundingClientRect().top);
   if (d > 0 && f.right > tb.left && f.left < tb.right) pane.scrollTop += d;
 }
 // The page-meaning half of drawing, set off by render after each frame.
@@ -1371,7 +1459,8 @@ D.files.install('afterDraw', function () {
     scrollTo(r, 'nearest');
   }
   // the whole row, when the focus is in one
-  if (scrollSel) { var f = document.querySelector(scrollSel); scrollSel = null; scrollTo(f && f.closest ? f.closest('.main [data-row]') || f : f, 'nearest'); }
+  // the Side panel's top, by its title, as the panel may be taller than the window
+  if (scrollSel) { var f = document.querySelector(scrollSel), top = scrollSel === '#panel-top'; scrollSel = null; scrollTo(f && f.closest && !top ? f.closest('.main [data-row]') || f : f, top ? 'start' : 'nearest'); }
   clearOfToast();
   if (D.links.nav.offView && document.querySelector('.main [data-row="' + D.links.nav.offView + '"], .main [data-k="ack-' + D.links.nav.offView + '"]')) { D.links.nav.offView = null; D.render.render(); }
   var n = S.ready && S.m ? D.model.inboxCount() : 0, h1 = document.getElementById('page-title');

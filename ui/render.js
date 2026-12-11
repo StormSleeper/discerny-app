@@ -116,7 +116,15 @@ function fit(el) {
   el.parentNode.removeChild(c);
   el.style.height = h + 'px';
 }
+// While toasts show, room under the main column's end as tall as they stand from the window's foot, and 12px, so even its last row can
+// scroll clear of them. Set on every draw, so it follows the toasts as they come and go.
+function toastRoom() {
+  var de = document.documentElement, b = document.querySelector('.toasts'), r = b && b.getBoundingClientRect ? b.getBoundingClientRect() : null;
+  if (!de || !de.style || !de.style.setProperty) return;
+  de.style.setProperty('--toast-room', r && r.bottom > r.top && window.innerHeight ? Math.max(0, Math.ceil(window.innerHeight - r.top + 12)) + 'px' : '0px');
+}
 function afterRender() {
+  toastRoom();
   if (S.focusSel) {
     var el = document.querySelector(S.focusSel);
     S.focusSel = null;

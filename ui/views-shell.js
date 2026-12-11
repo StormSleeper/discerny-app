@@ -282,7 +282,7 @@ function vMain(c) {
 }
 function vToasts() {
   return '<div class="toasts" data-k="toasts" role="region" aria-label="Messages" aria-live="polite">' + S.toasts.map(function (t) {
-    return '<div class="toast" data-k="t-' + t.id + '"><span class="grow">' + esc(t.text) + '</span>' + (t.undo ? '<button type="button" class="undo" data-act="undo" data-v="' + t.id + '">Undo</button>' : '') +
+    return '<div class="toast" data-k="t-' + t.id + '"><span class="grow">' + esc(t.text) + '</span>' + (t.undo ? '<button type="button" class="undo" data-act="undo" data-v="' + t.id + '">Undo (Ctrl Z)</button>' : '') +
       '<button type="button" class="xbtn" data-act="toast-x" data-v="' + t.id + '" aria-label="Dismiss message">' + ic('x', 's') + '</button></div>';
   }).join('') + '</div>';
 }

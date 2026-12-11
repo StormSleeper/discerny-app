@@ -297,7 +297,7 @@ function panelTask(i) {
       if (S.dismissFor === id && S.dismissAt === 'panel') tail += D.views.vReasons(id);
     } else {
       tail += '<div class="foot" data-k="foot-del">' + D.views.bt('Merge a duplicate into this…', 'merge-open', { id: id, cls: 'sm', attrs: ' aria-expanded="' + (S.mergeFor === id) + '"' }) +
-        (done ? '' : D.views.bt('Convert to Deliverable', 'convert', { id: id, cls: 'sm' }) + D.views.bt('Delete task', 'del', { id: id, cls: 'danger sm' }) + '<span class="hint">You can undo for a few seconds.</span>') + '</div>';
+        (done ? '' : D.views.bt('Convert to Deliverable', 'convert', { id: id, cls: 'sm' }) + D.views.bt('Delete task', 'del', { id: id, cls: 'danger sm' }) + '<span class="hint">Ctrl Z undoes it.</span>') + '</div>';
       tail += vMerge(id);
     }
     h += tabPanel('details', f + sb + ctx + tail);
@@ -336,7 +336,7 @@ function panelEvent(ev) {
       '<div class="hint" data-k="hint-cal">' + (D.model.canDelete(ev) ? 'This ' + word.toLowerCase() + (evPast(ev, D.model.nowStamp()) ? ' was never found in your calendar, so its title and times stay as they were noted.' : ' hasn’t been found in your calendar. Once it’s there, its title and times are taken from it.') : 'These and the title come from your calendar. Change them in your calendar, and they’re updated here the next time it’s checked.') + '</div>';
     f += vPrep(ev) + vNames(ev, 'people-involved', 'People involved') + vProjects(ev);
     f += vOrigin(ev) + vDescComments(id, ev, 'What this is about and anything worth knowing') + vUrls(id, D.model.linksOf(ev));
-    if (D.model.canDelete(ev)) f += '<div class="foot" data-k="foot-ev">' + D.views.bt('Delete ' + word.toLowerCase(), 'ev-del', { id: id, cls: 'danger sm' }) + '<span class="hint">You can undo for a few seconds.</span></div>';
+    if (D.model.canDelete(ev)) f += '<div class="foot" data-k="foot-ev">' + D.views.bt('Delete ' + word.toLowerCase(), 'ev-del', { id: id, cls: 'danger sm' }) + '<span class="hint">Ctrl Z undoes it.</span></div>';
     h += tabPanel('details', f);
   }
   return h;
