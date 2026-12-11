@@ -230,7 +230,7 @@ function panelTask(i) {
   if (inbox) h += '<div class="note" data-k="note-inbox">Proposed by the agent from ' + D.views.esc(D.model.srcKind(i)) + (got ? ' on ' + D.views.esc(stampNote(got) || D.model.fmtDT(got)) : '') + '. Correct anything below, then accept or dismiss.</div>';
   if (done) h += noteWith('note-done', ' ok', 'Done on ' + D.views.esc(dateNote(i.meta['done-date']) ? 'an earlier date (' + dateNote(i.meta['done-date']) + ')' : i.meta['done-date'] ? D.model.fmt(i.meta['done-date']) : 'an earlier date') + '.', D.views.bt('Reopen', 'reopen', { id: id, cls: 'sm' }));
   h += vOffView(i);
-  h += '<label class="sr" for="f-title">Title</label><textarea id="f-title" class="title-in" rows="2" data-ch="title" data-kd="title" data-id="' + id + '">' + D.views.esc(i.title) + '</textarea>';
+  h += '<label class="sr" for="f-title">Title</label><textarea id="f-title" class="title-in fit" rows="2" data-in="fit" data-ch="title" data-kd="title" data-id="' + id + '">' + D.views.esc(i.title) + '</textarea>';
   if (!done) h += '<div class="pills" data-k="row-status"><div class="seg" data-k="seg-status" role="group" aria-label="Status">' + STATUS.map(function (x) { return '<button type="button" data-act="status" data-id="' + id + '" data-v="' + D.views.esc(x) + '"' + D.views.pressed((S.waitFor === id ? 'waiting' : i.meta.status || '') === x) + '>' + D.views.esc(STATUS_LABEL[x]) + '</button>'; }).join('') + '</div>' + D.views.doneBtn(i, '') + '</div>';
   h += vTabs(id, rels.length + deps.length, asks.length);
   if (S.tab === 'links') {

@@ -1045,6 +1045,7 @@ function addTagFrom(el) {
 
 /* ===================== typing (drafts kept in state so a redraw never loses them) ===================== */
 var IN = {
+  fit: function (el) { D.render.fit(el); },
   qa: function (el) { S.qa = el.value; S.qaType = null; D.render.render(); },
   palQ: function (el) { S.palQ = el.value; S.palI = 0; D.render.render(); },
   linkQ: function (el) { S.linkQ = el.value; D.render.render(); },

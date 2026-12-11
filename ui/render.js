@@ -99,7 +99,22 @@ function renderNow() {
     if (document.contains(ae)) { ae.focus({ preventScroll: true }); try { if (ss != null) ae.setSelectionRange(ss, se); } catch (e) { /* ignore */ } }
     else if (ae.id && document.getElementById(ae.id)) document.getElementById(ae.id).focus({ preventScroll: true });
   }
+  // the morph takes away the height fit set, as it isn't in the markup, so each frame sets it again
+  Array.prototype.forEach.call(document.querySelectorAll('textarea.fit'), fit);
   afterRender();
+}
+// Makes a box as tall as its whole text, so it never scrolls inside. It measures a hidden copy beside it, at its width, so the box
+// itself never shrinks while measured, which would move the page under the User.
+function fit(el) {
+  if (!el.offsetWidth) return; // not laid out yet: a copy at no width would make it far too tall
+  var c = el.cloneNode(false);
+  c.removeAttribute('id');
+  c.value = el.value;
+  c.style.cssText = 'position:absolute;visibility:hidden;height:auto;overflow:hidden;width:' + el.offsetWidth + 'px';
+  el.parentNode.insertBefore(c, el.nextSibling);
+  var h = c.scrollHeight + el.offsetHeight - el.clientHeight;
+  el.parentNode.removeChild(c);
+  el.style.height = h + 'px';
 }
 function afterRender() {
   if (S.focusSel) {
@@ -119,7 +134,7 @@ function focusLater(sel) {
 
 D.render = {
   get renderQ() { return renderQ; },
-  render: render, renderNow: renderNow, focusLater: focusLater, measure: measure
+  render: render, renderNow: renderNow, focusLater: focusLater, measure: measure, fit: fit
 };
 D.files.install('redraw', function () { render(); });
 })();

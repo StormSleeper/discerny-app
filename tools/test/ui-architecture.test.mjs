@@ -2756,20 +2756,20 @@ test('a filter for a project or tag the folder no longer has still shows, so it 
 function loadRender() {
   const frames = [], errors = [], focused = [], template = { innerHTML: null, content: { childNodes: [] } }, found = {};
   const root = { nodeType: 1, firstChild: null };
-  const document = { activeElement: null, body: {}, getElementById: () => root, createElement: () => template, querySelector: (sel) => found[sel] || null, contains: () => true };
+  const document = { activeElement: null, body: {}, getElementById: () => root, createElement: () => template, querySelector: (sel) => found[sel] || null, querySelectorAll: (sel) => found[sel + ' all'] || [], contains: () => true };
   const element = (sel) => { found[sel] = { focus() { focused.push(sel); } }; };
   const location = { hash: '', replace() {} };
   const load = new Function('localStorage', 'location', 'document', 'window', 'requestAnimationFrame', 'console', `${CORE}\n${readRepo('ui/files.js')}\n${readRepo('ui/model.js')}\n${readRepo('ui/links.js')}\n${VIEW_FILES.map(readRepo).join('\n')}\n${readRepo('ui/render.js')}\n;return D;`);
   const D = load({ getItem: () => null, setItem() {} }, location, document, { innerWidth: 1234 }, (f) => { frames.push(f); return frames.length; }, { error(e) { errors.push(e); } });
   const after = [];
   D.files.install('afterDraw', () => { after.push(D.model.S.focusSel); });
-  return { D, R: D.render, S: D.model.S, frames, template, after, element, focused, errors };
+  return { D, R: D.render, S: D.model.S, frames, template, after, element, found, focused, errors };
 }
 
 test('render offers its interface on D.render, and keeps the morph private', () => {
   const { D, R } = loadRender();
   assert.deepEqual(Object.keys(D), ['core', 'files', 'model', 'links', 'views', 'render']);
-  for (const n of ['render', 'renderNow', 'focusLater', 'measure']) assert.equal(typeof R[n], 'function', n);
+  for (const n of ['render', 'renderNow', 'focusLater', 'measure', 'fit']) assert.equal(typeof R[n], 'function', n);
   assert.equal(R.renderQ, false);
   for (const n of ['morphChildren', 'morphNode', 'morphAttrs', 'keyOf', 'sameNode', 'afterRender']) assert.equal(n in R, false, n);
 });
@@ -2829,6 +2829,45 @@ test('focusLater moves focus at once when it can, or draws so that it can', () =
   assert.equal(frames.length, 1);
 });
 
+// A box that grows to fit its text, as fit reads one: its copy, measured hidden beside it, says how tall the text is.
+function fitBox(value, scrollHeight) {
+  const side = { added: [], removed: [] };
+  const copy = { style: {}, value: null, removeAttribute(a) { this.gone = a; }, get scrollHeight() { return this.value === value ? scrollHeight : 0; } };
+  const el = { value, offsetWidth: 300, offsetHeight: 62, clientHeight: 60, style: {}, nextSibling: 'next', cloneNode: (deep) => { side.deep = deep; return copy; },
+    parentNode: { insertBefore(c, ref) { side.added.push([c, ref]); }, removeChild(c) { side.removed.push(c); } } };
+  return { el, copy, side };
+}
+
+test('fit sets a box as tall as its text and its border, measured on a hidden copy beside it that it then takes away', () => {
+  const { R } = loadRender();
+  const { el, copy, side } = fitBox('a long title', 120);
+  R.fit(el);
+  assert.equal(el.style.height, '122px');
+  assert.equal(side.deep, false);
+  assert.equal(copy.gone, 'id', 'the copy never shares the box\'s id');
+  assert.match(copy.style.cssText, /visibility:hidden/);
+  assert.match(copy.style.cssText, /width:300px/);
+  assert.deepEqual(side.added, [[copy, 'next']]);
+  assert.deepEqual(side.removed, [copy]);
+});
+
+test('fit leaves a box that has no width yet as it is, as a copy measured at no width would set it far too tall', () => {
+  const { R } = loadRender();
+  const { el, side } = fitBox('a long title', 900);
+  el.offsetWidth = 0;
+  R.fit(el);
+  assert.equal(el.style.height, undefined);
+  assert.deepEqual(side.added, []);
+});
+
+test('a frame fits every box that grows to fit its text, after the morph', () => {
+  const { R, found } = loadRender();
+  const a = fitBox('one', 40), b = fitBox('two lines', 80);
+  found['textarea.fit all'] = [a.el, b.el];
+  R.renderNow();
+  assert.deepEqual([a.el.style.height, b.el.style.height], ['42px', '82px']);
+});
+
 // ---------------------------------------------------------------- input as it runs
 
 // A fresh copy of input over every concern before it, in Node, with a small stand-in for the document. rows are the rows on the page, in order:
@@ -2843,7 +2882,7 @@ function loadInput({ hash = '', rows = ['T-0001'], picker = null, store = {}, fe
     activeElement: null, body: {}, title: '', hidden: false,
     documentElement: { attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, removeAttribute(k) { delete this.attrs[k]; } },
     getElementById: (id) => (id === 'app' ? root : els['#' + id] || null), createElement: () => template,
-    querySelector: (sel) => els[sel] || null, querySelectorAll: () => rows.map(r => (typeof r === 'string' ? { k: 'r-' + r, row: r } : r)).map(r => ({ getAttribute: (a) => (a === 'data-k' ? r.k : r.row) })), contains: () => true,
+    querySelector: (sel) => els[sel] || null, querySelectorAll: (sel) => (sel === 'textarea.fit' ? [] : rows).map(r => (typeof r === 'string' ? { k: 'r-' + r, row: r } : r)).map(r => ({ getAttribute: (a) => (a === 'data-k' ? r.k : r.row) })), contains: () => true,
     addEventListener: listen,
   };
   const window = { innerWidth: 1600, addEventListener: listen };
@@ -2869,6 +2908,15 @@ test('input offers what start-up and the steps use on D.input, and keeps the res
   for (const n of ['ACT', 'CH', 'IN', 'SUB']) assert.equal(typeof I[n], 'object', n);
   for (const n of ['onKey', 'onBeforeInput', 'onFocusOut', 'land', 'openFolder', 'go', 'goAny', 'select', 'closePanel', 'toggleDone', 'accept', 'dismiss', 'mergeItems', 'deleteTask', 'addQuick', 'addCommentFrom', 'addLink']) assert.equal(typeof I[n], 'function', n);
   for (const n of ['KD', 'GO_KEYS', 'rowIds', 'neighbour', 'moveCursor', 'targetId', 'did', 'dvv', 'poll', 'regainAccess', 'retrySave', 'setWb', 'openState', 'openLink', 'copyText', 'addPrjFrom', 'addTagFrom', 'pickFolder', 'changeFolder', 'regrant', 'startTimers', 'loadFolderSugs']) assert.equal(n in I, false, n);
+});
+
+test('typing in a box that grows to fit its text fits it', () => {
+  const { D, I } = loadInput();
+  const seen = [];
+  D.render.fit = (el) => seen.push(el);
+  const el = elWith({ 'data-in': 'fit' });
+  I.IN.fit(el);
+  assert.deepEqual(seen, [el]);
 });
 
 test('input installs afterDraw, and only once', () => {
@@ -4571,7 +4619,7 @@ const onEvery = (o) => {
   t.S.m.calendar = C.evParse('# Calendar\n\n- EV-0001 Supplier review {kind: meeting; start-datetime: ' + day(1) + ' 10:00; end-datetime: ' + day(1) + ' 11:00; status: scheduled; people-involved: Bob Example}\n');
   t.S.ver++;
   const rows = () => [...t.D.views.viewFor().body.matchAll(/data-k="([^"]*)" data-row="([^"]*)"/g)].map(m => ({ k: m[1], row: m[2] }));
-  t.document.querySelectorAll = () => rows().map(r => ({ getAttribute: (a) => (a === 'data-k' ? r.k : r.row) }));
+  t.document.querySelectorAll = (sel) => (sel === 'textarea.fit' ? [] : rows()).map(r => ({ getAttribute: (a) => (a === 'data-k' ? r.k : r.row) }));
   const find = t.document.querySelector;
   t.document.querySelector = (sel) => {
     const k = (sel.match(/^\.main \[data-k="([^"]*)"\]$/) || [])[1], id = (sel.match(/data-row="([^"]*)"/) || [])[1];
