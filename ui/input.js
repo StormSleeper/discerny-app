@@ -231,11 +231,14 @@ function rowNear(k, gone) {
 // rows still show id; what it gives is called once the delete is done, with whether it went through.
 function afterDelete(id) {
   var k = rowOf(id), on = !!rowAt(k), nb = rowNear(k, id);
+  var before = lastToast();
   return function (done) {
     if (!done) return;
     if (!on) nb = rowAt(S.cur);
     S.cur = nb ? nb.k : null;
-    focusShown(nb ? rowFocus(nb.k) : '#page-title');
+    var sel = nb ? rowFocus(nb.k) : '#page-title';
+    focusShown(sel);
+    undoGoes(shownSince(before), sel);
   };
 }
 // focusLater, and the next draw scrolls what took the focus into view, as preventScroll leaves it where it was
@@ -252,6 +255,40 @@ function rowOf(id, k) {
 function rowFocus(k) { var r = rowAt(k); return rowSel(k) + ' ' + (r && !r.id ? '.right button' : '.t'); }
 // the key of the row a click on id was in, when that row is id's own
 function rowFrom(el, id) { var row = el && el.closest ? el.closest('[data-row]') : null; return row && row.getAttribute('data-row') === id ? row.getAttribute('data-k') : null; }
+/* Undo, by Ctrl Z or the toast's own button, goes through undo(). With the focus on the page, it stays where it is, unless the act
+   names, with undoGoes, a place for its Undo to bring the focus back to (a Snooze, the snoozed row) and the focus is still where the
+   act left it. With the focus on the toast, or nowhere, it goes where Ctrl Z just after the act would have left it: that place, or
+   else where the act left it; and when that is gone from the page, to the cursor's row, or the View's title. */
+var undoAt = {};
+// the newest toast's ID, so an act can tell the toasts it shows from those before it
+function lastToast() { var t = S.toasts[S.toasts.length - 1]; return t ? t.id : 0; }
+// the act's own toast: the first with an Undo shown since toast `before`, while it ran
+function shownSince(before) { var t = S.toasts.filter(function (x) { return x.id > before && x.undo; })[0]; return t ? t.id : 0; }
+// what the Undo of toast id does with the focus: left is where the act left it; back, with the cursor cur, where the Undo brings it
+function undoGoes(id, left, back, cur) {
+  Object.keys(undoAt).forEach(function (k) { if (!S.toasts.some(function (x) { return String(x.id) === k; })) delete undoAt[k]; });
+  if (id) undoAt[id] = { left: left, back: back, cur: cur };
+}
+// focuses sel and shows it, once the Undo is drawn; when it isn't there, the cursor's row, or the View's title
+function focusFound(sel) {
+  if (sel && !document.querySelector(sel)) D.render.renderNow();
+  if (!sel || !document.querySelector(sel)) sel = rowAt(S.cur) ? rowFocus(S.cur) : '#page-title';
+  focusShown(sel);
+}
+function undo(id) {
+  var at = undoAt[id], a = document.activeElement, away = !a || a === document.body || !!(a.closest && a.closest('.toasts'));
+  var still = !!(at && at.back && a && at.left && document.querySelector(at.left) === a);
+  delete undoAt[id];
+  D.ops.toastUndo(id);
+  if (!away && !still) return;
+  if (at && at.back && at.cur !== undefined) S.cur = at.cur;
+  focusFound(at ? at.back || at.left : null);
+}
+// Ctrl Z: the newest toast that offers an Undo
+function undoLast() {
+  for (var i = S.toasts.length - 1; i >= 0; i--) if (S.toasts[i].undo) { undo(S.toasts[i].id); return true; }
+  return false;
+}
 // an answer on a change card takes the card away: the cursor and the focus go on to the row after it, or before it after the last
 function cardAnswer(el, fn) { var k = rowFrom(el, ''), nb = k ? rowNear(k) : null; fn(dvv(el)); if (nb) { S.cur = nb.k; D.render.focusLater(rowFocus(nb.k)); } }
 // where in the Calendar View's rows the first Event from today on is, or would be
@@ -309,12 +346,13 @@ function toggleDone(id, viaKey) {
 function acknowledged(el, id, ack) {
   var onPanel = !!(el.closest && el.closest('.panel')), k = onPanel ? 'ack-' + id : rowFrom(el, id), ev = kindOf(id) === 'EV', rows = pageRows(), at = rows.map(function (r) { return r.k; }).indexOf(k);
   var cards = rows.filter(function (r) { return r.k.indexOf('ack-') === 0 && (kindOf(r.id) === 'EV') === ev; }), n = cards.map(function (r) { return r.k; }).indexOf(k);
-  var next = n < 0 ? null : cards[n + 1] || cards[n - 1] || null, near = at > 0 ? rows[at - 1] : rowNear(k);
+  var next = n < 0 ? null : cards[n + 1] || cards[n - 1] || null, near = at > 0 ? rows[at - 1] : rowNear(k), before = lastToast();
   ack();
   // from the panel, the cursor moves on only when it was on the card
   if (at >= 0 && (!onPanel || S.cur === k)) S.cur = next ? next.k : near ? near.k : null;
-  if (onPanel) D.render.focusLater('#panel-top');
-  else focusShown(next && at >= 0 ? rowSel(next.k) + ' [data-act="cmt-ack"]' : '#page-title');
+  var sel = onPanel ? '#panel-top' : next && at >= 0 ? rowSel(next.k) + ' [data-act="cmt-ack"]' : '#page-title';
+  if (onPanel) D.render.focusLater(sel); else focusShown(sel);
+  undoGoes(shownSince(before), sel);
 }
 // A prep answer takes its question away, so the focus moves on to the next question, or else the nearest row, or else the title; one
 // given on the Meeting's panel stays in the panel.
@@ -567,11 +605,20 @@ var ACT = {
   accept: function (el) { accept(did(el)); },
   convert: function (el) { convert(did(el)); },
   'done-now': function (el) { doneNow(did(el)); },
-  snooze: function (el) { D.ops.snoozeItem(did(el), +dvv(el)); },
+  // A Snooze from a row moves the cursor and focus on, as the row leaves; its Undo puts them back on the snoozed row.
+  snooze: function (el) {
+    var id = did(el), k = rowFrom(el, id), nb = k ? rowNear(k, id) : null, back = k ? rowFocus(k) : null, before = lastToast();
+    D.ops.snoozeItem(id, +dvv(el));
+    var mine = shownSince(before), sel = nb ? rowFocus(nb.k) : '#page-title';
+    if (!k || !mine) return;
+    S.cur = nb ? nb.k : null;
+    focusShown(sel);
+    undoGoes(mine, sel, back, k);
+  },
   'snooze-open': function (el) { var id = did(el); S.snoozeFor = S.snoozeFor === id ? null : id; if (S.snoozeFor) D.render.focusLater('.main [data-row="' + id + '"] .reasons button'); else D.render.render(); },
-  'snooze-cancel': function () { S.snoozeFor = null; D.render.render(); },
+  'snooze-cancel': function () { snoozeClose(); },
   'prep-open': function (el) { var id = did(el); S.prepFor = S.prepFor === id ? null : id; if (S.prepFor) D.render.focusLater('.main [data-k="prep-' + id + '"] .reasons .seg button'); else D.render.render(); },
-  'prep-cancel': function () { var id = S.prepFor; S.prepFor = null; if (id) D.render.focusLater(prepOpenSel(id)); else D.render.render(); },
+  'prep-cancel': function () { var id = S.prepFor; S.prepFor = null; if (id) focusShown(prepOpenSel(id)); else D.render.render(); },
   'prep-est': function (el) { var id = did(el), v = dvv(el); prepAnswered(el, id, function () { D.ops.prepRequired(id, v); }); },
   'prep-no': function (el) { var id = did(el); prepAnswered(el, id, function () { D.ops.prepNo(id); }); },
   'dismiss-open': function (el) { var id = did(el), at = el.closest('.panel') ? 'panel' : 'row'; S.dupFor = null; if (S.dismissFor === id && S.dismissAt === at) { S.dismissFor = null; D.render.render(); return; } S.dismissFor = id; S.dismissAt = at; D.render.focusLater(at === 'panel' ? '.panel .reasons .chipbtn' : '.main [data-row="' + id + '"] .reasons .chipbtn'); },
@@ -622,7 +669,16 @@ var ACT = {
     var st = {};
     if (which.length) acknowledged(el, id, function () { D.ops.commit(D.ops.OPS.ack(id, which, false, st), { toast: 'Acknowledged ' + D.model.plural(which.length, 'comment') + ' on ' + id + '.', undo: D.ops.OPS.ack(id, which, true, st) }); });
   },
-  'ev-ack-all': function () { D.ops.ackMeetings(); D.render.focusLater('#page-title'); },
+  // Like acknowledging the last card one at a time: the cursor goes to the row before the Meeting cards, or after them when none
+  // is before, and the focus to the View's title, where the Undo puts it back.
+  'ev-ack-all': function () {
+    var ids = D.model.newEvents().map(function (e) { return e.id; }), rows = pageRows(), before = lastToast(), at = -1, end = -1;
+    rows.forEach(function (r, n) { if (r.k === 'ack-' + r.id && ids.indexOf(r.id) >= 0) { if (at < 0) at = n; end = n; } });
+    D.ops.ackMeetings();
+    if (at >= 0) { var nb = rows[at - 1] || rows[end + 1]; S.cur = nb ? nb.k : null; }
+    focusShown('#page-title');
+    undoGoes(shownSince(before), '#page-title');
+  },
   'sub-del': function (el) {
     var id = did(el), k = +el.getAttribute('data-i'), i = D.model.item(id), s = i ? D.model.subsOf(i)[k] : null;
     if (!s) return;
@@ -685,7 +741,7 @@ var ACT = {
   },
   'ask-del': function (el) { var raw = dvv(el); D.ops.commit(D.ops.OPS.removeAsk(raw), { toast: 'Removed a note for the agent.', undo: D.ops.OPS.addAsk(raw) }); },
   'draft-open': function (el) { select(did(el), { tab: 'claude' }); },
-  undo: function (el) { D.ops.toastUndo(+dvv(el)); },
+  undo: function (el) { undo(+dvv(el)); },
   'toast-x': function (el) { D.ops.toastDrop(+dvv(el)); },
   retry: function () { S.confirm = null; retrySave(); },
   reconnect: function () { reconnect(); },
@@ -988,6 +1044,12 @@ var KD = {
   },
   'e-link': function (el, ev) { if (ev.key === 'Enter') { ev.preventDefault(); addEntityLink(did(el)); } }
 };
+// closes the Snooze choices, putting the focus back on the Snooze… that opened them
+function snoozeClose() {
+  var id = S.snoozeFor;
+  S.snoozeFor = null;
+  if (id) focusShown('.main [data-act="snooze-open"][data-id="' + String(id).replace(/["\\]/g, '\\$&') + '"]'); else D.render.render();
+}
 function handleEsc(ev) {
   var t = ev.target;
   if (S.dialog) { ev.preventDefault(); closeDialog(); return; }
@@ -998,7 +1060,8 @@ function handleEsc(ev) {
     return;
   }
   if (S.dismissFor) { S.dismissFor = null; D.render.render(); return; }
-  if (S.prepFor) { var p = S.prepFor; S.prepFor = null; D.render.focusLater(prepOpenSel(p)); return; }
+  if (S.prepFor) { var p = S.prepFor; S.prepFor = null; focusShown(prepOpenSel(p)); return; }
+  if (S.snoozeFor) { snoozeClose(); return; }
   if (S.confirm) { S.confirm = null; D.render.render(); return; }
   if (S.editAsk) { S.editAsk = null; D.render.render(); return; }
   if (S.adding) { S.adding = null; D.render.render(); return; }
@@ -1033,7 +1096,7 @@ function onKey(ev) {
   }
   var typing = isTyping(t);
   // an empty Relationship or System search has nothing of its own to undo, and is where the focus goes after removing the last one
-  if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && !ev.altKey && (ev.key === 'z' || ev.key === 'Z') && (!typing || ((t.id === 'f-linkq' || t.id === 'f-sys') && !t.value))) { if (D.ops.undoLast()) ev.preventDefault(); return; }
+  if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && !ev.altKey && (ev.key === 'z' || ev.key === 'Z') && (!typing || ((t.id === 'f-linkq' || t.id === 'f-sys') && !t.value))) { if (undoLast()) ev.preventDefault(); return; }
   if (typing || ev.ctrlKey || ev.metaKey || ev.altKey) return;
   var key = ev.key.length === 1 ? ev.key.toLowerCase() : ev.key;
   if (S.gAt && Date.now() - S.gAt < 1500 && GO_KEYS[key]) { S.gAt = 0; ev.preventDefault(); go(GO_KEYS[key]); return; }
@@ -1144,6 +1207,20 @@ D.input = {
   dismiss: dismiss, mergeItems: mergeItems, deleteTask: deleteTask, addQuick: addQuick, addCommentFrom: addCommentFrom,
   addLink: addLink, ACT: ACT, CH: CH, IN: IN, SUB: SUB, onKey: onKey, openFolder: openFolder
 };
+// When a toast shows over the focused element, as in a narrow window, its pane scrolls it clear above the toast, once. The
+// layout and the toast's place stay as they are.
+var toastSeen = 0;
+function clearOfToast() {
+  var t = S.toasts[S.toasts.length - 1];
+  if (!t || t.id <= toastSeen) return;
+  toastSeen = t.id;
+  var a = document.activeElement, b = document.querySelector('.toasts');
+  if (!a || a === document.body || !a.getBoundingClientRect || !a.closest || !b) return;
+  var pane = a.closest('.main, .panel');
+  if (!pane) return;
+  var f = a.getBoundingClientRect(), tb = b.getBoundingClientRect(), d = f.bottom - (tb.top - 12);
+  if (d > 0 && f.top < tb.bottom && f.right > tb.left && f.left < tb.right) pane.scrollTop += d;
+}
 // The page-meaning half of drawing, set off by render after each frame.
 D.files.install('afterDraw', function () {
   scrollCalendar();
@@ -1159,6 +1236,7 @@ D.files.install('afterDraw', function () {
   }
   // the whole row, when the focus is in one
   if (scrollSel) { var f = document.querySelector(scrollSel); scrollSel = null; scrollTo(f && f.closest ? f.closest('.main [data-row]') || f : f, 'nearest'); }
+  clearOfToast();
   if (D.links.nav.offView && document.querySelector('.main [data-row="' + D.links.nav.offView + '"], .main [data-k="ack-' + D.links.nav.offView + '"]')) { D.links.nav.offView = null; D.render.render(); }
   var n = S.ready && S.m ? D.model.inboxCount() : 0, h1 = document.getElementById('page-title');
   if (S.ready && S.m) D.links.syncLink();

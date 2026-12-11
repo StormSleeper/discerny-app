@@ -4837,6 +4837,226 @@ test('Acknowledge all acknowledges every Meeting waiting, with one Undo', () => 
   assert.deepEqual(wait(), before);
 });
 
+test('Acknowledge all puts the cursor on the row before the cards, so J goes on to each prep row in turn', () => {
+  const cardRows = () => ['EV-0002', 'EV-0001', 'EV-0003', 'EV-0008'].map(id => ({ k: 'ack-' + id, row: id }));
+  const preps = () => [{ k: 'prep-EV-0001', row: 'EV-0001' }, { k: 'prep-EV-0008', row: 'EV-0008' }, { k: 'ack-T-0001', row: 'T-0001' }];
+  const rows = ['T-0002', ...cardRows(), ...preps()], t = newsEvents(loadInput({ rows })), { I, S, focused, element } = t;
+  S.view = 'inbox'; element('#page-title');
+  S.cur = 'ack-EV-0003';
+  I.ACT['ev-ack-all'](elWith({}));
+  rows.splice(1, 4);
+  assert.deepEqual([S.cur, focused.at(-1)], ['r-T-0002', '#page-title']);
+  I.onKey(keyOn('j'));
+  assert.equal(S.cur, 'prep-EV-0001');
+  I.onKey(keyOn('j'));
+  assert.equal(S.cur, 'prep-EV-0008', 'none skipped');
+  const first = [...cardRows(), ...preps()], u = newsEvents(loadInput({ rows: first }));
+  u.S.view = 'inbox'; u.element('#page-title'); u.S.cur = 'ack-EV-0001';
+  u.I.ACT['ev-ack-all'](elWith({}));
+  assert.equal(u.S.cur, 'prep-EV-0001', 'with no row before them, the row after');
+  const none = cardRows(), w = newsEvents(loadInput({ rows: none }));
+  w.S.view = 'inbox'; w.element('#page-title'); w.S.cur = 'ack-EV-0001';
+  w.I.ACT['ev-ack-all'](elWith({}));
+  assert.equal(w.S.cur, null, 'and none with no row left');
+});
+
+// The Undo on the newest toast, pressed by Ctrl Z or on the toast's own button
+const ctrlZ = (t) => t.I.onKey(keyOn('z', undefined, { ctrlKey: true }));
+const toastUndoBtn = (t) => t.I.ACT.undo(elWith({ 'data-v': String(t.S.toasts.filter(x => x.undo).at(-1).id) }));
+
+test('the toast\'s Undo after an acknowledge puts the focus where Ctrl Z does: on the next card\'s Acknowledged', () => {
+  for (const undo of [ctrlZ, toastUndoBtn]) {
+    const rows = ACK_ROWS(), t = newsEvents(loadInput({ rows })), { I, S, D, focused, element } = t;
+    S.view = 'inbox';
+    for (const id of ['EV-0001', 'EV-0002', 'EV-0003', 'EV-0008', 'T-0001']) element(ACK_BTN(id));
+    element('#page-title'); element('#panel-top');
+    S.cur = 'ack-EV-0001';
+    I.ACT['cmt-ack'](ackOn('EV-0001'));
+    rows.splice(2, 1);
+    assert.deepEqual([S.cur, focused.at(-1)], ['ack-EV-0003', ACK_BTN('EV-0003')]);
+    focused.length = 0;
+    undo(t);
+    assert.ok(D.model.newEvents().some(e => e.id === 'EV-0001'), 'undone');
+    assert.deepEqual([S.cur, focused.at(-1)], ['ack-EV-0003', ACK_BTN('EV-0003')], undo.name);
+  }
+});
+
+test('the toast\'s Undo after deleting a Task puts the focus where Ctrl Z does: on the next row\'s title', () => {
+  for (const undo of [ctrlZ, toastUndoBtn]) {
+    const rows = ['T-0001', 'T-0003', 'T-0004'], t = loadInput({ rows }), { I, S, D, focused } = t;
+    withEvents(t); titled(t, rows);
+    I.select('T-0003');
+    I.ACT.del(elWith({ 'data-id': 'T-0003' }));
+    rows.splice(1, 1);
+    focused.length = 0;
+    undo(t);
+    assert.ok(D.model.item('T-0003'), 'undone');
+    assert.deepEqual([S.cur, focused.at(-1)], ['r-T-0004', '.main [data-k="r-T-0004"] .t'], undo.name);
+  }
+});
+
+test('with the focus on the page, Ctrl Z after an acknowledge or a delete leaves the focus and the cursor where they are', () => {
+  const rows = ACK_ROWS(), t = newsEvents(loadInput({ rows })), { I, S, focused, element, document } = t;
+  S.view = 'inbox';
+  for (const id of ['EV-0001', 'EV-0002', 'EV-0003', 'EV-0008']) element(ACK_BTN(id));
+  element('#page-title');
+  S.cur = 'ack-EV-0001';
+  I.ACT['cmt-ack'](ackOn('EV-0001'));
+  rows.splice(2, 1);
+  // J moves on, and the focus with it
+  S.cur = 'ack-EV-0008'; document.activeElement = element(ACK_BTN('EV-0008')); focused.length = 0;
+  ctrlZ(t);
+  assert.deepEqual([S.cur, focused], ['ack-EV-0008', []]);
+  const r2 = ['T-0001', 'T-0003', 'T-0004'], u = loadInput({ rows: r2 });
+  withEvents(u); titled(u, r2);
+  u.I.select('T-0003');
+  u.I.ACT.del(elWith({ 'data-id': 'T-0003' }));
+  r2.splice(1, 1);
+  u.S.cur = 'r-T-0001'; u.document.activeElement = u.element('.main [data-k="r-T-0001"] .t'); u.focused.length = 0;
+  ctrlZ(u);
+  assert.deepEqual([u.S.cur, u.focused], ['r-T-0001', []], 'after a delete too');
+});
+
+test('an older toast\'s Undo whose place for the focus has gone puts it on the cursor\'s row, or the View\'s title, in sight', () => {
+  const rows = ['T-0001', 'T-0003', 'T-0004'], t = loadInput({ rows }), { I, S, D, focused, document } = t;
+  withEvents(t); titled(t, rows);
+  const gone = new Set(), q = document.querySelector;
+  document.querySelector = (s) => (gone.has(s) ? null : q(s));
+  I.select('T-0003');
+  I.ACT.del(elWith({ 'data-id': 'T-0003' }));
+  rows.splice(1, 1);
+  const first = S.toasts.filter(x => x.undo).at(-1).id;
+  I.select('T-0004');
+  I.ACT.del(elWith({ 'data-id': 'T-0004' }));
+  rows.splice(1, 1); gone.add('.main [data-k="r-T-0004"] .t');
+  assert.equal(S.cur, 'r-T-0001');
+  document.activeElement = { closest: (s) => (s === '.toasts' ? {} : null) }; focused.length = 0;
+  I.ACT.undo(elWith({ 'data-v': String(first) }));
+  assert.ok(D.model.item('T-0003'), 'undone');
+  assert.deepEqual(focused.at(-1), '.main [data-k="r-T-0001"] .t');
+  t.scrolled.length = 0; D.files.fire('afterDraw');
+  assert.deepEqual(t.scrolled, ['.main [data-k="r-T-0001"] .t'], 'and scrolled into view');
+});
+
+test('an act\'s Undo entry is its own toast\'s, whatever toast comes after it', () => {
+  const rows = ['T-0001', 'T-0003', 'T-0004'], t = loadInput({ rows }), { I, S, D, focused, document } = t;
+  withEvents(t); titled(t, rows);
+  I.select('T-0003');
+  I.ACT.del(elWith({ 'data-id': 'T-0003' }));
+  rows.splice(1, 1);
+  const mine = S.toasts.filter(x => x.undo).at(-1).id;
+  D.ops.commit(D.ops.OPS.addTag('T-0001', 'Lab'), { toast: 'Tagged.', undo: D.ops.OPS.removeTag('T-0001', 'Lab') });
+  S.cur = 'r-T-0001';
+  document.activeElement = { closest: (s) => (s === '.toasts' ? {} : null) }; focused.length = 0;
+  toastUndoBtn(t);
+  assert.deepEqual(focused, ['.main [data-k="r-T-0001"] .t'], 'the newer toast names no place: the cursor\'s row');
+  focused.length = 0;
+  I.ACT.undo(elWith({ 'data-v': String(mine) }));
+  assert.deepEqual(focused.at(-1), '.main [data-k="r-T-0004"] .t', 'the delete\'s own toast still puts it where the delete left it');
+});
+
+test('an Undo that names no place for the focus, pressed on the toast, puts it on the cursor\'s row, or the View\'s title', () => {
+  const rows = ['T-0001', 'T-0003'], t = loadInput({ rows }), { I, S, D, focused, document } = t;
+  withEvents(t); titled(t, rows);
+  const onToast = () => { document.activeElement = { closest: (s) => (s === '.toasts' ? {} : null) }; };
+  D.ops.commit(D.ops.OPS.addTag('T-0001', 'Lab'), { toast: 'Tagged.', undo: D.ops.OPS.removeTag('T-0001', 'Lab') });
+  S.cur = 'r-T-0003'; onToast(); focused.length = 0;
+  toastUndoBtn(t);
+  assert.deepEqual(focused, ['.main [data-k="r-T-0003"] .t']);
+  D.ops.commit(D.ops.OPS.addTag('T-0001', 'Lab'), { toast: 'Tagged.', undo: D.ops.OPS.removeTag('T-0001', 'Lab') });
+  S.cur = null; onToast(); focused.length = 0;
+  toastUndoBtn(t);
+  assert.deepEqual(focused, ['#page-title']);
+  D.ops.commit(D.ops.OPS.addTag('T-0001', 'Lab'), { toast: 'Tagged.', undo: D.ops.OPS.removeTag('T-0001', 'Lab') });
+  S.cur = 'r-T-0003'; document.activeElement = { closest: () => null }; focused.length = 0;
+  ctrlZ(t);
+  assert.deepEqual(focused, [], 'with the focus on the page, it stays there');
+});
+
+test('a Snooze from a row puts the cursor and focus on the next row, and its Undo puts them back on the snoozed row', () => {
+  const snoozed = () => {
+    const rows = ['T-0001', 'T-0003', 'T-0004'], t = loadInput({ rows }), { I, S, D, focused } = t;
+    withEvents(t); titled(t, rows);
+    D.ops.setItemDue('T-0003', '2026-01-05', '');
+    S.cur = 'r-T-0003'; S.snoozeFor = 'T-0003';
+    const row = { getAttribute: (k) => (k === 'data-row' ? 'T-0003' : k === 'data-k' ? 'r-T-0003' : null) };
+    focused.length = 0;
+    I.ACT.snooze(elWith({ 'data-id': 'T-0003', 'data-v': '7' }, { closest: (s) => (s === '[data-row]' ? row : null) }));
+    assert.equal(S.snoozeFor, null);
+    rows.splice(1, 1);
+    assert.deepEqual([S.cur, focused.at(-1)], ['r-T-0004', '.main [data-k="r-T-0004"] .t']);
+    rows.splice(1, 0, 'T-0003');
+    focused.length = 0;
+    return t;
+  };
+  // Ctrl Z with the focus still where the Snooze left it, and the toast's Undo
+  for (const [name, undo, where] of [['Ctrl Z', ctrlZ, (t) => t.document.querySelector('.main [data-k="r-T-0004"] .t')], ['the toast', toastUndoBtn, () => ({ closest: (s) => (s === '.toasts' ? {} : null) })]]) {
+    const t = snoozed();
+    t.document.activeElement = where(t);
+    undo(t);
+    assert.deepEqual([t.S.cur, t.focused.at(-1)], ['r-T-0003', '.main [data-k="r-T-0003"] .t'], name);
+  }
+  // once the User has moved on, Ctrl Z leaves the cursor and the focus there
+  const t = snoozed();
+  t.S.cur = 'r-T-0001'; t.document.activeElement = t.document.querySelector('.main [data-k="r-T-0001"] .t');
+  ctrlZ(t);
+  assert.deepEqual([t.S.cur, t.focused], ['r-T-0001', []], 'moved on');
+});
+
+test('when a toast shows over the focused element, its pane scrolls it clear above the toast, and nothing scrolls otherwise', () => {
+  const t = loadInput(), { D, document, element, window } = t;
+  // .toasts is centred, 18px from the foot, min(600px, 100vw - 32px) wide
+  const toasts = (vw) => { const w = Math.min(600, vw - 32); return { top: 722, bottom: 782, left: (vw - w) / 2, right: (vw + w) / 2 }; };
+  const pane = { scrollTop: 100 }, at = (top, left, right) => ({ getBoundingClientRect: () => ({ top, bottom: top + 30, left, right }), closest: (s) => (s === '.main, .panel' ? pane : null) });
+  const toast = (vw) => { window.innerWidth = vw; element('.toasts', { getBoundingClientRect: () => toasts(vw) }); D.ops.toastShow('Done.', true); D.files.fire('afterDraw'); };
+  document.activeElement = at(700, 70, 400);
+  toast(420);
+  assert.equal(pane.scrollTop, 120, 'in a narrow window: its bottom 12px above the toast');
+  D.files.fire('afterDraw');
+  assert.equal(pane.scrollTop, 120, 'once, when the toast shows, not on every draw');
+  document.activeElement = at(300, 70, 400);
+  toast(420);
+  assert.equal(pane.scrollTop, 120, 'not when the toast is clear of it');
+  document.activeElement = at(700, 1180, 1260);
+  toast(1600);
+  assert.equal(pane.scrollTop, 120, 'at full width, not when the toast is to one side of it');
+  document.activeElement = at(700, 300, 1300);
+  toast(1600);
+  assert.equal(pane.scrollTop, 140, 'at full width, only when the toast truly covers it');
+  document.activeElement = { getBoundingClientRect: () => ({ top: 700, bottom: 730, left: 600, right: 900 }), closest: () => null };
+  toast(1600);
+  assert.equal(pane.scrollTop, 140, 'nor when it is in neither pane');
+});
+
+test('Escape with the Snooze choices open closes them and puts the focus back on Snooze…, in sight, leaving the panel open', () => {
+  const rows = ['T-0001', 'T-0003'], t = loadInput({ rows }), { I, S, D, focused, element, scrolled } = t;
+  withEvents(t); titled(t, rows);
+  const open = '.main [data-act="snooze-open"][data-id="T-0003"]';
+  element(open);
+  I.select('T-0003');
+  S.snoozeFor = 'T-0003'; focused.length = 0; scrolled.length = 0;
+  I.onKey(keyOn('Escape'));
+  D.files.fire('afterDraw');
+  assert.deepEqual([S.snoozeFor, S.sel, focused.at(-1), scrolled], [null, 'T-0003', open, [open]]);
+  S.snoozeFor = 'T-0003'; focused.length = 0; scrolled.length = 0;
+  I.ACT['snooze-cancel'](elWith({}));
+  D.files.fire('afterDraw');
+  assert.deepEqual([S.snoozeFor, focused.at(-1), scrolled], [null, open, [open]], 'Cancel does the same');
+});
+
+test('Escape or Cancel with the Prep choices open puts the focus back on Prep required…, in sight', () => {
+  const t = newsEvents(loadInput({ rows: [{ k: 'prep-EV-0001', row: 'EV-0001' }] })), { I, S, D, focused, element, scrolled } = t;
+  S.view = 'inbox';
+  const open = '.main [data-k="prep-EV-0001"] [data-act="prep-open"]';
+  element(open);
+  for (const close of [() => I.onKey(keyOn('Escape')), () => I.ACT['prep-cancel'](elWith({}))]) {
+    S.prepFor = 'EV-0001'; focused.length = 0; scrolled.length = 0;
+    close();
+    D.files.fire('afterDraw');
+    assert.deepEqual([S.prepFor, focused.at(-1), scrolled], [null, open, [open]]);
+  }
+});
+
 const PRJS = '# Projects\n\n- Widgets {id: PRJ-0001; type: project; status: active}\n- Specs {id: PRJ-0002; type: workstream; status: active; parent: PRJ-0001}\n- Safety {id: PRJ-0003; type: project; status: active}\n';
 const aboutEvents = (t) => {
   t.S.m.projects = t.D.core.eParse(PRJS);
