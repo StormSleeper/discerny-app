@@ -3591,6 +3591,78 @@ test('the Relationships tab writes Prepares for from either end, and Enter write
   assert.equal(lines()[1], '- T-0001 -> EV-0003 {kind: prepares}');
 });
 
+// the Relationship search on whatever entry the panel has open, as the page draws it
+function linkSearch(t, q) {
+  const D = t.D, S = t.S;
+  S.linkQ = q;
+  const h = D.views.vPanel();
+  return { picks: picks(h), pressed: [...h.matchAll(/data-act="link-kind" data-v="([^"]+)" aria-pressed="true"/g)].map(m => m[1]), done: /data-ch="link-done" checked/.test(h) };
+}
+
+test('opening another entry starts its Relationship search on All, or on its only kind', () => {
+  const t = loadInput();
+  withEvents(t);
+  t.S.m.people = t.D.core.pParse('# People\n\n## Us\n- Ann Example {id: P-0001}\n- Kwame Example {id: P-0002}\n');
+  t.S.ver++;
+  t.I.select('T-0001', { tab: 'links' });
+  t.I.ACT['link-kind'](elWith({ 'data-v': 'System' }));
+  assert.deepEqual(linkSearch(t, '').pressed, ['System']);
+  t.I.select('P-0001', { tab: 'links' });
+  const s = linkSearch(t, 'kwame');
+  assert.deepEqual(s.pressed, ['All'], 'System was pressed on the last entry, not this one');
+  assert.deepEqual(s.picks, ['P-0002']);
+  t.I.ACT['link-kind'](elWith({ 'data-v': 'Person' }));
+  t.I.select('PRJ-0001', { tab: 'links' });
+  assert.deepEqual(linkSearch(t, '').pressed, ['System'], 'an entry with only one kind starts on it');
+});
+
+test('opening another entry clears its Include done and archived box', () => {
+  const t = loadInput();
+  withEvents(t);
+  t.I.select('SYS-0001', { tab: 'links' });
+  t.I.CH['link-done']({ checked: true });
+  assert.equal(linkSearch(t, 'kick').done, true);
+  assert.deepEqual(linkSearch(t, 'kick').picks, ['EV-0001']);
+  t.I.select('T-0001', { tab: 'links' });
+  const s = linkSearch(t, 'kick');
+  assert.equal(s.done, false);
+  assert.deepEqual(s.picks, [], 'the archived Meeting is left out again');
+});
+
+test('the Proposal the Inbox opens by itself starts its Relationship search afresh too', () => {
+  const t = loadInput();
+  withEvents(t);
+  t.I.select('SYS-0001', { tab: 'links' });
+  t.I.ACT['link-kind'](elWith({ 'data-v': 'Event' }));
+  t.I.CH['link-done']({ checked: true });
+  t.I.go('inbox');
+  assert.equal(t.S.sel, 'T-0002');
+  t.S.tab = 'links';
+  const s = linkSearch(t, '');
+  assert.deepEqual([s.pressed, s.done], [['All'], false]);
+});
+
+test('on one entry, the Relationship search keeps its filter and box while Relationships are added and removed', () => {
+  const t = loadInput(), lines = () => t.S.m.rels.lines.filter(l => /^- /.test(l));
+  withEvents(t);
+  t.I.select('T-0001', { tab: 'links' });
+  t.I.ACT['link-kind'](elWith({ 'data-v': 'Event' }));
+  t.I.CH['link-done']({ checked: true });
+  t.I.ACT['link-add'](elWith({ 'data-v': 'EV-0001' }));
+  assert.deepEqual(lines(), ['- EV-0001 ~ T-0001 {kind: related}']);
+  let s = linkSearch(t, 'review');
+  assert.deepEqual([s.pressed, s.done], [['Event'], true], 'after adding');
+  t.I.ACT['link-add'](elWith({ 'data-v': 'EV-0002' }));
+  t.I.ACT['rel-del'](elWith({ 'data-v': lines()[0] }));
+  assert.deepEqual(lines(), ['- EV-0002 ~ T-0001 {kind: related}']);
+  s = linkSearch(t, 'kick');
+  assert.deepEqual([s.pressed, s.done, s.picks], [['Event'], true, ['EV-0001']], 'after removing');
+  t.I.select('T-0001', { tab: 'details' });
+  t.I.select('T-0001', { tab: 'links' });
+  s = linkSearch(t, '');
+  assert.deepEqual([s.pressed, s.done], [['Event'], true], 'moving between its tabs keeps them too');
+});
+
 test('a prompt on an Event names the people in it', () => {
   const t = loadInput();
   withEvents(t);

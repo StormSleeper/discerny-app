@@ -147,7 +147,7 @@ function go(view, entity) {
   S.calOld = false;
   if (!D.links.nav.landing) calScroll = true;
   D.links.nav.autoOpen = null; D.links.nav.offView = null;
-  if (view === 'inbox' && !D.model.isDrawer()) { var l = D.model.inboxList(); if (l.length) { S.sel = D.links.nav.autoOpen = l[0].id; S.panel = true; S.cur = 'r-' + l[0].id; } }
+  if (view === 'inbox' && !D.model.isDrawer()) { var l = D.model.inboxList(); if (l.length) { freshLinkSearch(); S.sel = D.links.nav.autoOpen = l[0].id; S.panel = true; S.cur = 'r-' + l[0].id; } }
   if (changed) { var m = document.getElementById('main'); if (m) m.scrollTop = 0; S.scrolled = false; }
   D.render.focusLater('#page-title');
 }
@@ -158,6 +158,8 @@ function goAny(id) {
   else if (k === 'PRJ') go('project', id);
   else if (k === 'SYS') go('system', id);
 }
+// another entry's Relationship search starts afresh: no query, Related, All (or its only kind), and Include done cleared
+function freshLinkSearch() { S.linkQ = ''; S.linkMode = 'related'; S.linkKind = 'All'; S.linkDone = false; }
 function select(id, o) {
   o = o || {};
   // opened on its own View, however it opened, it gets its row there, or the notice says it has none. A Link and Go to the View
@@ -168,7 +170,7 @@ function select(id, o) {
     D.links.nav.offView = null;
     if (off) showRow(id);
     S.tab = o.tab || 'details';
-    S.subDraft = ''; S.cmtDraft = ''; S.cmtEdit = null; S.tagDraft = ''; S.waitFor = null; S.newPrj = ''; S.sysQ = ''; S.linkQ = ''; S.dismissFor = null; S.dupFor = null; S.mergeFor = null; S.mergeQ = ''; S.confirm = null; S.editAsk = null; S.linkLabel = ''; S.linkUrl = ''; S.linkMode = 'related';
+    S.subDraft = ''; S.cmtDraft = ''; S.cmtEdit = null; S.tagDraft = ''; S.waitFor = null; S.newPrj = ''; S.sysQ = ''; S.dismissFor = null; S.dupFor = null; S.mergeFor = null; S.mergeQ = ''; S.confirm = null; S.editAsk = null; S.linkLabel = ''; S.linkUrl = ''; freshLinkSearch();
   } else if (o.tab) S.tab = o.tab;
   S.sel = id; S.panel = true; D.links.nav.autoOpen = null;
   if (inRows(id)) S.cur = rowOf(id, o.row);

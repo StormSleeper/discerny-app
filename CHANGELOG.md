@@ -37,6 +37,7 @@ What's changed in Discerny, newest first. Each line is one build. A dated sectio
 - Snooze and the due date of a reply to a meeting invitation now follow your working days in SETTINGS.toml, so a Snooze that lands on a day off moves on to your next working day, and a reply is due on your next working day, rather than always skipping just Saturday and Sunday.
 - The Comment and field-change commands that `discern match` suggests now quote names and text so that a shell runs them as written, even when the text holds `$(...)`, a backtick, a quote or a trailing backslash, in bash and PowerShell alike.
 - Undo puts a deleted or answered Task, Event, Proposal or Changes line back exactly where it was in its file, instead of in ID order or at the end.
+- Opening another record starts its Relationship search afresh, on All with Include done and archived cleared, instead of keeping the filter you set on the last record.
 
 ## 0.4.0.11 (2026-11-04)
 
