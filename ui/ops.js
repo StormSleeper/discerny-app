@@ -1543,7 +1543,8 @@ function saveComment(id, k) {
   commit(OPS.editComment(id, k, c.v, text), { toast: 'Comment updated.', undo: OPS.editComment(id, k, text, c.v) });
 }
 
-// Prep required: the Prep task for a Meeting, due at its start, raised by its organiser unless that is the User
+// Prep required: the Prep task for a Meeting, due at its start, raised by its organiser unless that is the User. Never for one whose start
+// is no day in the calendar, which would be the Task's due date.
 function prepSpec(ev, estimate) {
   var org = String(ev.meta['organiser-email'] || '').trim().toLowerCase();
   var who = org ? S.m.people.people.filter(function (p) { return !D.model.isMe(p) && csv(p.meta.emails).some(function (e) { return e.toLowerCase() === org; }); })[0] : null;
@@ -1561,7 +1562,7 @@ function prepSpec(ev, estimate) {
 }
 function prepRequired(evId, estimate) {
   var ev = D.model.event(evId);
-  if (!ev || !D.model.isMeeting(ev) || D.model.prepOf(ev)) return;
+  if (!ev || !D.model.isMeeting(ev) || !evDated(ev) || D.model.prepOf(ev)) return;
   if (!PREP_ESTIMATES.some(function (e) { return e.value === estimate; })) return;
   var st = { no: /^no$/i.test(ev.meta.prep || '') };
   commit(OPS.prepRequired(prepSpec(ev, estimate), ev.id, st));

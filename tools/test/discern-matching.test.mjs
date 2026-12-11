@@ -77,6 +77,19 @@ test('a message about a Meeting that is past, cancelled or archived is a new Tas
   assert.equal(ask.action, 'drop');
 });
 
+test('a message about a Meeting whose start is no day in the calendar is a new Task related to it, with nothing due before it starts', () => {
+  const on = (n, meta) => tracked(n, `kind: meeting; ${meta}; status: scheduled`, `feed-key: mail|Event ${n}`);
+  const d = calendar([...on(10, 'start-datetime: 2027-02-31 10:00; end-datetime: 2027-03-03 11:00'), ...on(11, 'start-date: 2026-13-01'), ...on(12, 'start-datetime: 2026-10-22 10:00')]);
+  const r = run(d, ['match'], [10, 11, 12].map(n => ({ key: n, scheme: 'mail', subject: `Re: Event ${n}`, sender: 'oliver.pemberton@pennywhistle.example' })));
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(r.json.map(m => [m.outcome, ...m.ids]), [['open', 'EV-0010'], ['open', 'EV-0011'], ['open', 'EV-0012']]);
+  for (const n of [0, 1]) {
+    assert.match(r.json[n].action, new RegExp(`a new Task related to ${r.json[n].ids[0]}([,;]|$)`));
+    assert.doesNotMatch(r.json[n].action, /before it starts/);
+  }
+  assert.match(r.json[2].action, /due before it starts \(2026-10-22 10:00\)/);
+});
+
 test('a thread held by both a Meeting and an Item is news on the Item, and a Meeting is never offered a Due date, a status or being finished', () => {
   const d = calendar(tracked(10, 'kind: meeting; start-datetime: 2026-10-14 10:00; status: scheduled', 'feed-key: mail|Goods-in walkthrough'));
   // the Task an ask on the Meeting's thread makes has the thread's key too

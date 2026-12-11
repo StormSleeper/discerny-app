@@ -360,6 +360,33 @@ test('events books each PREP block\'s time to its Prep task, live, past and arch
   assert.deepEqual(snapshot(d), before);
 });
 
+test('events books nothing to a Prep task from a PREP block whose start is no day in the calendar, live or archived, and writes no books line for it', () => {
+  const d = calendar([...focus(10, 'PREP T-0032', '2026-10-13 09:00', '2026-10-13 10:00'), ...focus(11, 'PREP T-0032', '2027-02-31 09:00', '2027-02-31 10:00')],
+    focus(20, 'PREP T-0032', '2026-08-32 14:00', '2026-09-01 15:00'));
+  setTask(d, 'T-0032', PREP_32);
+  // check reports the impossible starts, so this runs events without the shared helper's check
+  const r = run(d, ['events', 'outlook-calendar'], [block(10, 'PREP T-0032', '2026-10-13T09:00', '2026-10-13T10:00')]);
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(r.json.booked, [{ id: 'T-0032', from: 'PT0M', to: 'PT1H' }]);
+  assert.deepEqual(booksLines(d), ['- EV-0010 -> T-0032 {kind: books}']);
+});
+
+test('events runs past an Event whose start or end is no real date and time, and books nothing from a PREP block whose start or end isn\'t one', () => {
+  const d = calendar([...focus(10, 'PREP T-0032', '2026-10-13 09:00', '2026-10-13 10:00'), ...focus(11, 'PREP T-0032', '2026-10-13 11:00', '2027-02-31 12:00'),
+    ...focus(12, 'PREP T-0032', '2026-10-13 25:00', '2026-10-13 23:00'), ...focus(13, 'PREP T-0032', '2026-10-13 14:00', '2026-10-13 24:00')]);
+  setTask(d, 'T-0032', PREP_32);
+  // check reports the impossible times, so this runs events without the shared helper's check
+  const r = run(d, ['events', 'outlook-calendar'], [block(10, 'PREP T-0032', '2026-10-13T09:00', '2026-10-13T10:00')]);
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(r.json.booked, [{ id: 'T-0032', from: 'PT0M', to: 'PT1H' }]);
+  assert.match(taskLine(d, 'T-0032'), /prep-booked-duration: PT1H;/);
+  // a run that read the whole window doesn't take one that starts at 25:00 for gone from it
+  const e = calendar([...meeting(14).map(l => l.replace(/start-datetime: [^;]+/, 'start-datetime: 2026-10-14 25:00')), ...meeting(15).map(l => l.replace(/end-datetime: [^;]+/, 'end-datetime: 2026-10-14 24:00'))]);
+  const w = run(e, ['events', 'outlook-calendar', '--whole-window'], []);
+  assert.equal(w.code, 0, w.out);
+  assert.deepEqual(w.json.gone.map(g => g.id), ['EV-0015'], 'one with a real start that wasn\'t read is gone, whatever its end');
+});
+
 test('events books an all-day PREP block for the working days SETTINGS.toml names, as the page counts them from the same text', () => {
   const NO_FRIDAY = '[working-hours]\nmonday = "09:00-17:30"\ntuesday = "09:00-17:30"\nwednesday = "09:00-17:30"\nthursday = "09:00-17:30"\n';
   const C = new Function(`${fs.readFileSync(CORE_FILE, 'utf8')};return {evParse, parse, readSettings, workingHours, bookedOf};`)();
@@ -492,6 +519,18 @@ test('a calendar commit moves each Event whose last day is over 30 days ago to t
   assert.equal(run(d, ['commit', 'outlook-calendar', `last-run-utc=${NOW}`]).json.archived, 0);
   assert.equal(read(d, 'CALENDAR-ARCHIVE.md'), archive);
   assert.equal(run(d, ['check']).code, 0);
+});
+
+test('a calendar commit leaves an Event whose start is no day in the calendar where it is, whenever its end was', () => {
+  const undated = [...tracked(15, 'kind: meeting; start-date: 2026-02-31; end-date: 2026-09-01; status: scheduled'),
+    ...tracked(16, 'kind: focus; start-datetime: 2026-08-32 10:00; end-datetime: 2026-09-01 11:00; status: scheduled')];
+  const gone = tracked(10, 'kind: meeting; start-datetime: 2026-09-01 10:00; status: scheduled');
+  const d = calendar([...gone, ...undated]);
+  const c = run(d, ['commit', 'outlook-calendar', `last-run-utc=${NOW}`]);
+  assert.equal(c.code, 0, c.out);
+  assert.equal(c.json.archived, 1);
+  assert.equal(read(d, 'CALENDAR.md'), ['# Calendar', '<!-- next-id: 50 -->', '', ...undated, ''].join('\n'));
+  assert.equal(read(d, 'CALENDAR-ARCHIVE.md'), ['# Calendar archive', '', ...gone, ''].join('\n'));
 });
 
 test('a calendar commit clears up a move cut short, and leaves a different archived Event that has the same ID for check to report', () => {

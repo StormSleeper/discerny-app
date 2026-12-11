@@ -128,6 +128,46 @@ test('add refuses a draft with an impossible due-date or received-datetime, says
   assert.match(zoned.json.would_add[0], /received-datetime: 2028-02-29 09:00;/);
 });
 
+test('add refuses an impossible time in a received-datetime, or an unknown time zone, in that draft\'s error, and writes nothing', () => {
+  const d = folder(), before = snapshot(d);
+  for (const [got, said] of [
+    // in the right shape, so the message says what can't exist, not what shape to give
+    ...[['2026-12-31T25:00:00Z', '25:00:00 is not a time of day'], ['2026-12-31T23:60:00Z', '23:60:00 is not a time of day'], ['2026-12-31T23:59:60Z', '23:59:60 is not a time of day'],
+      ['2026-12-31T24:00:00Z', '24:00:00 is not a time of day'], ['2026-12-31T10:00:00+25:00', '+25:00 is not an offset from UTC'], ['2027-02-31T10:00:00Z', '2027-02-31 is not a day in the calendar']]
+      .map(([x, why]) => [x, `received-datetime "${x}" is not a real date and time: ${why}`]),
+    [{ dateTime: '2026-12-31T25:00:00', timeZone: 'Europe/London' }, 'received-datetime "2026-12-31T25:00:00" is not a real date and time: 25:00:00 is not a time of day'],
+    [{ dateTime: '2026-12-31T10:00:00', timeZone: 'Mars/Olympus' }, 'unknown time zone "Mars/Olympus"'],
+  ]) {
+    const r = run(d, ['add', 'outlook-mail'], [draft({ 'feed-keys': ['mail|Fine'] }), draft({ 'received-datetime': got }), draft({ 'feed-keys': ['mail|Also'], 'received-datetime': got })]);
+    assert.equal(r.code, 1, `${JSON.stringify(got)}: ${r.out}`);
+    assert.match(r.json.error, /^nothing was written\. draft 1 \(Review the supplier sampling plan\): /, JSON.stringify(got));
+    assert.ok(r.json.error.includes(said), `${JSON.stringify(got)}: ${r.json.error}`);
+    assert.match(r.json.error, / \| draft 2 /, JSON.stringify(got));
+    assert.doesNotMatch(r.json.error, /draft 0/);
+    if (typeof got === 'string') assert.doesNotMatch(r.json.error, /time zone/);
+    assert.doesNotMatch(r.json.error, /give the message time/, JSON.stringify(got));
+  }
+  assert.deepEqual(snapshot(d), before);
+});
+
+test('add refuses a received-datetime with a time but no time zone, or no date at all, in that draft\'s error, and writes nothing', () => {
+  const d = folder(), before = snapshot(d);
+  for (const [got, said] of [
+    ...['2026-12-31T10:00', '2026-12-31T10:00:00', '2026-12-31'].map(x => [x, `received-datetime "${x}" has no time zone`]),
+    ['next week', 'received-datetime "next week" is not a real date and time: give the message time, ISO with Z, or YYYY-MM-DD HH:MM'],
+    // a real day and time in the wrong shape names no part, and gets the shape to give
+    ...['2026-12-31T10:00:00 +01:00', '2026-12-31T10:00:00ZZ', '2026-12-31T10:00:00.Z', '2026-12-31T10:00junkZ'].map(x => [x, `received-datetime "${x}" is not a real date and time: give the message time, ISO with Z, or YYYY-MM-DD HH:MM`]),
+  ]) {
+    const r = run(d, ['add', 'outlook-mail'], [draft({ 'feed-keys': ['mail|Fine'] }), draft({ 'received-datetime': got }), draft({ 'feed-keys': ['mail|Also'], 'received-datetime': got })]);
+    assert.equal(r.code, 1, `${got}: ${r.out}`);
+    assert.match(r.json.error, /^nothing was written\. draft 1 \(Review the supplier sampling plan\): /, got);
+    assert.ok(r.json.error.includes(said), `${got}: ${r.json.error}`);
+    assert.match(r.json.error, / \| draft 2 /, got);
+    assert.doesNotMatch(r.json.error, /draft 0/);
+  }
+  assert.deepEqual(snapshot(d), before);
+});
+
 test('add refuses a Meeting: an Event comes from the calendar, and work for one is a Task', () => {
   const d = folder(), before = snapshot(d);
   for (const type of ['meeting', 'Meeting']) {

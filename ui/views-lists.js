@@ -285,7 +285,7 @@ function viewCalendar() {
 function vArchive(list, narrowed) {
   var groups = [];
   list.slice(0, S.doneLimit).forEach(function (e) {
-    var x = D.model.isDay(evStart(e)) ? D.model.pd(evStart(e)) : null, k = x ? D.model.MONL[x.getMonth()] + ' ' + x.getFullYear() : 'Undated', g = groups[groups.length - 1];
+    var x = evDated(e) ? D.model.pd(evStart(e)) : null, k = x ? D.model.MONL[x.getMonth()] + ' ' + x.getFullYear() : 'Undated', g = groups[groups.length - 1];
     if (!g || g.k !== k) groups.push(g = { k: k, events: [] });
     g.events.push(e);
   });

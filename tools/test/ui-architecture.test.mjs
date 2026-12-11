@@ -1521,6 +1521,11 @@ test('a change made from the calendar shows no Undo on an Event, and one from ma
   assert.deepEqual(M.undosOf(M.event('EV-0003')).map(u => u.field), ['people-involved']);
   assert.equal(M.CHANGE_WORD['start-datetime'], 'Start');
   assert.match(M.changeVal('start-datetime', '2026-03-04 10:00'), /^4 Mar.* 10:00$/);
+  for (const v of ['2026-03-01 25:00', '2026-03-01 24:00', '2026-03-01 10:60']) {
+    assert.equal(M.changeVal('start-datetime', v), v, 'a date and time that can\'t exist shows as written');
+    assert.equal(M.fmtDT(v), v);
+  }
+  assert.match(M.fmtDT('2026-03-01 10:00'), /1 Mar.*, 10:00$/);
   t.O.undoChange('EV-0003', 'people-involved');
   await drained(t);
   assert.doesNotMatch(onEvent(t, 'EV-0003').text, /people-involved: Bo/);
@@ -1659,6 +1664,17 @@ test('Prep required works on a Meeting not yet asked about, names no organiser w
   t.O.prepRequired('EV-0099', 'PT1H');
   await drained(t);
   assert.deepEqual(t.writes, [], 'one already prepared for, a Focus block, an estimate not offered, a Meeting not there');
+});
+
+test('Prep required does nothing for a Meeting whose start isn\'t in the calendar', async () => {
+  const before = prepFolder({ 'CALENDAR.md': '# Calendar\n<!-- next-id: 8 -->\n\n- EV-0002 Design review {kind: meeting; start-datetime: 2027-02-31 10:00; end-datetime: ' + dayIn(5) + ' 11:00; status: scheduled; feed: outlook-calendar}\n- EV-0003 Design sync {kind: meeting; start-datetime: ' + dayIn(5) + ' 25:00; end-datetime: ' + dayIn(5) + ' 11:00; status: scheduled; feed: outlook-calendar}\n' });
+  const t = await opened({ folder: { ...before } });
+  t.O.prepRequired('EV-0002', 'PT1H');
+  await drained(t);
+  assert.deepEqual(t.writes, [], 'no Task due on 2027-02-31');
+  t.O.prepRequired('EV-0003', 'PT1H');
+  await drained(t);
+  assert.deepEqual(t.writes, [], 'nor one at 25:00');
 });
 
 test('Prep required on a Meeting answered No takes the No away, and Undo puts it back', async () => {
@@ -5255,6 +5271,76 @@ test('a Person\'s page lists the Meetings with them, coming ones first, and no o
   assert.doesNotMatch(past, /[Oo]verdue/);
   assert.deepEqual(ids(secOf(b, 'po')), ['T-0001']);
   assert.equal(secOf(viewOf(datedEvents(t, []), 'person', 'P-0001').body, 'pm'), '');
+});
+
+// A day in the right shape that is no day in the calendar, and that would roll over to n days from today: day 31 + n of last month, say
+const rollsTo = (M, n) => { const [y, m, d] = M.addDays(M.todayStr(), n).split('-').map(Number), last = new Date(Date.UTC(y, m - 1, 0)).getUTCDate();
+  return new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 7) + '-' + String(last + d).padStart(2, '0'); };
+
+test('a Meeting whose start isn\'t in the calendar shows its start as written, waits last among those to come after its end, and is never asked about prep', () => {
+  const ann = { 'people-involved': 'Ann Example', 'organiser-email': 'bo@example.com', acknowledged: 'no' };
+  const t = datedEvents(loadViews(), [
+    [1, 'meeting', 'Sync soon', { start: '1 10:00', end: '1 11:00', ...ann }], [2, 'meeting', 'Sync day 31', { start: -9, end: -7, ...ann }],
+    [3, 'meeting', 'Sync month 13', { start: '-8 10:00', end: '0 00:01', ...ann }], [4, 'meeting', 'Sync last week', { start: '-7 10:00', end: '-7 11:00', ...ann }],
+    [5, 'meeting', 'Sync rolled', { start: '3 10:00', end: '3 11:00', ...ann }],
+  ], { items: '- [ ] T-0001 Order the widgets {type: task}\n' });
+  const { S, D } = t, M = D.model, set = (id, k, v) => { const m = M.event(id).meta; delete m['start-date']; delete m['start-datetime']; m[k] = v; S.ver++; };
+  set('EV-0002', 'start-date', '2027-02-31');
+  set('EV-0003', 'start-datetime', '2026-13-01 10:00');
+  set('EV-0005', 'start-datetime', rollsTo(M, 3) + ' 10:00');
+  assert.deepEqual(['EV-0002', 'EV-0003'].map(id => M.evSpan(M.event(id))), ['2027-02-31', '2026-13-01 10:00'], 'as written, alone, with no span to its end');
+  const on = M.meetingsOn(() => true);
+  assert.deepEqual([on.coming.map(e => e.id), on.past.map(e => e.id)], [['EV-0001', 'EV-0002', 'EV-0003', 'EV-0005'], ['EV-0004']], 'not past by its real end, and last');
+  const b = viewOf(t, 'person', 'P-0001').body;
+  assert.deepEqual([ids(secOf(b, 'pm')), ids(secOf(b, 'pmp'))], [['EV-0001', 'EV-0002', 'EV-0003', 'EV-0005'], ['EV-0004']]);
+  assert.deepEqual(M.newEvents().map(e => e.id), ['EV-0004', 'EV-0001', 'EV-0002', 'EV-0003', 'EV-0005'], 'New in your calendar lists them after the dated ones');
+  assert.deepEqual(M.prepQuestions().map(e => e.id), ['EV-0001'], 'not one that would roll over to three days from now');
+  const panel = (id) => { S.sel = id; S.panel = true; S.tab = 'details'; return D.views.vPanel(); };
+  assert.equal(rowOf(panel('EV-0005'), 'Prep'), null, 'no Prep required in its panel');
+  assert.equal(rowOf(panel('EV-0002'), 'Prep'), null);
+  assert.match(rowOf(panel('EV-0001'), 'Prep'), /^Prep required\?/);
+  S.view = 'today';
+  assert.match(t.V.page(), /<span class="k">Meetings<\/span><span class="v">None today</, 'the Meetings card doesn\'t count it as over today');
+  assert.deepEqual(t.V.linkCands('T-0001', 'related', 'sync').list.map(x => x.id), ['EV-0001', 'EV-0005', 'EV-0003', 'EV-0002', 'EV-0004'], 'the relate search puts them after the dated ones to come, the newest first as it does for a tie');
+});
+
+test('a Meeting whose start is on a real day at no real time of day counts as having no date, as one on no real day does', () => {
+  const ann = { 'people-involved': 'Ann Example', 'organiser-email': 'bo@example.com', acknowledged: 'no' };
+  const t = datedEvents(loadViews(), [
+    [1, 'meeting', 'Sync soon', { start: '1 10:00', end: '1 11:00', ...ann }], [2, 'meeting', 'Sync hour 25', { start: '2 10:00', end: '2 11:00', ...ann }],
+    [3, 'meeting', 'Sync hour 24', { start: '-8 10:00', end: '0 00:01', ...ann }], [4, 'meeting', 'Sync last week', { start: '-7 10:00', end: '-7 11:00', ...ann }],
+  ], { items: '- [ ] T-0001 Order the widgets {type: task}\n' });
+  const { S, D } = t, M = D.model, set = (id, v) => { M.event(id).meta['start-datetime'] = v; S.ver++; };
+  const in2 = M.addDays(M.todayStr(), 2) + ' 25:00', ago8 = M.addDays(M.todayStr(), -8) + ' 24:00';
+  set('EV-0002', in2);
+  set('EV-0003', ago8);
+  assert.deepEqual(['EV-0002', 'EV-0003'].map(id => M.evSpan(M.event(id))), [in2, ago8], 'as written, alone');
+  assert.deepEqual(['EV-0002', 'EV-0003'].map(id => M.dayLabel(M.event(id))), [in2, ago8]);
+  const on = M.meetingsOn(() => true);
+  assert.deepEqual([on.coming.map(e => e.id), on.past.map(e => e.id)], [['EV-0001', 'EV-0002', 'EV-0003'], ['EV-0004']], 'not past by its real end, and last');
+  assert.deepEqual(M.comingMeetings().map(e => e.id), ['EV-0001']);
+  assert.deepEqual(M.newEvents().map(e => e.id), ['EV-0004', 'EV-0001', 'EV-0002', 'EV-0003'], 'New in your calendar lists them after the dated ones');
+  assert.deepEqual(M.prepQuestions().map(e => e.id), ['EV-0001'], 'not one two days from now at 25:00');
+  const panel = (id) => { S.sel = id; S.panel = true; S.tab = 'details'; return D.views.vPanel(); };
+  assert.equal(rowOf(panel('EV-0002'), 'Prep'), null, 'no Prep required in its panel');
+  assert.match(rowOf(panel('EV-0001'), 'Prep'), /^Prep required\?/);
+  assert.deepEqual(M.calendarDays().map(d => [d.day, d.events.map(e => e.id)]).filter(([, l]) => l.length), [[M.addDays(M.todayStr(), -7), ['EV-0004']], [M.addDays(M.todayStr(), 1), ['EV-0001']], ['', ['EV-0002', 'EV-0003']]], 'the Calendar puts them with the Events that have no day');
+  S.view = 'today';
+  assert.match(t.V.page(), /<span class="k">Meetings<\/span><span class="v">None today</, 'the Meetings card doesn\'t count it as over today');
+  assert.deepEqual(t.V.linkCands('T-0001', 'related', 'sync').list.map(x => x.id), ['EV-0001', 'EV-0003', 'EV-0002', 'EV-0004'], 'the relate search puts them after the dated ones to come');
+});
+
+test('an Event whose end is no real date and time shows its start alone, as one with no end does', () => {
+  const t = datedEvents(loadViews(), [[1, 'meeting', 'Sync', { start: '1 10:00' }], [2, 'personal', 'Away', { start: '1' }]]);
+  const { S, D } = t, M = D.model, set = (id, k, v) => { M.event(id).meta[k] = v; S.ver++; };
+  const day = M.addDays(M.todayStr(), 1), shown = (id) => M.evSpan(M.event(id));
+  const alone = M.fmtDT(day + ' 10:00');
+  for (const end of ['2027-02-31 11:00', day + ' 25:00', day + ' 24:00', day + ' 10:60']) { set('EV-0001', 'end-datetime', end); assert.equal(shown('EV-0001'), alone, end); }
+  set('EV-0001', 'end-datetime', day + ' 11:00');
+  assert.equal(shown('EV-0001'), alone + ' to 11:00', 'a real end still shows');
+  set('EV-0002', 'end-date', '2027-02-31');
+  assert.equal(shown('EV-0002'), M.fmt(day) + ', all day', 'not "to 2027-02-31"');
+  assert.equal(M.evTimes(M.event('EV-0002')), 'All day');
 });
 
 test('a Project\'s page lists its Meetings with those of the projects under it, and counts them in its facts', () => {

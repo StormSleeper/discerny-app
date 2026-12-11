@@ -3,7 +3,7 @@
 // tools/discern.mjs and the parser tests load this file by itself and pick out its top-level names, so they stay
 // globals, unwrapped, and other concerns may call them bare. It also creates the one global namespace, D.
 'use strict';
-var VERSION='0.5.0.29'; // the app's version; tools/discern.mjs reads it from here
+var VERSION='0.5.0.30'; // the app's version; tools/discern.mjs reads it from here
 var FORMAT='0.5.0.8'; // the Format version this app reads and writes: the newest folder in migrations/, next while one is unlanded, or 0.1.0.0 while there are none
 var OLDEST_FORMAT='0.4.0.2'; // the oldest Format an Upgrade can start from: an older folder is upgraded with Release v0.4.0.11 first
 // An Item's field values as the files write them, and the words the page shows for them
@@ -310,14 +310,18 @@ function evSerialize(model){return model.pre.concat(model.events.map(evSerItem))
 var EV_KINDS=['meeting','focus','personal'],EV_STATUS=['scheduled','cancelled'],EV_RESPONSES=['accepted','tentative','not responded','declined'];
 // the counter is CALENDAR.md's, which the archive shares; fmtEId('EV',n) writes the ID
 function evNextId(cal,archive){return Math.max(eNextId({pre:cal.pre,ents:[]},'EV'),eNextId({pre:[],ents:cal.events.concat(archive.events).map(function(e){return {meta:{id:e.id}};})},'EV'));}
-// Each is "YYYY-MM-DD HH:MM", or "YYYY-MM-DD" for an all-day Event and for the end of one whose end isn't known; '' for none
+// Each is "YYYY-MM-DD HH:MM", or "YYYY-MM-DD" for an all-day Event and for the end of one whose end isn't known; '' for none.
+// An end that is no real date and time, such as 2027-02-31 or 25:00, isn't known: a Date would roll it on to another day.
 function evStart(ev){return ev.meta['start-datetime']||ev.meta['start-date']||'';}
-function evEnd(ev){return ev.meta['end-datetime']||ev.meta['end-date']||evStart(ev).slice(0,10);}
+// whether an Event's start is a real date and time; one that isn't counts as having no date
+function evDated(ev){return realStamp(evStart(ev));}
+function evEnd(ev){var e=ev.meta['end-datetime']||ev.meta['end-date']||'';return realStamp(e)?e:evStart(ev).slice(0,10);}
 // the last day any of it falls on: one that ends at midnight is over the day before
 function evLastDay(ev){var s=evStart(ev),e=evEnd(ev),d=e.slice(0,10);
   return / 00:00$/.test(e)&&d>s.slice(0,10)?new Date(Date.parse(d+'T00:00:00Z')-864e5).toISOString().slice(0,10):d;}
-// over by now, "YYYY-MM-DD HH:MM" in local time; one with no end time is over once its last day is
-function evPast(ev,now){var e=evEnd(ev);return !!e&&(e.length>10?e<=now:e<now.slice(0,10));}
+// over by now, "YYYY-MM-DD HH:MM" in local time; one with no end time is over once its last day is. One whose start is no day in the
+// calendar has no date, so it is never over, whatever its end.
+function evPast(ev,now){var e=evEnd(ev);return !!e&&evDated(ev)&&(e.length>10?e<=now:e<now.slice(0,10));}
 // An Event's kind, from what the calendar gives as `discern events` takes it: {subject, organizer, is-organizer, attendees}, people being
 // addresses, and own the User's. Anyone else in it makes it a Meeting, whatever its title.
 function evKind(e,own){
@@ -352,7 +356,7 @@ function repeatOf(ev,events,hours){
 // isTask(id), a prepares line counts only when its Task still exists.
 // A daily one never; a weekly one from 3 working days before it, at its time of day; any other from 14 days before it.
 function prepAsked(ev,events,rels,now,isTask,hours){var m=ev.meta,start=evStart(ev);
-  if(m.kind!=='meeting'||!start||m['show-as']==='free'||m.status==='cancelled'||m.response==='declined'||/^no$/i.test(m.prep||''))return false;
+  if(m.kind!=='meeting'||!evDated(ev)||m['show-as']==='free'||m.status==='cancelled'||m.response==='declined'||/^no$/i.test(m.prep||''))return false;
   if(start<=now||(rels||[]).some(function(r){return r.type==='prepares'&&r.b===ev.id&&(!isTask||isTask(r.a));}))return false;
   var rep=repeatOf(ev,events,hours);if(rep==='daily')return false;
   return (rep==='weekly'?workdaysFrom(start,-3,hours):shiftDay(start,-14))+start.slice(10)<=now;}
@@ -369,10 +373,10 @@ var PREP_ESTIMATES=[{value:'PT30M',label:'30m'},{value:'PT1H',label:'1hr'},{valu
 // A Prep task's booked time, as prep-booked-duration writes it: the sum of the Focus blocks among blocks (CALENDAR.md's and the archive's)
 // whose title names it, that aren't cancelled and start at or after it reached the User (every one, for a Task with no received time).
 // An all-day block books a day of prep, 7.5 hours, for each working day of it, whatever that day's hours, and counts from the day the
-// Task reached the User.
+// Task reached the User. One whose start is no real date and time books nothing.
 function bookedOf(task,blocks,hours){var from=receivedOf(task.meta),ms=0;
   (blocks||[]).forEach(function(b){var s=evStart(b),e=evEnd(b);
-    if(b.meta.kind!=='focus'||b.meta.status==='cancelled'||prepBlockId(b.title)!==task.id||!s||s<(s.length===10?from.slice(0,10):from))return;
+    if(b.meta.kind!=='focus'||b.meta.status==='cancelled'||prepBlockId(b.title)!==task.id||!realStamp(s)||s<(s.length===10?from.slice(0,10):from))return;
     if(s.length>10&&e.length>10)ms+=Math.max(0,Date.parse(e.replace(' ','T')+':00Z')-Date.parse(s.replace(' ','T')+':00Z'));
     else if(s.length===10)for(var d=s,last=evLastDay(b);d<=last;d=shiftDay(d,1))if(isWorkday(d,hours))ms+=durationMs('PT7H30M');});
   return durationOf(ms);}
@@ -671,6 +675,8 @@ var INTER_ONCE=['message','linked','done'];
 // What a Proposal's interaction field may be: what it counts as when it's accepted, none being nothing
 var PROPOSAL_INTERACTIONS=['message','reply','linked','none'];
 var INTER_LINE=/^- (\S+) (\S+) (\S+) (\S+)(?: \{([^{}]*)\})?$/;
+// whether v is a real "YYYY-MM-DD", or "YYYY-MM-DD HH:MM" at an hour from 00 to 23
+function realStamp(v){v=String(v||'');return realDay(v.slice(0,10))&&(v.length===10||/^ ([01]\d|2[0-3]):[0-5]\d$/.test(v.slice(10)));}
 function realDay(d){var m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(d||''));if(!m)return false;var t=new Date(Date.UTC(+m[1],+m[2]-1,+m[3]));return t.getUTCFullYear()===+m[1]&&t.getUTCMonth()===+m[2]-1&&t.getUTCDate()===+m[3];}
 // one line -> {date, person, kind, item | decision, fields, line}, or null for a line that isn't one
 function interactionOf(ln){var m=INTER_LINE.exec(ln);
@@ -927,7 +933,7 @@ var D = { core: {
   canMerge: canMerge, union: union, mergeItem: mergeItem, mergeRefs: mergeRefs, FILES: FILES, WATCH: WATCH,
   REL_HEAD: REL_HEAD, DIS_HEAD: DIS_HEAD, ASK_HEAD: ASK_HEAD, CAL_HEAD: CAL_HEAD, CAL_ARCHIVE_HEAD: CAL_ARCHIVE_HEAD,
   CALENDAR_FIELDS: CALENDAR_FIELDS, EV_KINDS: EV_KINDS, EV_STATUS: EV_STATUS, EV_RESPONSES: EV_RESPONSES,
-  evParse: evParse, evSerItem: evSerItem, evSerialize: evSerialize, evNextId: evNextId, evStart: evStart, evEnd: evEnd,
+  evParse: evParse, evSerItem: evSerItem, evSerialize: evSerialize, evNextId: evNextId, evStart: evStart, evEnd: evEnd, evDated: evDated, realStamp: realStamp,
   evLastDay: evLastDay, evPast: evPast, evKind: evKind, META_ORDER: META_ORDER, EV_ORDER: EV_ORDER, isWorkday: isWorkday,
   workdaysFrom: workdaysFrom, repeatOf: repeatOf, prepAsked: prepAsked, prepBlockId: prepBlockId, durationMs: durationMs,
   durationOf: durationOf, PREP_ESTIMATES: PREP_ESTIMATES, bookedOf: bookedOf

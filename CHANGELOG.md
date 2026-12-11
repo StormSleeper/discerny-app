@@ -43,6 +43,7 @@ What's changed in Discerny, newest first. Each line is one build. A dated sectio
 - A very long word or web address in a page's title, or in the line under it, now wraps instead of running past the edge of a narrow window.
 - Every change made in a page's Edit details or in the Side panel's fields now shows a toast with Undo, and Ctrl Z puts it back, unless you're typing in a field, where Ctrl Z undoes your typing first.
 - A link to an item on a list now scrolls to its row and puts the cursor on it, on every view, not just the Calendar and Done.
+- A meeting or other event whose start or end in the files is a date or time that can't exist, such as 31 February or 25:00, now counts as having no date or no end, shows its time as written, and no longer stops the helper's commands, and a message time that can't exist is refused with the part that's wrong.
 
 ## 0.4.0.11 (2026-11-04)
 

@@ -75,6 +75,25 @@ test('commit forgets a Dismiss once its feed can no longer read the message agai
   assert.equal(run(d, ['commit', 'outlook-mail', 'last-result=x']).json.forgotten, 0);
 });
 
+test('commit runs past a Dismiss whose times are no real date and time, going by its dismissed-date, or keeping it', () => {
+  const d = folder();
+  dismissed(d,
+    '- mail|Hour 25 {feed: outlook-mail; received-datetime: 2026-10-10 25:00; dismissed-date: 2026-10-10; reason: not actionable}',
+    '- mail|Day 31 {feed: outlook-mail; received-datetime: 2026-09-31 09:00; dismissed-date: 2026-10-10; reason: not actionable}',
+    '- mail|No day {feed: outlook-mail; dismissed-date: 2026-09-31; reason: not actionable}',
+    '- cal|2026-02-30|qa weekly {feed: outlook-calendar; event-date: 2026-02-30; dismissed-date: 2026-02-20; reason: not actionable}',
+    '- cal|2026-10-11|qa weekly {feed: outlook-calendar; event-date: 2026-10-11; dismissed-date: 2026-10-10; reason: not actionable}');
+  let c = run(d, ['commit', 'outlook-mail', 'read-till-utc=2026-10-12T15:00:00Z']);
+  assert.equal(c.code, 0, c.out);
+  assert.equal(c.json.forgotten, 2);
+  assert.deepEqual(dismissedKeys(read(d, 'DISMISSED.md')), ['mail|No day', 'cal|2026-02-30|qa weekly', 'cal|2026-10-11|qa weekly']);
+  // an event-date that is no day in the calendar is none, so the line is kept
+  c = run(d, ['commit', 'outlook-calendar', 'last-run-utc=2026-10-15T09:00:00Z'], undefined, '2026-10-15T09:00:00Z');
+  assert.equal(c.code, 0, c.out);
+  assert.equal(c.json.forgotten, 1);
+  assert.deepEqual(dismissedKeys(read(d, 'DISMISSED.md')), ['mail|No day', 'cal|2026-02-30|qa weekly']);
+});
+
 test('propose writes a Relationship, a new person and a new email under "## Changes", in the field names of FEED-SKILLS.md, and check passes', () => {
   const d = noChanges(folder()), before = read(d, 'INBOX.md').replace(/\r\n/g, '\n');
   const r = run(d, ['propose', 'outlook-mail'], [rel(['T-0012', 'T-0025']), rel(['SYS-0001', 'T-0028']), newPerson(), newEmail()]);
@@ -167,7 +186,7 @@ test('propose refuses an impossible event-date or received-datetime, says why an
   for (const [feed, p, said] of [
     ...IMPOSSIBLE.map(x => ['outlook-calendar', horizon(x), new RegExp(`event-date "${x}" is not a day in the calendar`)]),
     ...IMPOSSIBLE.map(x => ['outlook-mail', stream(`${x} 09:14`), new RegExp(`received-datetime "${x} 09:14" is not a real date and time`)]),
-    ['outlook-mail', stream('2026-10-12 24:00'), /received-datetime "2026-10-12 24:00" is not a real date and time/],
+    ['outlook-mail', stream('2026-10-12 24:00'), /received-datetime "2026-10-12 24:00" is not a real date and time: 24:00 is not a time of day/],
     ['outlook-mail', stream('2027-02-31T10:00:00Z'), /received-datetime "2027-02-31T10:00:00Z" is not a real date and time/],
     ['outlook-mail', stream('2026-13-01T10:00:00Z'), /received-datetime "2026-13-01T10:00:00Z" is not a real date and time/],
     ...IMPOSSIBLE.map(x => ['outlook-mail', stream({ dateTime: `${x}T10:00:00`, timeZone: 'Europe/London' }), new RegExp(`received-datetime "${x}T10:00:00" is not a real date and time`)]),
@@ -187,6 +206,54 @@ test('propose refuses an impossible event-date or received-datetime, says why an
   const zoned = run(d, ['propose', 'outlook-mail', '--dry-run'], [stream({ dateTime: '2028-02-29T09:14:00', timeZone: 'Europe/London' })]);
   assert.equal(zoned.code, 0, zoned.out);
   assert.match(zoned.json.would_propose[0], /received-datetime: 2028-02-29 09:14\}$/);
+});
+
+test('propose refuses an impossible time in a received-datetime, or an unknown time zone, as that proposal\'s own error, and writes nothing', () => {
+  const d = folder(), before = snapshot(d);
+  const good = rel(['T-0027', 'T-0028']), bad = (got) => rel(['T-0027', 'T-0007'], { 'received-datetime': got });
+  for (const [got, said] of [
+    // in the right shape, so the message says what can't exist, not what shape to give
+    ...[['2026-12-31T25:00:00Z', '25:00:00 is not a time of day'], ['2026-12-31T23:60:00Z', '23:60:00 is not a time of day'], ['2026-12-31T23:59:60Z', '23:59:60 is not a time of day'],
+      ['2026-12-31T24:00:00Z', '24:00:00 is not a time of day'], ['2026-12-31T10:00:00+25:00', '+25:00 is not an offset from UTC'], ['2027-02-31T10:00:00Z', '2027-02-31 is not a day in the calendar']]
+      .map(([x, why]) => [x, `received-datetime "${x}" is not a real date and time: ${why}`]),
+    [{ dateTime: '2026-12-31T25:00:00', timeZone: 'Europe/London' }, 'received-datetime "2026-12-31T25:00:00" is not a real date and time: 25:00:00 is not a time of day'],
+    [{ dateTime: '2026-12-31T24:00:00', timeZone: 'Europe/London' }, 'received-datetime "2026-12-31T24:00:00" is not a real date and time: 24:00:00 is not a time of day'],
+    [{ dateTime: '2026-12-31T10:00:00', timeZone: 'Mars/Olympus' }, 'unknown time zone "Mars/Olympus"'],
+  ]) {
+    const r = run(d, ['propose', 'outlook-mail'], [good, bad(got), bad(got)]);
+    assert.equal(r.code, 1, `${JSON.stringify(got)}: ${r.out}`);
+    assert.match(r.json.error, /^nothing was written\. proposal 1: /, JSON.stringify(got));
+    assert.ok(r.json.error.includes(said), `${JSON.stringify(got)}: ${r.json.error}`);
+    // the third proposal's fault is reported too: the run went on past the second
+    assert.match(r.json.error, / \| proposal 2: /, JSON.stringify(got));
+    assert.doesNotMatch(r.json.error, /proposal 0/);
+    if (typeof got === 'string') assert.doesNotMatch(r.json.error, /time zone/);
+    assert.doesNotMatch(r.json.error, /give the message time/, JSON.stringify(got));
+  }
+  assert.deepEqual(snapshot(d), before);
+  const ok = run(d, ['propose', 'outlook-mail', '--dry-run'], [bad('2026-12-31T23:59:59.999Z'), rel(['T-0027', 'T-0009'], { 'received-datetime': '2026-12-31T10:00:00+01:00' })]);
+  assert.equal(ok.code, 0, ok.out);
+  assert.match(ok.json.would_propose[0], /received-datetime: 2026-12-31 23:59\}$/);
+  assert.match(ok.json.would_propose[1], /received-datetime: 2026-12-31 09:00\}$/);
+});
+
+test('propose refuses a received-datetime with a time but no time zone, or no date at all, as that proposal\'s own error, and writes nothing', () => {
+  const d = folder(), before = snapshot(d);
+  const good = rel(['T-0027', 'T-0028']), bad = (got) => rel(['T-0027', 'T-0007'], { 'received-datetime': got });
+  for (const [got, said] of [
+    ...['2026-12-31T10:00', '2026-12-31T10:00:00', '2026-12-31'].map(x => [x, `received-datetime "${x}" has no time zone`]),
+    ['next week', 'received-datetime "next week" is not a real date and time: give the message time, ISO with Z, or YYYY-MM-DD HH:MM'],
+    // a real day and time in the wrong shape names no part, and gets the shape to give
+    ...['2026-12-31T10:00:00 +01:00', '2026-12-31T10:00:00ZZ', '2026-12-31T10:00:00.Z', '2026-12-31T10:00junkZ'].map(x => [x, `received-datetime "${x}" is not a real date and time: give the message time, ISO with Z, or YYYY-MM-DD HH:MM`]),
+  ]) {
+    const r = run(d, ['propose', 'outlook-mail'], [good, bad(got), bad(got)]);
+    assert.equal(r.code, 1, `${got}: ${r.out}`);
+    assert.match(r.json.error, /^nothing was written\. proposal 1: /, got);
+    assert.ok(r.json.error.includes(said), `${got}: ${r.json.error}`);
+    assert.match(r.json.error, / \| proposal 2: /, got);
+    assert.doesNotMatch(r.json.error, /proposal 0/);
+  }
+  assert.deepEqual(snapshot(d), before);
 });
 
 test('check warns about a line under "## Changes" it cannot read, or a Relationship naming an ID that is gone', () => {

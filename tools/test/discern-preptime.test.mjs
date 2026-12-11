@@ -137,6 +137,19 @@ test('preptime counts an all-day Event that isn\'t free as busy all day', () => 
   assert.deepEqual(slots(preptime(d), 'T-0033'), day('2026-10-14', '09:00'));
 });
 
+test('preptime passes over an Event whose start is no real date and time, and reads one whose end isn\'t as having no end', () => {
+  // hand edits: an hour past 23, ISO's 24:00, an end on no day in the calendar, and a Meeting that starts at 25:00
+  const d = prep(prep(calendar([...meetingAt(10, '2026-10-14 10:00'), ...at(11, 'meeting', '2026-10-13 25:00', '2026-10-13 26:00'),
+    ...at(12, 'meeting', '2026-10-13 24:00', '2026-10-13 24:30'), ...at(13, 'meeting', '2026-10-13 09:00', '2027-02-31 10:00'),
+    ...meetingAt(15, '2026-10-14 25:00')]),
+    'T-0033', 10, 'PT1H'), 'T-0005', 15, 'PT1H');
+  const r = preptime(d);
+  assert.deepEqual(slots(r, 'T-0033'), [...day('2026-10-13', '09:30', '10:00')], 'EV-0013 takes a session from its start, 09:00 to 09:30; the others nothing');
+  assert.deepEqual(r.skipped, [{ id: 'T-0005', why: 'no meeting' }, { id: 'T-0032', why: 'no meeting' }]);
+  const allDay = prep(calendar([...meetingAt(10, '2026-10-15 10:00'), ...tracked(14, 'kind: personal; start-date: 2026-10-13; end-date: 2026-02-30; status: scheduled')]), 'T-0033', 10, 'PT1H');
+  assert.deepEqual(slots(preptime(allDay), 'T-0033'), [...day('2026-10-14', '09:00', '09:30')], 'an all-day one takes only its first day');
+});
+
 test('preptime lists each Prep task it passes over, and why', () => {
   const d = calendar([...meetingAt(10, '2026-10-14 10:00'), ...tracked(11, 'kind: meeting; start-datetime: 2026-10-14 11:00; status: cancelled'),
     ...meetingAt(12, '2026-10-14 12:00').map(l => l.replace('response: accepted', 'response: declined')), ...meetingAt(13, '2026-10-12 09:00')]);

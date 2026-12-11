@@ -1399,6 +1399,35 @@ test('an Event is past once its end is over, or once its last day is when it has
   assert.equal(past('kind: focus', '2026-11-12 09:00'), false);
 });
 
+test('an Event whose start is no day in the calendar is never past, even after its real end', () => {
+  const past = f => C.evPast(event(f), '2027-06-01 09:00');
+  assert.equal(past('start-date: 2027-02-31; end-date: 2027-03-03'), false);
+  assert.equal(past('start-datetime: 2026-13-01 10:00; end-datetime: 2026-12-01 11:00'), false);
+  assert.equal(past('start-date: 2027-02-29; end-date: 2027-03-01'), false);
+  assert.equal(past('start-date: 2027-02-28; end-date: 2027-03-01'), true, 'a real start still goes by its end');
+  assert.equal(past('start-datetime: 2027-02-28 25:00; end-datetime: 2027-03-01 11:00'), false, 'nor one on a real day at no time of day');
+  assert.equal(past('start-datetime: 2027-02-28 24:00; end-datetime: 2027-03-01 11:00'), false);
+  assert.equal(past('start-datetime: 2027-02-28 10:60; end-datetime: 2027-03-01 11:00'), false);
+});
+
+test('an Event whose end is no real date and time has no end, so it is past and booked by its start alone, and one whose start time isn\'t real books nothing', () => {
+  const of = f => { const e = event(f); return [C.evEnd(e), C.evLastDay(e)]; };
+  assert.deepEqual(of('start-datetime: 2027-02-28 10:00; end-datetime: 2027-02-31 11:00'), ['2027-02-28', '2027-02-28'], 'not 3 March');
+  assert.deepEqual(of('start-datetime: 2027-02-28 10:00; end-datetime: 2027-02-28 25:00'), ['2027-02-28', '2027-02-28']);
+  assert.deepEqual(of('start-datetime: 2027-02-28 10:00; end-datetime: 2027-02-28 24:00'), ['2027-02-28', '2027-02-28']);
+  assert.deepEqual(of('start-datetime: 2027-02-28 10:00; end-datetime: 2027-02-28 11:60'), ['2027-02-28', '2027-02-28']);
+  assert.deepEqual(of('start-date: 2027-02-27; end-date: 2027-02-31'), ['2027-02-27', '2027-02-27']);
+  assert.deepEqual(of('start-date: 2027-02-27; end-date: soon'), ['2027-02-27', '2027-02-27']);
+  assert.equal(C.evPast(event('start-datetime: 2027-02-28 10:00; end-datetime: 2027-02-31 11:00'), '2027-03-01 09:00'), true, 'over once its day is');
+  assert.equal(C.evPast(event('start-date: 2027-02-27; end-date: 2027-02-31'), '2027-02-28 09:00'), true);
+  const task = C.parse('# Tasks\n\n- [ ] T-0032 Prepare {received-datetime: 2027-02-01 12:00; prep-estimate-duration: PT4H}\n').items[0];
+  const block = f => C.bookedOf(task, C.evParse(`- EV-0009 PREP T-0032 {kind: focus; ${f}}`).events);
+  assert.equal(block('start-datetime: 2027-02-28 10:00; end-datetime: 2027-02-31 11:00'), 'PT0M', 'not three days');
+  assert.equal(block('start-datetime: 2027-02-26 10:00; end-datetime: 2027-02-26 25:00'), 'PT0M');
+  assert.equal(block('start-date: 2027-02-25; end-date: 2027-02-31'), 'PT7H30M', 'an all-day one is its first day, not Thursday and Friday');
+  assert.equal(block('start-datetime: 2027-02-26 25:00; end-datetime: 2027-02-26 23:00'), 'PT0M', 'nor one whose start is no real time');
+});
+
 test('an Event\'s kind: a Meeting with anyone else in it, a Focus block by its title, else a Personal Event', () => {
   const ME = ['Me@acme.com', 'me@acme.co.uk'];
   const kind = (subject, o = {}) => C.evKind({ subject, organizer: 'me@acme.com', 'is-organizer': true, attendees: [], ...o }, ME);
@@ -1550,6 +1579,14 @@ test('the Inbox asks about prep two weeks before a one-off Meeting, from three w
   assert.deepEqual(['2026-11-05 23:59', '2026-11-06 00:00', '2026-11-19 23:59', '2026-11-20 00:00'].map(n => asked(allDay, n)), [false, true, true, false]);
 });
 
+test('the Inbox never asks about prep for a Meeting whose start is no day in the calendar', () => {
+  const e = evs(mtg('EV-0001', 'Supplier review', '2027-02-31 10:00'));
+  assert.equal(C.prepAsked(e[0], e, [], '2027-02-20 09:00'), false);
+  for (const at of ['2027-02-28 25:00', '2027-02-28 24:00', '2027-02-28 10:60']) { const odd = evs(mtg('EV-0001', 'Supplier review', at)); assert.equal(C.prepAsked(odd[0], odd, [], '2027-02-20 09:00'), false, at); }
+  const real = evs(mtg('EV-0001', 'Supplier review', '2027-02-28 10:00'));
+  assert.equal(C.prepAsked(real[0], real, [], '2027-02-20 09:00'), true);
+});
+
 test('the Inbox never asks about prep for a Focus block, a Personal Event, or a free, cancelled, declined, past, answered or prepared Meeting', () => {
   const asked = (fields, rels = [], now = '2026-11-18 09:00') => {
     const e = C.evParse(`- EV-0001 Supplier review {start-datetime: 2026-11-20 15:00; end-datetime: 2026-11-20 16:00; organiser-email: jo@acme.com; ${fields}}\n`).events;
@@ -1605,6 +1642,12 @@ test('a Prep task\'s booked time sums the PREP blocks that name it from its crea
   assert.equal(C.bookedOf(task, evs('- EV-0009 PREP T-0032 {kind: focus; start-date: 2026-11-14; end-date: 2026-11-15}')), 'PT0M', 'a weekend books nothing');
   assert.equal(C.bookedOf(task, evs('- EV-0009 PREP T-0032 {kind: focus; start-date: 2026-11-10}')), 'PT7H30M', 'an all-day block on the day the Task was made counts');
   assert.equal(C.bookedOf(task, evs('- EV-0009 PREP T-0032 {kind: focus; start-date: 2026-11-09}')), 'PT0M', 'one the day before does not');
+});
+
+test('a PREP block whose start is no day in the calendar books nothing', () => {
+  const task = items('- [ ] T-0032 Prepare for review {received-datetime: 2026-11-10 12:00; prep-estimate-duration: PT4H}')[0];
+  assert.equal(C.bookedOf(task, evs('- EV-0009 PREP T-0032 {kind: focus; start-datetime: 2027-02-31 10:00; end-datetime: 2027-03-01 11:00}')), 'PT0M');
+  assert.equal(C.bookedOf(task, evs('- EV-0009 PREP T-0032 {kind: focus; start-date: 2027-02-31; end-date: 2027-03-02}')), 'PT0M');
 });
 
 // [working-hours] in SETTINGS.toml says which days are working days, for the page and the helper alike

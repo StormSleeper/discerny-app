@@ -67,7 +67,7 @@ function loadCore() {
     'CHANGES_HEAD', 'changesOf', 'changeKey', 'relLine', 'REL_RE', 'NOTE_RE', 'LOG_RE', 'serSub', 'placeSub', 'toAck', 'ITEM_RANK', 'PERSON_RANK', 'ENT_RANK', 'setDesc', 'addComment', 'USER_ID',
     'pSerItem', 'commentsOf', 'CHANGE_FIELDS', 'fieldChange', 'priorityPaused', 'dueOf', 'setDue', 'ignoredOf', 'ignoredLine', 'addHistory', 'parseToml', 'readSettings', 'SETTINGS_FILE',
     'INTERACTIONS_FILE', 'INTER_HEAD', 'PROPOSAL_INTERACTIONS', 'addInteractions', 'checkInteractions', 'creditById', 'creditByName', 'ITEM_PEOPLE', 'NO_PERSON', 'namesIn', 'peopleOn', 'contactsOf', 'addedNames', 'union', 'linkedEvents',
-    'INTER_KINDS', 'interactionsOf', 'interactionScores', 'scoreExplanation', 'scoreable', 'priorityIds', 'priorityStatus', 'tenths', 'realDay',
+    'INTER_KINDS', 'interactionsOf', 'interactionScores', 'scoreExplanation', 'scoreable', 'priorityIds', 'priorityStatus', 'tenths', 'realDay', 'realStamp',
     'evParse', 'evSerItem', 'evNextId', 'evStart', 'evEnd', 'evLastDay', 'evKind', 'fmtEId', 'EV_KINDS', 'EV_STATUS', 'EV_RESPONSES', 'CALENDAR_FIELDS', 'CAL_HEAD', 'CAL_ARCHIVE_HEAD',
     'receivedOf', 'rParse', 'REL_HEAD', 'isWorkday', 'workdaysFrom', 'repeatOf', 'prepAsked', 'prepBlockId', 'durationMs', 'durationOf', 'bookedOf', 'PREP_ESTIMATES', 'workingHours', 'EV_ORDER', 'META_ORDER'];
   const ret = '{' + names.map(n => `${n}: typeof ${n} === 'undefined' ? undefined : ${n}`).join(', ') + '}';
@@ -212,12 +212,16 @@ const WINDOWS_ZONES = {
   'US Mountain Standard Time': 'America/Phoenix', 'Pacific Standard Time': 'America/Los_Angeles',
   'Atlantic Standard Time': 'America/Halifax', 'E. South America Standard Time': 'America/Sao_Paulo',
 };
+// A time zone's IANA name, from an IANA or Windows name; '' for one this machine doesn't know.
+function knownZone(n) {
+  if (WINDOWS_ZONES[n]) return WINDOWS_ZONES[n];
+  try { new Intl.DateTimeFormat('en', { timeZone: n }); return n; } catch (e) { return ''; }
+}
+const unknownZone = n => `unknown time zone "${n}": use an IANA name such as Europe/London, or a Windows name such as GMT Standard Time`;
 function zoneOf(name) {
   if (!name) return null;
   const n = String(name).trim();
-  if (WINDOWS_ZONES[n]) return WINDOWS_ZONES[n];
-  try { new Intl.DateTimeFormat('en', { timeZone: n }); return n; }
-  catch (e) { fail(`unknown time zone "${n}": use an IANA name such as Europe/London, or a Windows name such as GMT Standard Time`); }
+  return knownZone(n) || fail(unknownZone(n));
 }
 const FMT = {};
 function parts(ms, tz) {
@@ -227,9 +231,15 @@ function parts(ms, tz) {
   return o;
 }
 function offsetAt(ms, tz) { const p = parts(ms, tz); return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - Math.floor(ms / 1000) * 1000; }
+// Whether a date and time, YYYY-MM-DD then T or a space, HH:MM and any :SS and fraction, is one a clock shows: a day in the calendar,
+// an hour from 00 to 23 and a minute and second from 00 to 59. A Date would roll hour 25, or ISO's 24:00, on to the next day.
+const WALL = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?/;
+function realWall(s) { const m = WALL.exec(String(s)); return !!m && C.realDay(s.slice(0, 10)) && +m[4] < 24 && +m[5] < 60 && +(m[6] || 0) < 60; }
+const notRealTime = s => `${s} is not a real date and time`;
 function wallToInstant(wall, tz) {
-  const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?/.exec(String(wall));
+  const m = WALL.exec(String(wall));
   if (!m) fail(`${wall} is not a date and time`);
+  if (!realWall(wall)) fail(notRealTime(wall));
   const guess = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0));
   let t = guess - offsetAt(guess, tz);
   const o2 = offsetAt(t, tz);
@@ -240,13 +250,16 @@ function wallToInstant(wall, tz) {
 function toInstant(v, zone) {
   if (v && typeof v === 'object') return wallToInstant(v.dateTime, zoneOf(v.timeZone) || 'UTC');
   const s = String(v || '');
-  if (/(Z|[+-]\d{2}:?\d{2})$/.test(s)) { const d = new Date(s); if (!isNaN(d)) return d; }
+  if (/(Z|[+-]\d{2}:?\d{2})$/.test(s)) { const d = new Date(s); if (!isNaN(d) && (!WALL.test(s) || realWall(s))) return d; fail(notRealTime(s)); }
   if (zone) return wallToInstant(s, zoneOf(zone));
   fail(`${s} has no time zone: give it with Z or an offset, or as {"dateTime": ..., "timeZone": ...}`);
 }
 function local(d, tz) { const p = parts(d.getTime(), tz); return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`; }
 // A local date and time as the Format writes it, YYYY-MM-DD HH:MM: a day in the calendar, at an hour from 00 to 23.
 function isDateTime(v) { v = String(v); return C.realDay(v.slice(0, 10)) && /^ ([01]\d|2[0-3]):[0-5]\d$/.test(v.slice(10)); }
+// Whether an Event starts at a real date and time: one that doesn't, such as 2027-02-31 or 25:00, has no date, whatever its end,
+// and is never read as the time a Date would roll it on to. (An end that isn't one is no end: see evEnd.)
+const realStart = ev => C.realStamp(C.evStart(ev));
 // Why a date in its shape won't be written: it is no day in the calendar, such as 2027-02-31, which a Date would roll on to 3 March.
 const notADay = (k, v) => `${k} "${v}" is not a day in the calendar: write a real date as YYYY-MM-DD`;
 // What check says of a date field it can't read: one in its shape whose date is no day in the calendar says so, in the words
@@ -256,10 +269,28 @@ function dateFault(where, k, v, shape) {
   return inShape && !C.realDay(v.slice(0, 10)) ? `${where} has ${k} "${v}", which is not a day in the calendar: write a real date as ${shape}` : `${where} has ${k} "${v}": write ${shape}`;
 }
 // Why a received-datetime a feed gives won't be written, or '' when it can be: a local YYYY-MM-DD HH:MM must be a real one,
-// and an ISO time, or the dateTime of a {dateTime, timeZone}, must fall on a real day. One with no date at the start is left for toInstant to refuse.
+// an ISO time, or the dateTime of a {dateTime, timeZone}, must be a real day and time (realWall), an ISO offset one Date can read,
+// and a timeZone one this machine knows. A dateTime must have a time, and any other string must be local or carry Z or an
+// offset: so one with no date, no time or no zone is that draft's own fault, and toInstant never stops the run partway.
+// One in the right shape that can't exist says which part can't, and only one in the wrong shape is told the shape to give.
 function unrealReceived(v) {
-  const s = String(v && typeof v === 'object' ? v.dateTime : v), real = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(s) ? isDateTime(s) : !/^\d{4}-\d{2}-\d{2}/.test(s) || C.realDay(s.slice(0, 10));
-  return real ? '' : `received-datetime "${s}" is not a real date and time: give the message time, ISO with Z, or YYYY-MM-DD HH:MM`;
+  const zoned = v && typeof v === 'object', s = String(zoned ? v.dateTime : v);
+  if (zoned && v.timeZone && !knownZone(String(v.timeZone).trim())) return unknownZone(String(v.timeZone).trim());
+  const wall = !zoned && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(s), offset = !zoned && /(Z|[+-]\d{2}:?\d{2})$/.test(s);
+  const timed = wall || WALL.test(s), dated = /^\d{4}-\d{2}-\d{2}/.test(s), said = `received-datetime "${s}" is not a real date and time`;
+  const shape = `${said}: give the message time, ISO with Z, or YYYY-MM-DD HH:MM`;
+  if (timed ? !(wall ? isDateTime(s) : realWall(s) && (!offset || !isNaN(new Date(s)))) : dated && !C.realDay(s.slice(0, 10))) { const why = whyUnreal(s); return why ? `${said}: ${why}` : shape; }
+  if (!timed && (zoned || !dated || (offset && isNaN(new Date(s))))) return shape;
+  return zoned || wall || offset ? '' : `received-datetime "${s}" has no time zone: give it with Z or an offset, as {"dateTime": ..., "timeZone": ...}, or as a local YYYY-MM-DD HH:MM`;
+}
+// Which part of a date and time can't exist: its day, its time of day, or, in an ISO time of the right shape, its offset from UTC.
+// '' when every part is real, so the fault is the shape: a space before the offset, a doubled Z, junk after the time.
+function whyUnreal(s) {
+  if (!C.realDay(s.slice(0, 10))) return `${s.slice(0, 10)} is not a day in the calendar`;
+  const m = WALL.exec(s);
+  if (m && !(+m[4] < 24 && +m[5] < 60 && +(m[6] || 0) < 60)) return `${m[4]}:${m[5]}${m[6] ? ':' + m[6] : ''} is not a time of day`;
+  const o = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?([+-]\d{2}:?\d{2})$/.exec(s);
+  return o && isNaN(new Date(s)) ? `${o[1]} is not an offset from UTC` : '';
 }
 
 // ---------------------------------------------------------------- FEEDS.md
@@ -658,7 +689,7 @@ CMD.local = function () {
 CMD.match = function () {
   const items = stdinJson(), recs = loadIndex(), tz = timezone(), hours = C.workingHours(settings().values), P = people(), u = userRecord(P);
   refuseOldKeys('match', items, 'item');
-  const at = local(nowDate(), tz), starts = ev => ev.meta.status !== 'cancelled' && C.evStart(ev) > at ? C.evStart(ev) : '';
+  const at = local(nowDate(), tz), starts = ev => ev.meta.status !== 'cancelled' && realStart(ev) && C.evStart(ev) > at ? C.evStart(ev) : '';
   const meetings = new Map(eventsOf(CALENDAR_FILE, CALENDAR_ARCHIVE).filter(({ ev }) => ev.meta.kind === 'meeting').map(({ ev, f }) => [ev.id, f === CALENDAR_FILE ? starts(ev) : null]));
   const mine = new Set((u ? csv(u.meta.emails) : []).map(e => e.toLowerCase()));
   out(items.map((it, i) => {
@@ -1193,7 +1224,8 @@ function saveCalendar(file, { drop = new Set(), add = [] } = {}) {
 // The first day whose Events stay in CALENDAR.md: one whose last day is more than 30 days ago goes to the archive.
 const KEPT_DAYS = 30;
 function keptFrom(now, tz) { return new Date(Date.parse(local(now, tz).slice(0, 10)) - KEPT_DAYS * DAY).toISOString().slice(0, 10); }
-const archivable = (ev, from) => { const d = C.evLastDay(ev); return C.realDay(d) && d < from; };
+// An Event whose start is no day in the calendar has no date, as on the page: it stays in CALENDAR.md, where check reports it.
+const archivable = (ev, from) => { const d = C.evLastDay(ev); return realStart(ev) && C.realDay(d) && d < from; };
 // Moves them, whatever their kind or status, and returns how many. The archive is written first, so a move cut short leaves an Event in
 // both files and never in neither, and the next one clears that up: CALENDAR.md's copy is the one kept. Only the same Event is cleared, one with
 // the same lines or the calendar's own ID in common. Another that has its ID stays, and check says so.
@@ -1221,7 +1253,7 @@ function horizonWindow(b, now) {
 // UTC, as a calendar may give it either way, and one left out of what was read must not look gone.
 function startsIn(w, ev, tz) {
   const s = C.evStart(ev), at = t => t >= w.after && t < w.before;
-  if (!C.realDay(s.slice(0, 10))) return false;
+  if (!realStart(ev)) return false;
   return at(wallToInstant(s.length > 10 ? s : s + ' 00:00', tz).getTime()) && (s.length > 10 || at(Date.parse(s)));
 }
 
@@ -1446,7 +1478,7 @@ function keepPrep(evs, seen, moves) {
     const id = C.prepBlockId(ev.title);
     if (!id || ev.meta.kind !== 'focus' || ev.meta.status === 'cancelled') return;
     const it = prepTask(id);
-    if (it) { if (C.evStart(ev) >= C.receivedOf(it.meta)) want.set(ev.id, id); return; }
+    if (it) { if (realStart(ev) && C.evStart(ev) >= C.receivedOf(it.meta)) want.set(ev.id, id); return; }
     if (done.has(id)) keepDone.set(ev.id, id);
     if (seen.has(ev)) res.prep_unmatched.push({ event: ev.id, title: ev.title, why: done.has(id) ? 'done' : open.has(id) ? 'no estimate' : 'unknown' });
   });
@@ -1497,7 +1529,7 @@ const PREP_TITLE = /^\s*prep(?![a-z0-9])/i;
 CMD.preptime = function () {
   const now = nowDate().getTime(), tz = timezone(), hours = C.workingHours(settings().values);
   const at = wall => wallToInstant(wall, tz).getTime(), nextDay = day => new Date(Date.parse(day) + DAY).toISOString().slice(0, 10);
-  const evs = C.evParse(read(CALENDAR_FILE)).events.filter(ev => C.realDay(C.evStart(ev).slice(0, 10)));
+  const evs = C.evParse(read(CALENDAR_FILE)).events.filter(realStart);
   // when an Event is, [start, end) in ms: an all-day one from the midnight its first day starts to the one its last day ends, and one with
   // no end time a session long
   const span = ev => {
@@ -1677,12 +1709,12 @@ function forget(S) {
     return isNaN(wm) || (ov && !DUR.test(ov)) ? NaN : wm - (ov ? parseDuration(ov) : 0);
   };
   const streams = Object.values(S.blocks).filter(b => b.name !== 'defaults' && val(b, 'read-till-utc'));
-  const DATE = /^\d{4}-\d{2}-\d{2}$/;
   const gone = new Set(all.filter(({ fields: f }) => {
     // A message came in before it was dismissed, so the end of the day it was dismissed bounds a line with no time.
-    const at = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(f['received-datetime'] || '') ? wallToInstant(f['received-datetime'], tz).getTime()
-      : DATE.test(f['dismissed-date'] || '') ? wallToInstant(f['dismissed-date'] + ' 23:59', tz).getTime() : NaN;
-    const ev = DATE.test(f['event-date'] || '') ? f['event-date'] : '';
+    // A time or day that is no real one is no bound, so a line with neither is kept.
+    const at = isDateTime(f['received-datetime'] || '') ? wallToInstant(f['received-datetime'], tz).getTime()
+      : C.realDay(f['dismissed-date'] || '') ? wallToInstant(f['dismissed-date'] + ' 23:59', tz).getTime() : NaN;
+    const ev = C.realDay(f['event-date'] || '') ? f['event-date'] : '';
     const b = f.feed ? S.blocks[f.feed] : null;
     if (b && val(b, 'read-till-utc')) return cursor(b) > at;
     if (b) return !!ev && ev < startDay(horizonStart(b, now));

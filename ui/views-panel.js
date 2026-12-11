@@ -57,7 +57,7 @@ function linkCands(id, mode, q, o) {
   if (!blocked) D.model.allEvents().forEach(function (e) {
     var old = D.model.isArchived(e.id);
     if (linked[e.id] || (old && !o.done) || (preps && !(mine === 'T' && D.model.isMeeting(e)))) return;
-    c.push({ id: e.id, label: e.title, kind: D.model.KIND_WORD.EV, word: D.model.EV_WORD[e.meta.kind], when: D.model.fmtDT(evStart(e)), note: e.meta.status === 'cancelled' ? 'Cancelled' : old ? 'Archived' : '', past: evPast(e, now), at: evStart(e), hay: e.id + ' ' + e.title });
+    c.push({ id: e.id, label: e.title, kind: D.model.KIND_WORD.EV, word: D.model.EV_WORD[e.meta.kind], when: evDated(e) ? D.model.fmtDT(evStart(e)) : evStart(e), note: e.meta.status === 'cancelled' ? 'Cancelled' : old ? 'Archived' : '', past: evPast(e, now), at: evDated(e) ? evStart(e) : '~', hay: e.id + ' ' + e.title });
   });
   if (!blocked && !preps) {
     D.model.activePeople().forEach(function (p) { if (p.meta.id && !linked[p.meta.id]) c.push({ id: p.meta.id, label: p.name, kind: 'Person', at: '', hay: p.meta.id + ' ' + p.name + ' ' + (p.meta.title || '') }); });
@@ -301,12 +301,12 @@ function panelTask(i) {
   }
   return h;
 }
-// A Meeting's Prep task and its booked time; while it has none and is still to come, Prep required with the estimates
+// A Meeting's Prep task and its booked time; while it has none and is still to come on a day in the calendar, Prep required with the estimates
 function vPrep(ev) {
   if (!D.model.isMeeting(ev)) return '';
   var p = D.model.prepOf(ev);
   if (p) return fRow('Prep', '', '<button type="button" class="link" data-act="open" data-id="' + p.task.id + '"><span class="id">' + p.task.id + '</span> ' + D.views.esc(D.model.clip(p.task.title, 60)) + '</button><span class="hint">' + D.views.esc(D.views.prepBooked(p)) + '</span>');
-  if (ev.meta.status === 'cancelled' || evPast(ev, D.model.nowStamp())) return '';
+  if (ev.meta.status === 'cancelled' || !evDated(ev) || evPast(ev, D.model.nowStamp())) return '';
   var no = ev.meta.prep === 'no';
   return fRow('Prep', '', '<span>' + (no ? 'No prep needed.' : 'Prep required?') + '</span><span class="hint">' + (no ? 'If it is, choose how long it will take.' : 'Choose how long it will take, and a task is made for it.') + '</span>' +
     '<div style="flex-basis:100%">' + D.views.vPrepEstimates(ev.id, 'Prep estimate for ' + D.model.clip(ev.title, 60)) + '</div>', true);

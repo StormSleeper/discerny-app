@@ -223,3 +223,21 @@ test('local converts to the user time zone across the clock change (E7, E22)', (
   assert.equal(r.json[4].instant, '2026-10-20T09:30:00Z');
 });
 
+test('local refuses an impossible time as not a real date and time, never as one with no time zone', () => {
+  const d = folder();
+  for (const v of ['2026-12-31T25:00:00Z', '2026-12-31T23:60:00Z', '2026-12-31T24:00:00Z', '2026-12-31T10:00:00+25:00']) {
+    const r = run(d, ['local', v]);
+    assert.equal(r.code, 1, `${v}: ${r.out}`);
+    assert.match(r.json.error, /is not a real date and time/, v);
+    assert.doesNotMatch(r.json.error, /time zone/, v);
+  }
+  for (const v of ['2026-12-31 25:00', '2026-12-31T23:60']) {
+    const r = run(d, ['local', v, '--zone', 'Europe/London']);
+    assert.equal(r.code, 1, `${v}: ${r.out}`);
+    assert.match(r.json.error, /is not a real date and time/, v);
+  }
+  const z = run(d, ['local'], [{ dateTime: '2026-12-31T25:00:00', timeZone: 'Europe/London' }]);
+  assert.equal(z.code, 1, z.out);
+  assert.match(z.json.error, /is not a real date and time/);
+});
+

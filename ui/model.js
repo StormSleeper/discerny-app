@@ -110,12 +110,14 @@ function pd(s) { var p = String(s).slice(0, 10).split('-').map(Number); return n
 function addDays(s, n) { var d = pd(s); d.setDate(d.getDate() + n); return ymd(d); }
 function addWorkdays(s, n) { return workdaysFrom(s, n, hoursSet()); }
 function dd(s) { return Math.round((pd(s) - pd(todayStr())) / 86400000); }
+// a real day, and for "YYYY-MM-DD HH:MM" a time a clock shows: one that isn't is shown as written
+function realWhen(s) { return isDay(s) && (!timeOf(s) || realStamp(String(s).slice(0, 16))); }
 function timeOf(s) { s = String(s || ''); return /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(s) ? s.slice(11, 16) : ''; }
 function yearTail(d) { return d.getFullYear() !== new Date().getFullYear() ? ' ' + d.getFullYear() : ''; }
 function fmt(s) { if (!isDay(s)) return String(s || ''); var d = pd(s); return DOW[d.getDay()] + ' ' + d.getDate() + ' ' + MON[d.getMonth()] + yearTail(d); }
 function fmtY(s) { if (!isDay(s)) return String(s || ''); var d = pd(s); return DOW[d.getDay()] + ' ' + d.getDate() + ' ' + MON[d.getMonth()] + ' ' + d.getFullYear(); }
 function fmtLong(s) { var d = pd(s); return DOWL[d.getDay()] + ' ' + d.getDate() + ' ' + MONL[d.getMonth()] + yearTail(d); }
-function fmtDT(s) { s = String(s || ''); if (!isDay(s)) return s; return fmt(s) + (timeOf(s) ? ', ' + timeOf(s) : ''); }
+function fmtDT(s) { s = String(s || ''); if (!realWhen(s)) return s; return fmt(s) + (timeOf(s) ? ', ' + timeOf(s) : ''); }
 function fmtIso(iso) { var d = new Date(iso); if (isNaN(d)) return ''; return fmt(ymd(d)) + ', ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()); }
 function relDays(n) { if (n < -1) return (-n) + ' days overdue'; if (n === -1) return '1 day overdue'; if (n === 0) return 'today'; if (n === 1) return 'tomorrow'; return 'in ' + n + ' days'; }
 function nextDow(di) { var cur = pd(todayStr()).getDay(); var ahead = ((di - cur + 7) % 7) || 7; return addDays(todayStr(), ahead); }
@@ -556,30 +558,33 @@ function ackItems() { return allItems().concat(S.m.people.people, entsOf('PRJ'),
 /* Events */
 var EV_WORD = { meeting: 'Meeting', focus: 'Focus block', personal: 'Personal event' };
 function isMeeting(ev) { return ev.meta.kind === 'meeting'; }
-// when an Event is, in words: with its end only where that is known
+// when an Event is, in words: with its end only where that is known, which an end that is no real date and time isn't (evEnd).
+// One whose start is no real date and time has its start as written, alone.
 function evSpan(ev) {
-  var s = evStart(ev), e = evEnd(ev), m = ev.meta, to = e.slice(0, 10) > s.slice(0, 10);
-  if (!timeOf(s)) return fmt(s) + (to ? ' to ' + fmt(e) : '') + (isDay(s) ? ', all day' : '');
-  if (!m['end-datetime']) return fmtDT(s) + (to ? ' to ' + fmt(e) : '');
+  var s = evStart(ev), e = evEnd(ev), to = e.slice(0, 10) > s.slice(0, 10);
+  if (!evDated(ev)) return s;
+  if (!timeOf(s)) return fmt(s) + (to ? ' to ' + fmt(e) : '') + ', all day';
+  if (!timeOf(e)) return fmtDT(s) + (to ? ' to ' + fmt(e) : '');
   return fmtDT(s) + ' to ' + (to ? fmtDT(e) : timeOf(e));
 }
-// how far away an Event is, in words; nothing for one on no day in the calendar
+// how far away an Event is, in words; nothing for one whose start is no real date and time
 function evAway(ev) {
   var s = evStart(ev);
-  if (!isDay(s)) return '';
+  if (!evDated(ev)) return '';
   var n = dd(s), last = dd(evLastDay(ev));
   return last < 0 ? (last === -1 ? 'yesterday' : -last + ' days ago') : relDays(Math.max(n, 0));
 }
-function evBefore(a, b) { var x = evStart(a), y = evStart(b); return x < y ? -1 : x > y ? 1 : a.id < b.id ? -1 : 1; }
+// the order Events come in: by their start, those whose start is no real date and time last, then by ID
+function evBefore(a, b) { var x = evDated(a) ? evStart(a) : '~', y = evDated(b) ? evStart(b) : '~'; return x < y ? -1 : x > y ? 1 : a.id < b.id ? -1 : 1; }
 // The Meetings a View that looks ahead shows, in the order they come: not the past, cancelled or declined ones. Other Events are on the Calendar View only.
 function comingMeetings() {
   var now = nowStamp();
-  return allEvents().filter(function (e) { return isMeeting(e) && isDay(evStart(e)) && !evPast(e, now) && e.meta.status !== 'cancelled' && e.meta.response !== 'declined'; }).sort(evBefore);
+  return allEvents().filter(function (e) { return isMeeting(e) && evDated(e) && !evPast(e, now) && e.meta.status !== 'cancelled' && e.meta.response !== 'declined'; }).sort(evBefore);
 }
 // the day such a View puts an Event under: its first, or today once it has begun
 function evDay(ev) { var d = evStart(ev).slice(0, 10), t = todayStr(); return d < t ? t : d; }
 // on now, having begun on an earlier day
-function evRunning(ev) { var s = evStart(ev), last = evLastDay(ev); return isDay(s) && dd(s) < 0 && isDay(last) && dd(last) >= 0 && !evPast(ev, nowStamp()); }
+function evRunning(ev) { var s = evStart(ev), last = evLastDay(ev); return evDated(ev) && dd(s) < 0 && isDay(last) && dd(last) >= 0 && !evPast(ev, nowStamp()); }
 // an Event's times under its day: "10:00 to 11:00", "All day", or "Until Wed 11 Mar" for one that began on an earlier day and isn't over
 function evTimes(ev) {
   var s = evStart(ev), e = evEnd(ev), many = evLastDay(ev) > s.slice(0, 10), to = many ? fmtDT(e) : timeOf(e);
@@ -589,7 +594,7 @@ function evTimes(ev) {
 // The Calendar View's Events under its filters, in the order it lists them: the archive's, the newest first, or all the others as they come. A project counts those under it.
 function calendarEvents(old) {
   var f = { prjs: S.cf.prj ? entDesc(S.cf.prj) : null };
-  var dated = function (e) { return isDay(evStart(e)); };
+  var dated = evDated;
   var l = allEvents().filter(function (e) { return isArchived(e.id) === old && (!S.cf.kind || e.meta.kind === S.cf.kind) && inFilter(e, f); }).sort(evBefore);
   return old ? l.filter(dated).reverse().concat(l.filter(function (e) { return !dated(e); })) : l;
 }
@@ -600,7 +605,7 @@ function calendarDays() {
   by[t] = [];
   calendarEvents(false).forEach(function (e) {
     var d = evStart(e).slice(0, 10);
-    if (!isDay(d)) d = '';
+    if (!evDated(e)) d = '';
     else if (evRunning(e)) d = t;
     (by[d] = by[d] || []).push(e);
   });
@@ -610,7 +615,7 @@ function calendarDays() {
 function dayLabel(x) {
   if (kindOf(x.id) !== 'EV') return when(x).label;
   var s = evStart(x);
-  if (!isDay(s)) return fmt(s);
+  if (!evDated(x)) return s;
   var n = dd(s), t = timeOf(s);
   if (evRunning(x)) return evTimes(x);
   return (n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : fmt(s)) + (t ? ' ' + t : '');
@@ -698,7 +703,7 @@ var CHANGE_WORD = { 'start-datetime': 'Start', 'start-date': 'Start', 'due-date'
 function changeVal(field, v) {
   if (field === 'status') return STATUS_LABEL[v || ''] || v;
   if (!v) return 'none';
-  if (['due-date', 'start-datetime', 'start-date'].indexOf(field) < 0 || !isDay(v)) return v;
+  if (['due-date', 'start-datetime', 'start-date'].indexOf(field) < 0 || !realWhen(v)) return v;
   var d = pd(v); return d.getDate() + ' ' + MON[d.getMonth()] + yearTail(d) + (timeOf(v) ? ' ' + timeOf(v) : '');
 }
 
@@ -769,7 +774,7 @@ function searchAll(qs) {
   allEvents().forEach(function (e) {
     var where = itemMatch(e, qs, prjName), old = isArchived(e.id), lab = has(e.id + ' ' + e.title);
     if (where === null) return;
-    var bits = [EV_WORD[e.meta.kind] || KIND_WORD.EV, fmtDT(evStart(e))].concat(e.meta.status === 'cancelled' ? ['Cancelled'] : [], old ? ['Archived'] : [], where ? ['matched in ' + where] : []);
+    var bits = [EV_WORD[e.meta.kind] || KIND_WORD.EV, evDated(e) ? fmtDT(evStart(e)) : evStart(e)].concat(e.meta.status === 'cancelled' ? ['Cancelled'] : [], old ? ['Archived'] : [], where ? ['matched in ' + where] : []);
     events.push({ label: e.title, sub: bits.join(' · '), id: e.id, act: 'open', arg: e.id, lab: lab, rank: (old ? 1 : 0) + (lab ? 0 : 2), ev: e });
   });
   events.sort(function (a, b) { return a.rank - b.rank || (a.rank % 2 ? evBefore(b.ev, a.ev) : evBefore(a.ev, b.ev)); });
