@@ -119,8 +119,8 @@ svg.i.s{width:13px;height:13px;stroke-width:2.1}
 .head.scrolled{border-bottom-color:var(--line)}
 .head-in{max-width:1024px;margin:0 auto;display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:10px 20px}
 .crumb{display:inline-flex;align-items:center;gap:4px;border:0;background:none;padding:2px 0;margin:0 0 4px;color:var(--accent);font-size:13px}
-.head h1{margin:0;font:600 24px/1.2 var(--font-d);letter-spacing:-.01em}
-.head .sub{margin-top:3px;color:var(--muted)}
+.head h1{margin:0;font:600 24px/1.2 var(--font-d);letter-spacing:-.01em;overflow-wrap:anywhere}
+.head .sub{margin-top:3px;color:var(--muted);overflow-wrap:anywhere}
 .head-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .wrap{max-width:1080px;margin:0 auto;padding:6px 28px 72px}
 @media (max-height:700px){
