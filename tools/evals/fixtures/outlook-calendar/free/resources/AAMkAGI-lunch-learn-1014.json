@@ -1,0 +1,40 @@
+{
+  "id": "AAMkAGI-lunch-learn-1014",
+  "subject": "Lunch and learn: laser cutter safety",
+  "organizer": {
+    "name": "Declan Moss",
+    "address": "declan.moss@pennywhistle.example"
+  },
+  "attendees": [
+    {
+      "emailAddress": "imogen.hartley@pennywhistle.example",
+      "responseStatus": "none"
+    },
+    {
+      "emailAddress": "declan.moss@pennywhistle.example",
+      "responseStatus": "organizer"
+    },
+    {
+      "emailAddress": "tomasz.kowalczyk@pennywhistle.example",
+      "responseStatus": "accepted"
+    }
+  ],
+  "start": {
+    "dateTime": "2026-10-14T11:30:00.0000000",
+    "timeZone": "UTC"
+  },
+  "end": {
+    "dateTime": "2026-10-14T12:30:00.0000000",
+    "timeZone": "UTC"
+  },
+  "summary": "Optional session in the Stageworks bay. Bring your own lunch.",
+  "showAs": "free",
+  "isAllDay": false,
+  "isCancelled": false,
+  "isOrganizer": false,
+  "importance": "normal",
+  "hasAttachments": false,
+  "webLink": "https://outlook.example/calendar/item/AAMkAGI-lunch-learn-1014",
+  "uri": "calendar:///events/AAMkAGI-lunch-learn-1014",
+  "body": "Optional session in the Stageworks bay. Bring your own lunch."
+}

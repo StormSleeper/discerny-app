@@ -29,7 +29,7 @@
   },
   {
     "id": "s-204",
-    "subject": "Q3 KPI pack",
+    "subject": "Harrogate trade show",
     "from": {
       "name": "Imogen Hartley",
       "address": "imogen.hartley@pennywhistle.example"
@@ -38,7 +38,7 @@
       "oliver.pemberton@pennywhistle.example"
     ],
     "sentDateTime": "2026-10-09T17:30:00Z",
-    "summary": "Oliver – I'll circulate the KPI pack by Mon 19 Oct, with the complaints trend you asked for.",
+    "summary": "Oliver – I'll send you my notes from the Harrogate trade show by Mon 19 Oct.",
     "uri": "mail:///messages/s-204"
   },
   {

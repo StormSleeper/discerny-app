@@ -58,7 +58,7 @@ Each `discern match` candidate is something about an event, never the event itse
 
 - **Invite:** title "Respond to invite: <meeting> (<d Mon HH:MM>)", `type: task`, `priority: low`, `origin: Calendar invite from <organiser>`, `interaction: none`, and the description "No response recorded; starts <d Mon HH:MM>.".
 - **Transcript:** title is the action item, or the waiting-for title for someone else's. `origin: Transcript of "<subject>" (<d Mon>)`, `interaction: linked`.
-- **Comments** are by `calendar`: `discern comment <id> --author calendar`. They name no `--sender`, as they count for no one. The text placeholders in the commands `match` gives are in single quotes, as are the names, but for one with a `'`, which is in double quotes: keep the single quotes when you fill a placeholder in, and write each `'` in the text as `'\''` (in PowerShell, `''`), as `FEED-SKILLS.md` says (step 4 of the loop).
+- **Comments** are by `calendar`: `discern comment <id> --author calendar`. They name no `--sender`, as they count for no one. The text placeholders in the commands `match` gives are in single quotes, as are the names, but for one with a `'`, which is in double quotes: keep the single quotes when you fill a placeholder in, and write each `'` in the text as `'\''` (in PowerShell, `''`, but never in an `--input` here-string), as `FEED-SKILLS.md` says (step 4 of the loop).
 
 ## Known limits
 
@@ -69,4 +69,4 @@ Each `discern match` candidate is something about an event, never the event itse
 
 ## Fixtures
 
-With `fixture: <folder>` in the block, read instead of calling the connector: `events.json` (results for the whole window), `lookback.json` (results for the transcript window) and `resources.json` (events and transcripts, keyed by `uri` or URL; an event missing from it can't be read). `scenario.json` holds only the run time, which `discern state` uses; pass `--now <run_start>` to every later `discern` command.
+With `fixture: <folder>` in the block, read instead of calling the connector: `events.json` (results for the whole window), `lookback.json` (results for the transcript window), `resources/<event id>.json` (one event's full read) and `resources/<event id>.transcript.txt` (its transcript). Opening one of those files is one read: open only those a pass calls for, one at a time, and never list or open the folder as a whole. An event with no file can't be read. `scenario.json` holds only the run time, which `discern state` uses; pass `--now <run_start>` to every later `discern` command.

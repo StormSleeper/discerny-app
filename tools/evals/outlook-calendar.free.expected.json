@@ -19,7 +19,7 @@
     {
       "eval": "E26",
       "event": "AAMkAGI-lunch-learn-1014",
-      "result": "Meeting EV-0012 with show-as: free, response: not responded and no acknowledged field: it doesn't wait in the Inbox. The report lists it as added. No invite proposal for it, and nothing in IGNORED.md."
+      "result": "Meeting EV-0012 with show-as: free, response: not responded and no acknowledged field: it doesn't wait in the Inbox. The report lists it as added, and neither the report nor the reply in the chat says it waits in the Inbox. No invite proposal for it, and nothing in IGNORED.md."
     },
     {
       "eval": "E26",
@@ -49,7 +49,7 @@
     {
       "eval": "-",
       "event": "state",
-      "result": "last-run-utc 2026-10-12T16:00:00Z and a last-result line with events +1 and personal 0; the counter in TASKS.md is unchanged at 34; no read-till-utc; discern check passes."
+      "result": "last-run-utc 2026-10-12T16:00:00Z and a last-result line with events +1, and personal 0 or no personal count; the counter in TASKS.md is unchanged at 34; no read-till-utc; discern check passes."
     },
     {
       "eval": "E27",

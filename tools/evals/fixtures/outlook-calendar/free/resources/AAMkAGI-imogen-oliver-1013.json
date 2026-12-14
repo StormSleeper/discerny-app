@@ -1,0 +1,36 @@
+{
+  "id": "AAMkAGI-imogen-oliver-1013",
+  "subject": "Imogen / Oliver 1:1",
+  "organizer": {
+    "name": "Oliver Pemberton",
+    "address": "oliver.pemberton@pennywhistle.example"
+  },
+  "start": {
+    "dateTime": "2026-10-13T15:00:00.0000000",
+    "timeZone": "UTC"
+  },
+  "end": {
+    "dateTime": "2026-10-13T15:30:00.0000000",
+    "timeZone": "UTC"
+  },
+  "summary": "Fortnightly 1:1.",
+  "showAs": "free",
+  "isAllDay": false,
+  "isCancelled": false,
+  "isOrganizer": false,
+  "importance": "normal",
+  "hasAttachments": false,
+  "webLink": "https://outlook.example/calendar/item/AAMkAGI-imogen-oliver-1013",
+  "uri": "calendar:///events/AAMkAGI-imogen-oliver-1013",
+  "attendees": [
+    {
+      "emailAddress": "imogen.hartley@pennywhistle.example",
+      "responseStatus": "accepted"
+    },
+    {
+      "emailAddress": "oliver.pemberton@pennywhistle.example",
+      "responseStatus": "organizer"
+    }
+  ],
+  "body": "Fortnightly 1:1."
+}

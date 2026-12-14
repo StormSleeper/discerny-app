@@ -236,7 +236,7 @@
     "receivedDateTime": "2026-10-09T10:22:00Z",
     "importance": "normal",
     "hasAttachments": false,
-    "summary": "Hi Imogen, a retest of both SKUs is £1,850 plus VAT, with a lead time of 6 working days from receipt of samples.",
+    "summary": "Hi Imogen, one thing I left out of the quote: the lab needs six samples of each SKU for the retest, all from the corrected lot.",
     "uri": "mail:///messages/m-104"
   }
 ]

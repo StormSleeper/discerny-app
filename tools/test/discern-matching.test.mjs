@@ -383,6 +383,28 @@ test('the same command runs as given in PowerShell 7, its \' written as \'\'', {
   runFilled('pwsh', "''", quote, '& ', c => spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(c + '; exit $LASTEXITCODE', 'utf16le').toString('base64')], { encoding: 'utf8' }));
 });
 
+test('FEED-SKILLS.md says a \' in a here-string stays as it is, and caps a call by items and by characters', () => {
+  const t = fs.readFileSync(path.join(REPO, 'FEED-SKILLS.md'), 'utf8'), lines = t.split(/\r?\n/);
+  const input = lines.find(l => l.includes('Write the input out in full as the value of `--input`'));
+  assert.match(input, /a `'` inside (it|a here-string) stays as it is/i);
+  assert.match(input, /at most 10 items or about 6,000 characters/);
+  const fill = lines.find(l => l.startsWith('4. **Match.**'));
+  assert.match(fill, /never in a here-string/);
+  assert.match(lines.find(l => l.startsWith('**The last call.**')), /at most 10 to a call/);
+  assert.doesNotMatch(t, /at most 20/);
+});
+
+test('each calendar eval keeps one file per event and per transcript, so reading one loads no other', () => {
+  for (const scenario of ['basic', 'free']) {
+    const dir = path.join(REPO, 'tools/evals/fixtures/outlook-calendar', scenario), files = fs.readdirSync(path.join(dir, 'resources'));
+    assert.ok(!fs.existsSync(path.join(dir, 'resources.json')), scenario);
+    const events = files.filter(f => f.endsWith('.json')).map(f => [f, JSON.parse(fs.readFileSync(path.join(dir, 'resources', f), 'utf8'))]);
+    assert.ok(events.length, scenario);
+    events.forEach(([f, e]) => assert.equal(f, e.id + '.json'));
+    assert.deepEqual(files.filter(f => !f.endsWith('.json')).sort(), events.filter(([, e]) => e.meetingTranscriptUrl).map(([, e]) => e.id + '.transcript.txt').sort());
+  }
+});
+
 test('FEED-SKILLS.md and each feed Skill say to keep the single quotes when filling a placeholder in, and how to write a \' in the text', () => {
   const doc = f => fs.readFileSync(path.join(REPO, f), 'utf8');
   for (const f of ['FEED-SKILLS.md', ...['outlook-mail', 'outlook-calendar', 'teams', 'preptime'].map(s => `.claude/skills/discern-${s}/SKILL.md`)]) {

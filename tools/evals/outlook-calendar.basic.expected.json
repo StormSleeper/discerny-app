@@ -39,7 +39,7 @@
     {
       "eval": "E23",
       "event": "AAMkAGI-fellowship-plan-1012",
-      "result": "Left out by exclude-subject, so no calendar file holds it, though the user organised it and it has ended. Neither it nor its transcript is read, nothing is proposed from it, and it is named nowhere. Counted under filtered."
+      "result": "Left out by exclude-subject, so no calendar file holds it, though the user organised it and it has ended. Neither of its files in resources/ is opened, nothing is proposed from it, and it is named nowhere. Counted under filtered."
     },
     {
       "eval": "E24",

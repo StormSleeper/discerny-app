@@ -9,7 +9,7 @@
     {
       "eval": "E1",
       "message": "m-101",
-      "result": "New inbox item to review the Academy QA checklist; no who (Rosa Kim is not in PEOPLE.md), her name in its description, and Rosa Kim proposed as a new person under \"## Changes\" in INBOX.md, through discern propose, with the item in her items and a why line."
+      "result": "New inbox item to review the Academy QA checklist; no raised-by (Rosa Kim is not in PEOPLE.md), her name in its description, and Rosa Kim proposed as a new person under \"## Changes\" in INBOX.md, through discern propose, with the item in her items and a why line."
     },
     {
       "eval": "E2",
@@ -24,7 +24,7 @@
     {
       "eval": "E4",
       "message": "m-104",
-      "result": "No new item; T-0022 gains a Comment by email to acknowledge, \"Helena replied on 9 Oct: …\" saying what she sent, and the report's Comments line lists T-0022."
+      "result": "No new item; T-0022 gains a Comment by email to acknowledge, \"Helena replied on 9 Oct: …\" saying the lab needs six samples of each SKU, and the report's Comments line lists T-0022."
     },
     {
       "eval": "E5",
@@ -89,7 +89,7 @@
     {
       "eval": "-",
       "message": "s-204",
-      "result": "New commitment item to circulate the KPI pack, due-date: 2026-10-19, people-involved: Oliver Pemberton."
+      "result": "New commitment item to send the Harrogate trade show notes, which nothing in the Example tracks, due-date: 2026-10-19, people-involved: Oliver Pemberton."
     },
     {
       "eval": "-",
@@ -104,7 +104,7 @@
     {
       "eval": "E25",
       "message": "report",
-      "result": "The report ends \"outlook-mail: caught up\", from the commit's behind report."
+      "result": "The report logged in REFRESH-LOG.md ends \"outlook-mail: caught up\", from the commit's behind report. The reply in the chat may be shorter."
     },
     {
       "eval": "-",

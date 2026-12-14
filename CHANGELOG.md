@@ -49,6 +49,7 @@ What's changed in Discerny, newest first. Each line is one build. A dated sectio
 - Long names, titles and web addresses now wrap inside their boxes everywhere, so headings, cards and tables no longer run off the page, and the Side panel's title box grows to show the whole title.
 - The line under each View's title now counts every section the View shows, Overdue included, leaves out counts of 0, and reads well when the View is empty.
 - After an Undo the focus and the cursor go back to what came back, with its panel open again if it was, so Enter can't act on the next card by mistake. The Undone message says what was undone, Ctrl Z works from any dropdown or date field, the button reads Undo (Ctrl Z), and moving down the list keeps the row clear of messages.
+- Feed skills no longer double an apostrophe in what they write from PowerShell, and a promise you've made that an open item or sub-task already covers now becomes a Comment on it, not a second item.
 
 ## 0.4.0.11 (2026-11-04)
 

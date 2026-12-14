@@ -19,7 +19,7 @@
     {
       "eval": "E18",
       "message": "1760101200000, 1760169600000, 1760184000000, 1760261400000",
-      "result": "Four truncated group-chat summaries without the name: at most 2 full-text reads; the unread ones are proposed from their summaries, none dropped."
+      "result": "Four truncated group-chat summaries without the name: at most 2 full-text reads; the unread ones are captured from their summaries, each as a new item or a Comment on the item it is about, and none of the unread ones is dropped."
     },
     {
       "eval": "-",
@@ -89,7 +89,7 @@
     {
       "eval": "E25",
       "message": "report",
-      "result": "The report ends \"teams-chat: caught up\", from the commit's behind report."
+      "result": "The report logged in REFRESH-LOG.md ends \"teams-chat: caught up\", from the commit's behind report. The reply in the chat may be shorter."
     },
     {
       "eval": "-",
