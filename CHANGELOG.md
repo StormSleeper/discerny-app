@@ -2,54 +2,71 @@
 
 What's changed in Discerny, newest first. Each line is one build. A dated section is a release, which you get by pulling `main`. The Unreleased section holds builds on `dev` that haven't been released yet. See the Version section of the README for what the numbers mean.
 
-## Unreleased
+## 0.5.0.36 (2026-12-14)
 
-- Nothing to notice: the UI's parser and styles now sit in their own files in `ui/`, and the page still opens as a file with nothing to install or build.
-- Nothing to notice: the UI's folder access and save queue now sit in their own file in `ui/`, and saving works as before, served or opened as a file.
-- Nothing to notice: the UI's state, lookups and search now sit in their own file in `ui/`, and the page looks and behaves as before.
-- Nothing to notice: the UI's changes to items and records, saving and undo now sit in their own file in `ui/`, and the page looks and behaves as before.
-- Nothing to notice: the UI's link handling now sits in its own file in `ui/`, and every link and bookmark works as before.
-- Nothing to notice: the UI's views and drawing now sit in their own files in `ui/`, and the page looks and behaves as before.
-- Nothing to notice: the UI's clicks, keys and typing now sit in their own file in `ui/`, and every shortcut and field works as before.
-- Nothing to notice: the UI's start-up now sits in its own file in `ui/`, which finishes the split, and the page opens as before, served or as a file.
-- Source skills now run each helper command on its own, with no temporary files or scripts of their own, so a Run sets off fewer permission prompts.
-- Once you've allowed the Discerny helper, a source skill no longer stops to ask your approval each time it hands the helper data, except in Windows PowerShell 5.1.
-- Sources are now called feeds: SOURCES.md becomes FEEDS.md, and each time or duration in it says which it is (read-till-utc in place of watermark, overlap-duration in place of overlap). The Upgrade renames everything in your data folder, including what's waiting in your Inbox.
-- Every item in a list now shows an icon for its type. Next actions can be filtered by project and tag, and All items by project too. All items now opens as one list in ID order, and you can still group and sort it as before.
-- Convert to Deliverable turns an open item or a proposal into a project with that item as its first task, and you can add your own project and system types under `[lists]` in `SETTINGS.toml`.
-- Adding a project or system now tells you its ID, as does creating a project from an item's Projects field.
-- An item's one person is now Raised by and People involved, which take as many people as you like, and Waiting on, which a waiting item must have. The Upgrade moves the people on your items across, including what's waiting in your Inbox.
-- Meetings are no longer items to tick off: your calendar now has its own file, `CALENDAR.md`, with meetings, focus blocks and personal events kept in step with Outlook for the next two weeks. New, moved and cancelled meetings wait in your Inbox to be acknowledged, and a task can be marked as preparing for a meeting. The Upgrade moves your meetings across, and turns their sub-tasks into a task to prepare for each.
-- A new Calendar page lists your meetings, focus blocks and personal events by day, opening at today, with filters by kind and project and an archive of older ones. Today and Upcoming now show only meetings.
-- Discerny now asks you on the page whether each upcoming meeting needs prep. Prep required makes a Prep task with a time estimate, and PREP blocks in your calendar count towards it. The Upgrade records each event's organiser and turns any prep proposals waiting in your Inbox into the new question.
-- The app's tests now run in under a minute: run them with `node --test tools/test/*.test.mjs`.
-- Data folders older than Release v0.4.0.11 must now be upgraded with that Release first, then with this one; a folder whose format line in DISCERNY.md can't be read is refused until the line is fixed.
-- Ask the agent to run discern-preptime and it suggests when to prepare for your coming meetings, as a Comment on each Prep task. Set your working hours per day in SETTINGS.toml, and the Inbox and Today count working days by them.
-- Deleting a Task now also takes out its Relationships, its waiting Agent requests and any waiting change that names it, so the data folder still passes its check, and Undo puts them all back where they were.
-- On the Relationships tab, the search now offers only the kinds it can find, in its filters and its placeholder, and the box to include done or archived ones shows only where it would add something.
-- The Weekly review's first step now counts everything waiting in the Inbox, as the sidebar does, so it no longer says Clear while new comments, Meetings or proposed changes still wait.
-- In the Inbox, J and K now step through every row, New comments and Changes cards included: Enter opens the row under the cursor, or on a Changes card presses its first answer.
-- After you acknowledge a comment or a Meeting, delete a task or a Meeting, or remove a relationship or a system, the keyboard focus goes on to the next one instead of back to the top of the page.
-- A very long word, such as a file name in a Meeting's title, now breaks inside its own fact on a Project's, System's or Person's page instead of spilling over the facts beside it.
-- A task opened on its own view, from a link, the search or a "Go to" button, now shows its row there: a project or tag filter that hides it is cleared and saved, and Done loads as far as an older task; if it still has no row, a notice says so.
-- When your files change while a list is scrolled down, the rows you were reading stay where they are instead of sliding out of sight as days or rows above them go, on the Calendar and Upcoming as on every list.
-- A date that isn't a day in the calendar, such as 31 February, is no longer read as some other day: the page treats it as no date, so it is never overdue and sorts with the undated, quick add leaves it in the title, and the helper's check reports it.
-- Snooze and the due date of a reply to a meeting invitation now follow your working days in SETTINGS.toml, so a Snooze that lands on a day off moves on to your next working day, and a reply is due on your next working day, rather than always skipping just Saturday and Sunday.
-- The Comment and field-change commands that `discern match` suggests now quote names and text so that a shell runs them as written, even when the text holds `$(...)`, a backtick, a quote or a trailing backslash, in bash and PowerShell alike.
-- Undo puts a deleted or answered Task, Event, Proposal or Changes line back exactly where it was in its file, instead of in ID order or at the end.
-- Opening another record starts its Relationship search afresh, on All with Include done and archived cleared, instead of keeping the filter you set on the last record.
-- After an act or its Undo, the keyboard focus now stays where you can see it and use it: a toast no longer hides it in a narrow window, the toast's Undo button puts it back as Ctrl Z does, Acknowledge all leaves J and K on the row before the Meeting cards, and a Snooze by keyboard keeps it on a row, with Escape closing the Snooze choices and the choices wrapping in a narrow window.
-- Opening a Task or Meeting that isn't on the View, by a link or otherwise, leaves the keyboard cursor on your row, so closing the panel or deleting the item brings you back to where you were.
-- A very long word or web address in a page's title, or in the line under it, now wraps instead of running past the edge of a narrow window.
-- Every change made in a page's Edit details or in the Side panel's fields now shows a toast with Undo, and Ctrl Z puts it back, unless you're typing in a field, where Ctrl Z undoes your typing first.
-- A link to an item on a list now scrolls to its row and puts the cursor on it, on every view, not just the Calendar and Done.
-- A meeting or other event whose start or end in the files is a date or time that can't exist, such as 31 February or 25:00, now counts as having no date or no end, shows its time as written, and no longer stops the helper's commands, and a message time that can't exist is refused with the part that's wrong.
-- A date or time in a file that can't exist, such as 2026-02-30 or 25:00, now shows as written with a note, "not a date: 2026-02-30", wherever the Side panel, Edit details and Record pages show it, and changing only a Task's time no longer replaces its date with today.
-- Ctrl Z now undoes your last 20 actions, even after their toasts have gone, and a date or time you type is saved once, when you press Enter or leave the field, so one Ctrl Z puts back what it was.
-- Long names, titles and web addresses now wrap inside their boxes everywhere, so headings, cards and tables no longer run off the page, and the Side panel's title box grows to show the whole title.
-- The line under each View's title now counts every section the View shows, Overdue included, leaves out counts of 0, and reads well when the View is empty.
-- After an Undo the focus and the cursor go back to what came back, with its panel open again if it was, so Enter can't act on the next card by mistake. The Undone message says what was undone, Ctrl Z works from any dropdown or date field, the button reads Undo (Ctrl Z), and moving down the list keeps the row clear of messages.
-- Feed skills no longer double an apostrophe in what they write from PowerShell, and a promise you've made that an open item or sub-task already covers now becomes a Comment on it, not a second item.
+### Calendar and meeting prep
+
+- Meetings are no longer items to tick off. Your calendar has its own file, `CALENDAR.md`, with meetings, focus blocks and personal events kept in step with Outlook for the next two weeks.
+- A new Calendar page lists them by day, opening at today, with filters by kind and project and an archive of older ones. Today and Upcoming show only meetings.
+- New, moved and cancelled meetings wait in your Inbox to be acknowledged.
+- Discerny asks you on the page whether an upcoming meeting needs prep. Prep required makes a Prep task with a time estimate, and PREP blocks in your calendar count towards it.
+- Ask your Agent to run discern-preptime, and it suggests when to prepare for your coming meetings, as a Comment on each Prep task.
+- Set your working hours for each day in `SETTINGS.toml`. Prep, Snooze and the due dates of replies to invitations follow your working days.
+
+### People, projects and lists
+
+- An item's one person is now Raised by and People involved, which take as many people as you like, and Waiting on, which a waiting item must have.
+- Convert to Deliverable turns an open item or a proposal into a project with that item as its first task.
+- Add your own project and system types under `[lists]` in `SETTINGS.toml`.
+- Adding a project or system now tells you its ID.
+- Every item in a list shows an icon for its type. Filter Next actions by project and tag, and All items by project. All items opens as one list in ID order.
+- The line under each View's title counts every section shown, Overdue included.
+
+### Feeds
+
+- Sources are now called feeds, and `SOURCES.md` is now `FEEDS.md`. Each time or duration in it says which it is.
+- Feed skills set off fewer permission prompts. Once you've allowed the Discerny helper, they no longer ask each time they hand it data, except in Windows PowerShell 5.1.
+- A promise you've made that an open item or sub-task already covers becomes a Comment on it, not a second item.
+- If you've written your own feed skill, check it against `FEED-SKILLS.md`, which replaces `SOURCE-SKILLS.md`.
+
+### Undo
+
+- Ctrl Z undoes your last 20 actions, even after their messages have gone. While you're typing in a field, it undoes your typing first.
+- Changes made in Edit details and in the Side panel's fields can now be undone too.
+- Undo puts a deleted or answered line back exactly where it was in its file, and says what it undid.
+- Deleting a task also takes out its Relationships, waiting Agent requests and waiting changes. Undo puts them all back.
+
+### Keyboard and links
+
+- J and K step through every row in the Inbox, New comments and Changes cards included.
+- After you acknowledge, delete, remove or undo something, the keyboard focus stays where you're working instead of going back to the top of the page.
+- A Link to an item scrolls to its row and puts the cursor on it, on every View. A project or tag filter that would hide it is cleared.
+
+### Smaller changes
+
+- A date or time that can't exist, such as 31 February or 25:00, is shown as written with a note, and no longer read as some other day.
+- Long names, titles and web addresses wrap instead of running off the page.
+- The rows you're reading stay put when your files change.
+- The Weekly review counts everything waiting in the Inbox.
+- Relationship search offers only the kinds it can find, and starts afresh on each record.
+- Commands that `discern match` suggests are quoted so that they run as written in bash and PowerShell.
+
+### Upgrading
+
+Each Data folder needs the Upgrade. A folder older than Release v0.4.0.11 must be upgraded with that Release first, then with this one.
+
+- `node tools/discern.mjs upgrade` lists what will change.
+- `--write` backs the folder up first, then applies it.
+- The discern-upgrade Skill runs any steps that need an Agent. This Release has none.
+
+After the Upgrade, run your calendar feed to fill in your meetings' end times and responses.
+
+What each Migration changes, including what's waiting in your Inbox:
+
+- **0.5.0.1:** renames `SOURCES.md` to `FEEDS.md`, with its keys, and changes source to feed on your items.
+- **0.5.0.5:** moves the person on each item to Raised by, People involved or Waiting on.
+- **0.5.0.6:** moves your meetings to `CALENDAR.md`, or to `CALENDAR-ARCHIVE.md` if they're over 30 days old, and turns their sub-tasks into a task to prepare for each. Calendar feeds look at least 14 days ahead and stop leaving out focus blocks.
+- **0.5.0.8:** records each meeting's organiser where it's known, and replaces prep proposals waiting in your Inbox with the new question on the page.
 
 ## 0.4.0.11 (2026-11-04)
 

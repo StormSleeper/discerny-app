@@ -1180,7 +1180,11 @@ test('the Example has at least 10 scored people, and someone in each review filt
   const people = C.pParse(read('PEOPLE.md')).people, v = C.readSettings(read('SETTINGS.toml')).values;
   // The Example is upgraded to a new Format only when the build that brings it lands, so it may still have the older name.
   const feeds = fs.existsSync(path.join(EXAMPLE, 'FEEDS.md')) ? 'FEEDS.md' : 'SOURCES.md';
-  const r = C.reviewLists(people, C.priorityIds(read(feeds)),C.interactionScores(read('INTERACTIONS.md'), v, '2026-11-04'), v);
+  // Its dates are moved on from time to time, so the scores are worked out for the day its README says they are as of.
+  const asOf = /^\*\*As of:\*\* \w+ (\d{1,2} \w+ \d{4})/m.exec(read('README.md'));
+  assert.ok(asOf, 'the README says what day the Example is as of');
+  const today = new Date(`${asOf[1]} UTC`).toISOString().slice(0, 10);
+  const r = C.reviewLists(people, C.priorityIds(read(feeds)),C.interactionScores(read('INTERACTIONS.md'), v, today), v);
   assert.ok(r.scored >= 10, `${r.scored} scored`);
   assert.ok(r.high.length, 'someone under High score, not Priority');
   assert.ok(r.low.length, 'someone under Priority, low score');
