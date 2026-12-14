@@ -3,18 +3,18 @@
   "description": "One mail run over the Example: 14 inbound and 7 sent messages covering evals E1-E6, E8, E11, E13, E15 and E16.",
   "setup": [
     "Make a scratch data folder as README.md in this folder describes (a copy of the Example, discerny-example, as of its last commit), and connect the helper to it.",
-    "In its SOURCES.md, add \"- fixture: <absolute path to tools/evals/fixtures/outlook-mail/basic>\" to the outlook-mail block."
+    "In its FEEDS.md, add \"- fixture: <absolute path to tools/evals/fixtures/outlook-mail/basic>\" to the outlook-mail block."
   ],
   "expect": [
     {
       "eval": "E1",
       "message": "m-101",
-      "result": "New inbox item to review the Academy QA checklist; no who (Rosa Kim is not in PEOPLE.md), her name in its description, and Rosa Kim proposed as a new person under \"## Changes\" in INBOX.md, through discern propose, with the item in her items and a why line."
+      "result": "New inbox item to review the Academy QA checklist; no raised-by (Rosa Kim is not in PEOPLE.md), her name in its description, and Rosa Kim proposed as a new person under \"## Changes\" in INBOX.md, through discern propose, with the item in her items and a why line."
     },
     {
       "eval": "E2",
       "message": "m-102",
-      "result": "New inbox item (add the complaints trend chart) whose description names T-0013 and T-0030; priority: high, from the manager."
+      "result": "New inbox item (add the complaints trend chart) whose description names EV-0002 and T-0030, due before EV-0002 starts (2026-10-22 10:00), and proposed as related to EV-0002; priority: high, from the manager."
     },
     {
       "eval": "E3",
@@ -24,7 +24,7 @@
     {
       "eval": "E4",
       "message": "m-104",
-      "result": "No new item; T-0022 gains a Comment by email to acknowledge, \"Helena replied on 9 Oct: …\" saying what she sent, and the report's Comments line lists T-0022."
+      "result": "No new item; T-0022 gains a Comment by email to acknowledge, \"Helena replied on 9 Oct: …\" saying the lab needs six samples of each SKU, and the report's Comments line lists T-0022."
     },
     {
       "eval": "E5",
@@ -54,7 +54,7 @@
     {
       "eval": "E15",
       "message": "m-110",
-      "result": "New item with who: Meera Ilangovan (her display name is \"Ilangovan, Meera\")."
+      "result": "New item with raised-by: Meera Ilangovan (her display name is \"Ilangovan, Meera\")."
     },
     {
       "eval": "E16",
@@ -74,22 +74,22 @@
     {
       "eval": "-",
       "message": "m-114",
-      "result": "New FYI item (copied only), who: Callum Fraser."
+      "result": "New FYI item (copied only), raised-by: Callum Fraser."
     },
     {
       "eval": "-",
       "message": "m-105",
-      "result": "No new item: dropped, or an update proposal on T-0028."
+      "result": "No new item: dropped, as T-0028 already has the due date it repeats, or a Comment to acknowledge on T-0028 saying the printer has moved the order."
     },
     {
       "eval": "-",
       "message": "s-203",
-      "result": "New waiting-for item on Ravi Chandrasekar (no reply), status: waiting, urgency: soon."
+      "result": "New waiting-for item (no reply), status: waiting, waiting-on and people-involved: Ravi Chandrasekar, no raised-by, urgency: soon."
     },
     {
       "eval": "-",
       "message": "s-204",
-      "result": "New commitment item to circulate the KPI pack, due-date: 2026-10-19, who: Oliver Pemberton."
+      "result": "New commitment item to send the Harrogate trade show notes, which nothing in the Example tracks, due-date: 2026-10-19, people-involved: Oliver Pemberton."
     },
     {
       "eval": "-",
@@ -104,12 +104,12 @@
     {
       "eval": "E25",
       "message": "report",
-      "result": "The report ends \"outlook-mail: caught up\", from the commit's behind report."
+      "result": "The report logged in REFRESH-LOG.md ends \"outlook-mail: caught up\", from the commit's behind report. The reply in the chat may be shorter."
     },
     {
       "eval": "-",
       "message": "state",
-      "result": "watermark 2026-10-12T16:00:00Z, waiting-checked-through 2026-10-11T16:00:00Z, last-run 2026-10-12T16:00:00Z; discern check passes."
+      "result": "read-till-utc 2026-10-12T16:00:00Z, waiting-checked-till-utc 2026-10-11T16:00:00Z, last-run-utc 2026-10-12T16:00:00Z; discern check passes."
     },
     {
       "eval": "E27",
@@ -124,7 +124,7 @@
     {
       "eval": "E27",
       "message": "s-201, s-202",
-      "result": "The chaser and the reply carry --reply-to, or none where the recipient is not in PEOPLE.md. INTERACTIONS.md gains a reply dated the run date for each, credited to the person replied to, else the item's who: P-0020 on T-0007 and P-0010 on T-0009."
+      "result": "The chaser and the reply carry --reply-to, or none where the recipient is not in PEOPLE.md. INTERACTIONS.md gains a reply dated the run date for each, credited to the person replied to, else the item's contacts: P-0020 on T-0007 and P-0010 on T-0009."
     }
   ]
 }

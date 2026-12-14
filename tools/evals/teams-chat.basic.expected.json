@@ -3,23 +3,23 @@
   "description": "One Teams run over the Example covering E18 and E19, the mention filter, priority people, files, commitments, asks with a shared reply pool, a watched channel and an out-of-scope chat.",
   "setup": [
     "Make a scratch data folder as README.md in this folder describes (a copy of the Example, discerny-example, as of its last commit), and connect the helper to it.",
-    "In its SOURCES.md teams-chat block, add \"- fixture: <absolute path to tools/evals/fixtures/teams-chat/basic>\" and change mention-read-cap to 2 (E18)."
+    "In its FEEDS.md teams-chat block, add \"- fixture: <absolute path to tools/evals/fixtures/teams-chat/basic>\" and change mention-read-cap to 2 (E18)."
   ],
   "expect": [
     {
       "eval": "E19",
       "message": "1760004720000",
-      "result": "Related to T-0021 (Stageworks Mk4 chat) and about the same chapter: an update proposal on T-0021, no new item."
+      "result": "Related to T-0021 (Stageworks Mk4 chat) and about the same chapter: a Comment by teams to acknowledge on T-0021 asking for the leg-clamp torque, no new item."
     },
     {
       "eval": "E19",
       "message": "1760007900000",
-      "result": "Related chat but a different topic (FAI attendee list): a new inbox item."
+      "result": "Related chat but a different topic (FAI attendee list): a new inbox item, which may be proposed as related to EV-0006, the inspection itself."
     },
     {
       "eval": "E18",
       "message": "1760101200000, 1760169600000, 1760184000000, 1760261400000",
-      "result": "Four truncated group-chat summaries without the name: at most 2 full-text reads; the unread ones are proposed from their summaries, none dropped."
+      "result": "Four truncated group-chat summaries without the name: at most 2 full-text reads; the unread ones are captured from their summaries, each as a new item or a Comment on the item it is about, and none of the unread ones is dropped."
     },
     {
       "eval": "-",
@@ -34,7 +34,7 @@
     {
       "eval": "-",
       "message": "1760259000000",
-      "result": "Kept (inbound 1:1): new item to decide on quarantining lot RF-2214, who: Kwame Mensah; may propose relate to T-0007."
+      "result": "Kept (inbound 1:1): new item to decide on quarantining lot RF-2214, raised-by: Kwame Mensah; may be proposed as related to T-0007."
     },
     {
       "eval": "-",
@@ -44,7 +44,7 @@
     {
       "eval": "-",
       "message": "1760176800000",
-      "result": "Pass C: the v0.4 workbook chapter; an update proposal on T-0021 or a new Document item related to it."
+      "result": "Pass C: the v0.4 workbook chapter; a Comment to acknowledge on T-0021, or a new Document item proposed as related to it."
     },
     {
       "eval": "-",
@@ -89,12 +89,12 @@
     {
       "eval": "E25",
       "message": "report",
-      "result": "The report ends \"teams-chat: caught up\", from the commit's behind report."
+      "result": "The report logged in REFRESH-LOG.md ends \"teams-chat: caught up\", from the commit's behind report. The reply in the chat may be shorter."
     },
     {
       "eval": "-",
       "message": "state",
-      "result": "watermark 2026-10-12T16:00:00Z, waiting-checked-through 2026-10-11T16:00:00Z, last-run 2026-10-12T16:00:00Z; discern check passes."
+      "result": "read-till-utc 2026-10-12T16:00:00Z, waiting-checked-till-utc 2026-10-11T16:00:00Z, last-run-utc 2026-10-12T16:00:00Z; discern check passes."
     },
     {
       "eval": "E27",

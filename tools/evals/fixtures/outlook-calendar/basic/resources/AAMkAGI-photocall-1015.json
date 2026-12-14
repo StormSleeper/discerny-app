@@ -1,0 +1,36 @@
+{
+  "id": "AAMkAGI-photocall-1015",
+  "subject": "Catalogue photo call",
+  "organizer": {
+    "name": "Marguerite Duval",
+    "address": "marguerite.duval@pennywhistle.example"
+  },
+  "attendees": [
+    {
+      "emailAddress": "imogen.hartley@pennywhistle.example",
+      "responseStatus": "declined"
+    },
+    {
+      "emailAddress": "marguerite.duval@pennywhistle.example",
+      "responseStatus": "organizer"
+    }
+  ],
+  "start": {
+    "dateTime": "2026-10-15T13:00:00.0000000",
+    "timeZone": "UTC"
+  },
+  "end": {
+    "dateTime": "2026-10-15T14:00:00.0000000",
+    "timeZone": "UTC"
+  },
+  "summary": "Photos for the spring catalogue.",
+  "showAs": "busy",
+  "isAllDay": false,
+  "isCancelled": false,
+  "isOrganizer": false,
+  "importance": "normal",
+  "hasAttachments": false,
+  "webLink": "https://outlook.example/calendar/item/AAMkAGI-photocall-1015",
+  "uri": "calendar:///events/AAMkAGI-photocall-1015",
+  "body": "Photos for the spring catalogue."
+}

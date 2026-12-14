@@ -2,6 +2,72 @@
 
 What's changed in Discerny, newest first. Each line is one build. A dated section is a release, which you get by pulling `main`. The Unreleased section holds builds on `dev` that haven't been released yet. See the Version section of the README for what the numbers mean.
 
+## 0.5.0.36 (2026-12-14)
+
+### Calendar and meeting prep
+
+- Meetings are no longer items to tick off. Your calendar has its own file, `CALENDAR.md`, with meetings, focus blocks and personal events kept in step with Outlook for the next two weeks.
+- A new Calendar page lists them by day, opening at today, with filters by kind and project and an archive of older ones. Today and Upcoming show only meetings.
+- New, moved and cancelled meetings wait in your Inbox to be acknowledged.
+- Discerny asks you on the page whether an upcoming meeting needs prep. Prep required makes a Prep task with a time estimate, and PREP blocks in your calendar count towards it.
+- Ask your Agent to run discern-preptime, and it suggests when to prepare for your coming meetings, as a Comment on each Prep task.
+- Set your working hours for each day in `SETTINGS.toml`. Prep, Snooze and the due dates of replies to invitations follow your working days.
+
+### People, projects and lists
+
+- An item's one person is now Raised by and People involved, which take as many people as you like, and Waiting on, which a waiting item must have.
+- Convert to Deliverable turns an open item or a proposal into a project with that item as its first task.
+- Add your own project and system types under `[lists]` in `SETTINGS.toml`.
+- Adding a project or system now tells you its ID.
+- Every item in a list shows an icon for its type. Filter Next actions by project and tag, and All items by project. All items opens as one list in ID order.
+- The line under each View's title counts every section shown, Overdue included.
+
+### Feeds
+
+- Sources are now called feeds, and `SOURCES.md` is now `FEEDS.md`. Each time or duration in it says which it is.
+- Feed skills set off fewer permission prompts. Once you've allowed the Discerny helper, they no longer ask each time they hand it data, except in Windows PowerShell 5.1.
+- A promise you've made that an open item or sub-task already covers becomes a Comment on it, not a second item.
+- If you've written your own feed skill, check it against `FEED-SKILLS.md`, which replaces `SOURCE-SKILLS.md`.
+
+### Undo
+
+- Ctrl Z undoes your last 20 actions, even after their messages have gone. While you're typing in a field, it undoes your typing first.
+- Changes made in Edit details and in the Side panel's fields can now be undone too.
+- Undo puts a deleted or answered line back exactly where it was in its file, and says what it undid.
+- Deleting a task also takes out its Relationships, waiting Agent requests and waiting changes. Undo puts them all back.
+
+### Keyboard and links
+
+- J and K step through every row in the Inbox, New comments and Changes cards included.
+- After you acknowledge, delete, remove or undo something, the keyboard focus stays where you're working instead of going back to the top of the page.
+- A Link to an item scrolls to its row and puts the cursor on it, on every View. A project or tag filter that would hide it is cleared.
+
+### Smaller changes
+
+- A date or time that can't exist, such as 31 February or 25:00, is shown as written with a note, and no longer read as some other day.
+- Long names, titles and web addresses wrap instead of running off the page.
+- The rows you're reading stay put when your files change.
+- The Weekly review counts everything waiting in the Inbox.
+- Relationship search offers only the kinds it can find, and starts afresh on each record.
+- Commands that `discern match` suggests are quoted so that they run as written in bash and PowerShell.
+
+### Upgrading
+
+Each Data folder needs the Upgrade. A folder older than Release v0.4.0.11 must be upgraded with that Release first, then with this one.
+
+- `node tools/discern.mjs upgrade` lists what will change.
+- `--write` backs the folder up first, then applies it.
+- The discern-upgrade Skill runs any steps that need an Agent. This Release has none.
+
+After the Upgrade, run your calendar feed to fill in your meetings' end times and responses.
+
+What each Migration changes, including what's waiting in your Inbox:
+
+- **0.5.0.1:** renames `SOURCES.md` to `FEEDS.md`, with its keys, and changes source to feed on your items.
+- **0.5.0.5:** moves the person on each item to Raised by, People involved or Waiting on.
+- **0.5.0.6:** moves your meetings to `CALENDAR.md`, or to `CALENDAR-ARCHIVE.md` if they're over 30 days old, and turns their sub-tasks into a task to prepare for each. Calendar feeds look at least 14 days ahead and stop leaving out focus blocks.
+- **0.5.0.8:** records each meeting's organiser where it's known, and replaces prep proposals waiting in your Inbox with the new question on the page.
+
 ## 0.4.0.11 (2026-11-04)
 
 ### Interaction score and Priority people

@@ -1,0 +1,36 @@
+{
+  "id": "AAMkAGI-owl-redesign-1014",
+  "subject": "Owl redesign options",
+  "organizer": {
+    "name": "Hattie Lindqvist",
+    "address": "hattie.lindqvist@pennywhistle.example"
+  },
+  "attendees": [
+    {
+      "emailAddress": "imogen.hartley@pennywhistle.example",
+      "responseStatus": "none"
+    },
+    {
+      "emailAddress": "hattie.lindqvist@pennywhistle.example",
+      "responseStatus": "accepted"
+    }
+  ],
+  "start": {
+    "dateTime": "2026-10-14T10:00:00.0000000",
+    "timeZone": "UTC"
+  },
+  "end": {
+    "dateTime": "2026-10-14T11:00:00.0000000",
+    "timeZone": "UTC"
+  },
+  "summary": "Agenda: 1) ear tuft options 2) retest timing. Pre-read: Owl-options.pptx (attached).",
+  "showAs": "tentative",
+  "isAllDay": false,
+  "isCancelled": false,
+  "isOrganizer": false,
+  "importance": "normal",
+  "hasAttachments": true,
+  "webLink": "https://outlook.example/calendar/item/AAMkAGI-owl-redesign-1014",
+  "uri": "calendar:///events/AAMkAGI-owl-redesign-1014",
+  "body": "Agenda: 1) ear tuft options 2) retest timing. Pre-read: Owl-options.pptx. Link: https://pennywhistle.sharepoint.example/sites/Fable2027/Owl-options.pptx"
+}

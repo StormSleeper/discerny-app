@@ -5,13 +5,13 @@ description: Upgrades a Discerny data folder in an older Format to the app's, on
 
 # discern-upgrade
 
-Find the Discerny data folder as "Start here" in `AGENTS.md` says, and follow its "Rules for every edit". Run the helper from the app folder: `node tools/discern.mjs <command> --dir <data folder>`. `migrations/README.md` says what a Migration holds, if you need more than this skill gives.
+Find the Discerny data folder as "Start here" in `AGENTS.md` says, and follow its "Rules for every edit". Run the helper from the app folder: `node tools/discern.mjs <command> --dir <data folder>`; if the session isn't there, call it by its full path rather than changing folder. `migrations/README.md` says what a Migration holds, if you need more than this skill gives.
 
 Never change the folder before the user has seen what will change and said yes. Never edit `DISCERNY.md`: only the helper records the Format. When you edit a file yourself, keep its line endings. A field a Migration fills in is not a change to the record, so it gets no `history` line and no new `checked-date`.
 
 ## Upgrade
 
-1. Run `upgrade`. It changes nothing. If `pending` is empty, tell the user the folder is up to date and stop. If it refuses the folder as newer (exit 2), tell the user what it says and stop.
+1. Run `upgrade`. It changes nothing. If `pending` is empty, tell the user the folder is up to date and stop. If it refuses the folder as newer (exit 2), tell the user what it says and stop. If it refuses it as too old for this app to Upgrade (exit 2: older than Format 0.4.0.2, or no Format recorded), tell the user to Upgrade it with Release v0.4.0.11 first, then with this app, give them the link the message gives, and stop: change nothing. If it refuses it because the format line in `DISCERNY.md` can't be read (exit 2), tell the user what it says, so they can fix that line themselves, and stop: change nothing.
 2. Tell the user the folder's Format, the app's, and the pending Migrations in order, and that a backup copy is made beside the folder before the first change.
 3. Take the pending Migrations one at a time, oldest first:
    1. Show the preview from `upgrade`: the changes the script would make, file by file, in full. A Migration with no script has no preview: say so, and summarise what its `migrations/<version>/INSTRUCTIONS.md` would do instead.

@@ -1,0 +1,36 @@
+{
+  "id": "AAMkAGI-brightmark-retest-1104",
+  "subject": "Owl and Dragon retest – call with Brightmark",
+  "organizer": {
+    "name": "Helena Sørensen",
+    "address": "helena.sorensen@brightmark.example"
+  },
+  "attendees": [
+    {
+      "emailAddress": "imogen.hartley@pennywhistle.example",
+      "responseStatus": "accepted"
+    },
+    {
+      "emailAddress": "helena.sorensen@brightmark.example",
+      "responseStatus": "organizer"
+    }
+  ],
+  "start": {
+    "dateTime": "2026-10-14T10:00:00.0000000",
+    "timeZone": "UTC"
+  },
+  "end": {
+    "dateTime": "2026-10-14T10:30:00.0000000",
+    "timeZone": "UTC"
+  },
+  "summary": "",
+  "showAs": "busy",
+  "isAllDay": false,
+  "isCancelled": false,
+  "isOrganizer": false,
+  "importance": "normal",
+  "hasAttachments": false,
+  "webLink": "https://outlook.example/calendar/item/AAMkAGI-brightmark-retest-1104",
+  "uri": "calendar:///events/AAMkAGI-brightmark-retest-1104",
+  "body": ""
+}

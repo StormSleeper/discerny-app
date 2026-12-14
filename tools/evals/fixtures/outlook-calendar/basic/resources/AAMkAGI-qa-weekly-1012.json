@@ -1,0 +1,45 @@
+{
+  "id": "AAMkAGI-qa-weekly-1012",
+  "subject": "QA weekly",
+  "organizer": {
+    "name": "Imogen Hartley",
+    "address": "imogen.hartley@pennywhistle.example"
+  },
+  "attendees": [
+    {
+      "emailAddress": "imogen.hartley@pennywhistle.example",
+      "responseStatus": "organizer"
+    },
+    {
+      "emailAddress": "meera.ilangovan@pennywhistle.example",
+      "responseStatus": "accepted"
+    },
+    {
+      "emailAddress": "declan.moss@pennywhistle.example",
+      "responseStatus": "accepted"
+    },
+    {
+      "emailAddress": "tomasz.kowalczyk@pennywhistle.example",
+      "responseStatus": "accepted"
+    }
+  ],
+  "start": {
+    "dateTime": "2026-10-12T08:00:00.0000000",
+    "timeZone": "UTC"
+  },
+  "end": {
+    "dateTime": "2026-10-12T09:00:00.0000000",
+    "timeZone": "UTC"
+  },
+  "summary": "Weekly QA team meeting.",
+  "showAs": "busy",
+  "isAllDay": false,
+  "isCancelled": false,
+  "isOrganizer": true,
+  "importance": "normal",
+  "hasAttachments": false,
+  "webLink": "https://outlook.example/calendar/item/AAMkAGI-qa-weekly-1012",
+  "uri": "calendar:///events/AAMkAGI-qa-weekly-1012",
+  "body": "Weekly QA team meeting.",
+  "meetingTranscriptUrl": "transcripts:///AAMkAGI-qa-weekly-1012"
+}
